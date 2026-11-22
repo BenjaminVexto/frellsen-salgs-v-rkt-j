@@ -796,7 +796,7 @@ function VirksomhedsKort() {
         </Card>
       )}
 
-      <EfterfoelgerSektion companyId={company.id} isAdmin={isAdmin} />
+      <EfterfoelgerSektion companyId={company.id} isAdmin={isAdmin} editable={false} />
 
       <div className="md:hidden mb-4" data-testid="company-mobile-header">
         <div className="space-y-3">
@@ -1140,6 +1140,7 @@ function VirksomhedsKort() {
 
             {/* FANE: Relationer */}
             <TabsContent value="relationer" className="space-y-4 mt-4">
+              <EfterfoelgerSektion companyId={company.id} isAdmin={isAdmin} />
               <KontaktpersonerSektion
                 companyId={company.id}
                 companyName={company.name}

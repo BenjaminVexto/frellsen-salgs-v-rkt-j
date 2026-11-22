@@ -24,13 +24,14 @@ export const efterfoelgerQuery = (companyId: string) => ({
 });
 
 /** Viser "Fortsætter som …" / "Tidligere konto: …" og (admin) knappen "Efterfølges af…". */
-export function EfterfoelgerSektion({ companyId, isAdmin }: { companyId: string; isAdmin: boolean }) {
+export function EfterfoelgerSektion({ companyId, isAdmin, editable = true }: { companyId: string; isAdmin: boolean; editable?: boolean }) {
   const qc = useQueryClient();
   const q = useQuery(efterfoelgerQuery(companyId));
   const [open, setOpen] = useState(false);
   const links = q.data?.links ?? [];
   const efter = links.filter((l) => l.retning === "efterfoelger");
   const foer = links.filter((l) => l.retning === "forgaenger");
+  const canManage = isAdmin && editable;
 
   const fjern = async (id: string) => {
     if (!confirm("Fjern koblingen mellem de to konti?")) return;
@@ -40,7 +41,7 @@ export function EfterfoelgerSektion({ companyId, isAdmin }: { companyId: string;
     qc.invalidateQueries();
   };
 
-  if (!links.length && !isAdmin) return null;
+  if (!links.length && !canManage) return null;
   return (
     <>
       {links.length > 0 && (
@@ -51,7 +52,7 @@ export function EfterfoelgerSektion({ companyId, isAdmin }: { companyId: string;
               <span className="text-muted-foreground">Fortsætter som</span>
               <Link to="/virksomheder/$id" params={{ id: l.company_id }} className="font-medium hover:underline">{l.navn}</Link>
               {l.visma_id && <span className="text-muted-foreground">· {l.visma_id}</span>}
-              {isAdmin && <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => fjern(l.relation_id)}><X className="h-3.5 w-3.5 mr-1" />Fjern</Button>}
+              {canManage && <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => fjern(l.relation_id)}><X className="h-3.5 w-3.5 mr-1" />Fjern</Button>}
             </p>
           ))}
           {foer.map((l) => (
@@ -61,17 +62,17 @@ export function EfterfoelgerSektion({ companyId, isAdmin }: { companyId: string;
               <Link to="/virksomheder/$id" params={{ id: l.company_id }} className="font-medium hover:underline">{l.navn}</Link>
               {l.visma_id && <span className="text-muted-foreground">· {l.visma_id}</span>}
               <span className="text-xs text-muted-foreground">(historik og købsrytme vises samlet)</span>
-              {isAdmin && <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => fjern(l.relation_id)}><X className="h-3.5 w-3.5 mr-1" />Fjern</Button>}
+              {canManage && <Button size="sm" variant="ghost" className="h-6 px-2" onClick={() => fjern(l.relation_id)}><X className="h-3.5 w-3.5 mr-1" />Fjern</Button>}
             </p>
           ))}
         </Card>
       )}
-      {isAdmin && efter.length === 0 && (
+      {canManage && efter.length === 0 && (
         <div className="mb-4">
           <Button size="sm" variant="outline" onClick={() => setOpen(true)}>Efterfølges af…</Button>
         </div>
       )}
-      {isAdmin && <VaelgDialog open={open} onOpenChange={setOpen} companyId={companyId} onDone={() => qc.invalidateQueries()} />}
+      {canManage && <VaelgDialog open={open} onOpenChange={setOpen} companyId={companyId} onDone={() => qc.invalidateQueries()} />}
     </>
   );
 }
