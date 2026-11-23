@@ -5634,6 +5634,13 @@ export type Database = {
       }
     }
     Functions: {
+      _bonus_laas_kreditnota_maskiner: {
+        Args: { _kilde: string; _saelger: string }
+        Returns: {
+          sats: number
+          serienr: string
+        }[]
+      }
       _bonus_laas_saelger: {
         Args: {
           _admin: string
