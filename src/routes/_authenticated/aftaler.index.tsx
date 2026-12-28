@@ -1,7 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { useViewAs } from "@/contexts/view-as-context";
 import { useAfdeling } from "@/contexts/afdeling-context";
@@ -9,7 +8,6 @@ import { SideFaner } from "@/components/side-faner";
 import { AftalerTilForlaengelse } from "@/components/forlaengelse/aftaler-til-forlaengelse";
 import { startPerioder } from "@/lib/aftale-forlaengelse";
 import { AFTALER_FANER, valgtFane } from "@/lib/hovedmenu";
-import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,7 +38,6 @@ import {
   FileCheck2,
   FileWarning,
   FileX2,
-  Plus,
   Pencil,
   Trash2,
   Loader2,
@@ -52,7 +49,7 @@ import { format, parseISO, differenceInDays } from "date-fns";
 import { da } from "date-fns/locale";
 import {
   listAgreements,
-  listAnsvarligKandidater,
+  listVismaGrupper,
   createAgreement,
   updateAgreement,
   deleteAgreement,
@@ -61,6 +58,10 @@ import {
   type AgreementType,
 } from "@/lib/agreements.functions";
 import { listPricingKp2Groups } from "@/lib/agreement-pricing.functions";
+import { hentKamOversigt, saetKam } from "@/lib/kam.functions";
+import { gruppeKam, type KamRaekke } from "@/lib/kam";
+import { kodeTekst } from "@/lib/aftale-visma";
+import { KamVaelger } from "@/components/kam-vaelger";
 import {
   Select,
   SelectContent,
@@ -133,6 +134,7 @@ type Agreement = {
   document_path: string | null;
   document_filename: string | null;
   company_count: number;
+  active_count?: number;
   aftale_type: AgreementType;
   aftale_type_manuel: boolean;
 };
@@ -190,6 +192,14 @@ function AftalerPage() {
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [onlyMissingDoc, setOnlyMissingDoc] = useState(false);
+  const [onlyUdenKam, setOnlyUdenKam] = useState(false);
+  const vismaFn = useServerFn(listVismaGrupper);
+  const kamFn = useServerFn(hentKamOversigt);
+  const saetKamFn = useServerFn(saetKam);
+  type Antal = { konti: number; aktive: number };
+  const [visma, setVisma] = useState<{ navn: Record<"kp1" | "kp2", Record<string, string>>; antal: Record<"kp1" | "kp2", Record<string, Antal>> } | null>(null);
+  const [kam, setKam] = useState<{ grupper: KamRaekke[]; navne: Record<string, string> }>({ grupper: [], navne: {} });
+  const [gemmerKam, setGemmerKam] = useState<string | null>(null);
   const setTypeFn = useServerFn(setAgreementType);
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<Agreement | null>(null);
@@ -198,8 +208,10 @@ function AftalerPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const [data, groups] = await Promise.all([
+      const [data, v, k, groups] = await Promise.all([
         listFn() as Promise<Agreement[]>,
+        vismaFn(),
+        kamFn(),
         listKp2Fn() as Promise<{
           kp2: PriceGroup[];
           kp1: PriceGroup[];
@@ -208,6 +220,8 @@ function AftalerPage() {
         }>,
       ]);
       setRows(data);
+      setVisma(v);
+      setKam(k);
       setKp2Groups(groups.kp2);
       setKp1Groups(groups.kp1);
       setCustomerSpecificCount(groups.customerSpecificCount);
@@ -229,7 +243,9 @@ function AftalerPage() {
     name: string;
     kp_label: string | null;
     count: number;
-    count_label: string;
+    aktive: number;
+    kam_id: string | null;
+    kam_maal: { type: "aftale"; id: string } | { type: "gruppe"; niveau: "kp1" | "kp2"; kode: string };
     fra: string | null;
     til: string | null;
     has_doc: boolean;
@@ -244,13 +260,13 @@ function AftalerPage() {
       kind: "agreement",
       key: `a:${a.id}`,
       name: a.name,
-      kp_label: a.kp2_code
-        ? `KP2 ${a.kp2_code}`
-        : a.kp1_code
-          ? `KP1 ${a.kp1_code}`
-          : null,
+      kp_label: kodeTekst(a),
       count: a.company_count,
-      count_label: "virks.",
+      aktive: a.active_count ?? 0,
+      kam_id:
+        a.ansvarlig_id ??
+        (a.kp2_code && !a.kp1_code ? gruppeKam("kp2", a.kp2_code, [], kam.grupper) : a.kp1_code && !a.kp2_code ? gruppeKam("kp1", a.kp1_code, [], kam.grupper) : null),
+      kam_maal: { type: "aftale", id: a.id },
       fra: a.valid_from,
       til: a.valid_to,
       has_doc: !!a.document_path,
@@ -270,14 +286,16 @@ function AftalerPage() {
       .map((g) => ({
         kind: "kp2",
         key: `kp2:${g.code}`,
-        name: g.label,
+        name: visma?.navn.kp2[g.code] ?? g.label,
         kp_label: `KP2 ${g.code}`,
-        count: g.count,
-        count_label: "linjer",
+        count: visma?.antal.kp2[g.code]?.konti ?? 0,
+        aktive: visma?.antal.kp2[g.code]?.aktive ?? 0,
+        kam_id: gruppeKam("kp2", g.code, rows, kam.grupper),
+        kam_maal: { type: "gruppe", niveau: "kp2", kode: g.code },
         fra: g.fra,
         til: g.til,
         has_doc: false,
-        aftale_type: deriveAgreementTypeFromName(g.label),
+        aftale_type: deriveAgreementTypeFromName(visma?.navn.kp2[g.code] ?? g.label),
         aftale_type_manuel: false,
         agreement: null,
         onOpen: () =>
@@ -288,14 +306,16 @@ function AftalerPage() {
       .map((g) => ({
         kind: "kp1",
         key: `kp1:${g.code}`,
-        name: g.label,
+        name: visma?.navn.kp1[g.code] ?? g.label,
         kp_label: `KP1 ${g.code}`,
-        count: g.count,
-        count_label: "linjer",
+        count: visma?.antal.kp1[g.code]?.konti ?? 0,
+        aktive: visma?.antal.kp1[g.code]?.aktive ?? 0,
+        kam_id: gruppeKam("kp1", g.code, rows, kam.grupper),
+        kam_maal: { type: "gruppe", niveau: "kp1", kode: g.code },
         fra: g.fra,
         til: g.til,
         has_doc: false,
-        aftale_type: deriveAgreementTypeFromName(g.label),
+        aftale_type: deriveAgreementTypeFromName(visma?.navn.kp1[g.code] ?? g.label),
         aftale_type_manuel: false,
         agreement: null,
         onOpen: () =>
@@ -304,23 +324,41 @@ function AftalerPage() {
     return [...fromAgreements, ...fromKp2, ...fromKp1].sort((a, b) =>
       a.name.localeCompare(b.name, "da", { sensitivity: "base" }),
     );
-  }, [rows, kp2Groups, kp1Groups, navigate]);
+  }, [rows, kp2Groups, kp1Groups, navigate, visma, kam]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allRows.filter((r) => {
       if (typeFilter !== "all" && r.aftale_type !== typeFilter) return false;
       if (onlyMissingDoc && r.has_doc) return false;
+      if (onlyUdenKam && r.kam_id) return false;
       if (!q) return true;
       return (
         r.name.toLowerCase().includes(q) ||
         (r.kp_label ?? "").toLowerCase().includes(q)
       );
     });
-  }, [allRows, search, typeFilter, onlyMissingDoc]);
+  }, [allRows, search, typeFilter, onlyMissingDoc, onlyUdenKam]);
 
   const totalCount = allRows.length;
   const missingDocCount = allRows.filter((r) => !r.has_doc).length;
+  const udenKamCount = allRows.filter((r) => !r.kam_id).length;
+
+  // Valg af KAM gemmes straks. Serveren afgør, hvor det gemmes, og opretter aldrig en aftale for det.
+  const vaelgKam = async (r: Row, id: string | null) => {
+    setGemmerKam(r.key);
+    try {
+      await saetKamFn({ data: { maal: r.kam_maal, kam_user_id: id } });
+      const [data, k] = await Promise.all([listFn() as Promise<Agreement[]>, kamFn()]);
+      setRows(data);
+      setKam(k);
+      toast.success(id ? "KAM er gemt" : "KAM er fjernet");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Kunne ikke gemme KAM");
+    } finally {
+      setGemmerKam(null);
+    }
+  };
 
   const typeCounts = useMemo(() => {
     const base: Record<TypeFilter, number> = {
@@ -351,7 +389,7 @@ function AftalerPage() {
     if (!deleteTarget) return;
     try {
       await deleteFn({ data: { id: deleteTarget.id } });
-      toast.success("Aftalen er slettet.");
+      toast.success("Oplysningerne er fjernet.");
       setDeleteTarget(null);
       await load();
     } catch (e) {
@@ -367,19 +405,9 @@ function AftalerPage() {
             <FileText className="h-6 w-6" /> Aftaler
           </h1>
           <p className="text-sm text-muted-foreground">
-            {totalCount} prisaftaler · {missingDocCount} mangler dokument
+            {totalCount} prisaftaler fra Visma · {missingDocCount} mangler dokument · {udenKamCount} uden KAM
           </p>
         </div>
-        {isAdmin && (
-          <Button
-            onClick={() => {
-              setEditing(null);
-              setEditOpen(true);
-            }}
-          >
-            <Plus className="h-4 w-4 mr-2" /> Ny aftale
-          </Button>
-        )}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3 mb-3">
@@ -399,6 +427,13 @@ function AftalerPage() {
           />
           <FileWarning className="h-4 w-4 text-yellow-600" />
           Mangler dokument
+        </label>
+        <label className="flex items-center gap-2 text-sm whitespace-nowrap">
+          <Checkbox
+            checked={onlyUdenKam}
+            onCheckedChange={(v) => setOnlyUdenKam(v === true)}
+          />
+          Uden KAM
         </label>
       </div>
 
@@ -425,20 +460,9 @@ function AftalerPage() {
       ) : totalCount === 0 ? (
         <Card className="p-10 text-center">
           <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-3" />
-          <p className="text-muted-foreground mb-4">
-            Ingen aftaler oprettet endnu. Opret den første samarbejdsaftale for at
-            tilknytte virksomheder automatisk via Visma-koder.
+          <p className="text-muted-foreground">
+            Der er ingen prisaftaler i Visma endnu.
           </p>
-          {isAdmin && (
-            <Button
-              onClick={() => {
-                setEditing(null);
-                setEditOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4 mr-2" /> Opret første aftale
-            </Button>
-          )}
         </Card>
       ) : filteredRows.length === 0 ? (
         <p className="text-sm text-muted-foreground text-center py-8">
@@ -469,7 +493,7 @@ function AftalerPage() {
                         onKeyDown={(e) => {
                           if (e.key === "Enter") r.onOpen();
                         }}
-                        className="flex items-center gap-3 px-3 py-2 hover:bg-muted/50 cursor-pointer text-sm"
+                        className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 hover:bg-muted/50 cursor-pointer text-sm"
                       >
                         {r.has_doc ? (
                           <FileCheck2
@@ -487,7 +511,7 @@ function AftalerPage() {
                           title={status.label}
                           aria-label={status.label}
                         />
-                        <span className="flex-1 truncate font-medium">
+                        <span className="flex-1 min-w-[9rem] truncate font-medium">
                           {r.name}
                           {r.aftale_type_manuel && (
                             <span
@@ -499,8 +523,7 @@ function AftalerPage() {
                           )}
                         </span>
                         <span className="text-xs text-muted-foreground whitespace-nowrap hidden sm:inline">
-                          <strong className="text-foreground">{r.count}</strong>{" "}
-                          {r.count_label}
+                          <strong className="text-foreground">{r.aktive}</strong> aktive / {r.count} virks.
                         </span>
                         <span className="text-xs text-muted-foreground whitespace-nowrap hidden md:inline">
                           {r.fra
@@ -528,11 +551,21 @@ function AftalerPage() {
                             {r.kp_label}
                           </Badge>
                         )}
-                        {isAdmin && r.agreement && (
+                        {(isAdmin || r.kam_id) && (
                           <div
-                            className="flex items-center gap-1 shrink-0"
+                            className="flex items-center gap-1 shrink-0 max-sm:w-full max-sm:justify-end"
                             onClick={(e) => e.stopPropagation()}
+                            onKeyDown={(e) => e.stopPropagation()}
                           >
+                            <KamVaelger
+                              vaerdi={r.kam_id}
+                              navn={r.kam_id ? (kam.navne[r.kam_id] ?? null) : null}
+                              kanRette={isAdmin}
+                              optaget={gemmerKam === r.key}
+                              label={`KAM for ${r.name}`}
+                              onVaelg={(id) => void vaelgKam(r, id)}
+                            />
+                            {isAdmin && r.agreement && (<>
                             <Select
                               value={r.aftale_type}
                               onValueChange={async (v) => {
@@ -594,6 +627,7 @@ function AftalerPage() {
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </Button>
+                            </>)}
                           </div>
                         )}
                       </li>
@@ -606,7 +640,7 @@ function AftalerPage() {
         </div>
       )}
 
-      {customerSpecificCount > 0 && typeFilter === "all" && !search.trim() && !onlyMissingDoc && (
+      {customerSpecificCount > 0 && typeFilter === "all" && !search.trim() && !onlyMissingDoc && !onlyUdenKam && (
         <div className="mt-8">
           <Card className="p-4 flex items-center gap-3 bg-muted/30">
             <Building2 className="h-5 w-5 text-muted-foreground shrink-0" />
@@ -638,14 +672,15 @@ function AftalerPage() {
       <AlertDialog open={!!deleteTarget} onOpenChange={(o) => !o && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Slet aftale?</AlertDialogTitle>
+            <AlertDialogTitle>Fjern oplysningerne?</AlertDialogTitle>
             <AlertDialogDescription>
-              Aftalen "{deleteTarget?.name}" slettes permanent inkl. evt. dokument.
+              CRM'ets oplysninger på "{deleteTarget?.name}" fjernes: dokument, gyldighed, noter, KAM og hakket om maskinudløb.
+              Aftalen står fortsat på listen, fordi den kommer fra Visma.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Annullér</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete}>Slet</AlertDialogAction>
+            <AlertDialogAction onClick={handleDelete}>Fjern</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -669,96 +704,47 @@ export function EditDialog({
   const createFn = useServerFn(createAgreement);
   const updateFn = useServerFn(updateAgreement);
 
-  const [name, setName] = useState("");
-  const [kp1, setKp1] = useState("");
-  const [kp2, setKp2] = useState("");
+  const navn = agreement?.name ?? initialValues?.name ?? "";
+  const koder = { kp1_code: agreement?.kp1_code ?? initialValues?.kp1_code ?? null, kp2_code: agreement?.kp2_code ?? initialValues?.kp2_code ?? null };
   const [validFrom, setValidFrom] = useState("");
   const [validTo, setValidTo] = useState("");
   const [isPublic, setIsPublic] = useState(false);
   const [maskinerFolger, setMaskinerFolger] = useState(false);
   const [ansvarligId, setAnsvarligId] = useState<string | null>(null);
-  const kandidaterFn = useServerFn(listAnsvarligKandidater);
-  const kandidaterQ = useQuery({
-    enabled: open,
-    queryKey: ["aftale-ansvarlig-kandidater"],
-    queryFn: () => kandidaterFn() as Promise<{ id: string; full_name: string }[]>,
-    staleTime: 5 * 60 * 1000,
-  });
-  const [governingName, setGoverningName] = useState("");
-  const [governingId, setGoverningId] = useState<string | null>(null);
-  const [companySearch, setCompanySearch] = useState("");
-  const [companyHits, setCompanyHits] = useState<
-    { id: string; name: string }[]
-  >([]);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     if (agreement) {
-      setName(agreement.name);
-      setKp1(agreement.kp1_code ?? "");
-      setKp2(agreement.kp2_code ?? "");
       setValidFrom(agreement.valid_from ?? "");
       setValidTo(agreement.valid_to ?? "");
       setIsPublic(agreement.is_public_sector);
       setMaskinerFolger(agreement.maskiner_folger_hovedaftale ?? false);
       setAnsvarligId(agreement.ansvarlig_id ?? null);
-      setGoverningName(agreement.governing_party_name ?? "");
-      setGoverningId(agreement.governing_party_company_id ?? null);
       setNotes(agreement.notes ?? "");
     } else {
-      setName(initialValues?.name ?? "");
-      setKp1(initialValues?.kp1_code ?? "");
-      setKp2(initialValues?.kp2_code ?? "");
       setValidFrom(initialValues?.valid_from ?? "");
       setValidTo(initialValues?.valid_to ?? "");
       setIsPublic(initialValues?.is_public_sector ?? false);
       setMaskinerFolger(initialValues?.maskiner_folger_hovedaftale ?? false);
-      setAnsvarligId(null);
-      setGoverningName(initialValues?.governing_party_name ?? "");
-      setGoverningId(initialValues?.governing_party_company_id ?? null);
+      setAnsvarligId(initialValues?.ansvarlig_id ?? null);
       setNotes(initialValues?.notes ?? "");
     }
-    setCompanySearch("");
-    setCompanyHits([]);
   }, [open, agreement, initialValues]);
 
-  // Søg virksomheder
-  useEffect(() => {
-    const q = companySearch.trim();
-    if (q.length < 2) {
-      setCompanyHits([]);
-      return;
-    }
-    const t = setTimeout(async () => {
-      const { data } = await supabase
-        .from("companies")
-        .select("id, name")
-        .ilike("name", `%${q}%`)
-        .limit(8);
-      setCompanyHits((data ?? []) as { id: string; name: string }[]);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [companySearch]);
-
   const submit = async () => {
-    if (!name.trim()) {
-      toast.error("Navn er påkrævet");
-      return;
-    }
     setBusy(true);
+    // Navn og KP-koder kommer fra Visma og kan ikke rettes her.
     const payload = {
-      name: name.trim(),
-      kp1_code: kp1.trim() || null,
-      kp2_code: kp2.trim() || null,
+      name: navn.trim() || undefined,
+      kp1_code: koder.kp1_code,
+      kp2_code: koder.kp2_code,
       valid_from: validFrom || null,
       valid_to: validTo || null,
       is_public_sector: isPublic,
       maskiner_folger_hovedaftale: maskinerFolger,
       ansvarlig_id: ansvarligId,
-      governing_party_name: governingName.trim() || null,
-      governing_party_company_id: governingId,
       notes: notes.trim() || null,
     };
     try {
@@ -767,9 +753,7 @@ export function EditDialog({
         toast.success("Aftalen er opdateret.");
       } else {
         const result = await createFn({ data: payload }) as { id: string };
-        toast.success(
-          "Aftalen er oprettet. Virksomheder tilknyttes automatisk via KP-koder.",
-        );
+        toast.success("Oplysningerne er gemt på aftalen.");
         onOpenChange(false);
         await onSaved(result);
         return;
@@ -787,32 +771,17 @@ export function EditDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{agreement ? "Rediger aftale" : "Ny aftale"}</DialogTitle>
+          <DialogTitle>{agreement ? "Rediger aftale" : "Tilføj oplysninger til aftalen"}</DialogTitle>
           <DialogDescription>
-            Aftaledokument uploades på selve aftalesiden efter oprettelse.
+            Aftaledokument uploades på selve aftalesiden.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div>
-            <Label>Navn *</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label>KP1-kode</Label>
-              <Input
-                value={kp1}
-                onChange={(e) => setKp1(e.target.value)}
-                placeholder="fx 112"
-              />
-            </div>
-            <div>
-              <Label>KP2-kode</Label>
-              <Input
-                value={kp2}
-                onChange={(e) => setKp2(e.target.value)}
-                placeholder="fx 67"
-              />
+          <div className="rounded-md border bg-muted/30 px-3 py-2">
+            <div className="text-[10px] uppercase tracking-wide text-muted-foreground">Aftale i Visma</div>
+            <div className="font-medium text-sm">
+              {navn}
+              {kodeTekst(koder) && <span className="ml-2 font-mono text-xs text-muted-foreground">{kodeTekst(koder)}</span>}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
@@ -853,28 +822,8 @@ export function EditDialog({
             </div>
           </div>
           <div>
-            <Label>Ansvarlig (valgfri)</Label>
-            <Select
-              value={ansvarligId ?? "ingen"}
-              onValueChange={(v) => setAnsvarligId(v === "ingen" ? null : v)}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Ingen ansvarlig" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="ingen">Ingen ansvarlig</SelectItem>
-                {(kandidaterQ.data ?? []).map((p) => (
-                  <SelectItem key={p.id} value={p.id}>
-                    {p.full_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {kandidaterQ.isError && (
-              <p className="text-xs text-destructive mt-1">
-                Kunne ikke hente brugerlisten.
-              </p>
-            )}
+            <Label className="mb-1.5 block">KAM</Label>
+            <KamVaelger vaerdi={ansvarligId} kanRette onVaelg={setAnsvarligId} className="h-9 w-full text-sm" />
           </div>
           <div className="flex items-start gap-2 pt-1">
             <Checkbox
@@ -894,49 +843,6 @@ export function EditDialog({
                 </p>
               )}
             </div>
-          </div>
-          <div>
-            <Label>Styrende part (navn)</Label>
-            <Input
-              value={governingName}
-              onChange={(e) => {
-                setGoverningName(e.target.value);
-                setGoverningId(null);
-              }}
-              placeholder="fx Techno Danmark A/S eller SKI"
-            />
-          </div>
-          <div>
-            <Label>Tilknyt virksomhed i systemet (valgfri)</Label>
-            <Input
-              value={companySearch}
-              onChange={(e) => setCompanySearch(e.target.value)}
-              placeholder="Søg virksomhed…"
-            />
-            {governingId && (
-              <p className="text-xs text-green-600 mt-1">
-                ✓ Tilknyttet: {governingName}
-              </p>
-            )}
-            {companyHits.length > 0 && (
-              <div className="border rounded-md mt-1 max-h-40 overflow-y-auto">
-                {companyHits.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className="w-full text-left px-3 py-1.5 text-sm hover:bg-muted"
-                    onClick={() => {
-                      setGoverningId(c.id);
-                      setGoverningName(c.name);
-                      setCompanySearch("");
-                      setCompanyHits([]);
-                    }}
-                  >
-                    {c.name}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
           <div>
             <Label>Noter</Label>

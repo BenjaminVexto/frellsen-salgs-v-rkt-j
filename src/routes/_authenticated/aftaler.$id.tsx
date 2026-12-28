@@ -66,6 +66,17 @@ type Agreement = {
   notes: string | null;
   document_path: string | null;
   document_filename: string | null;
+  kode_tekst?: string | null;
+  company_count?: number;
+  active_count?: number;
+};
+
+const STATUS_TEKST: Record<string, string> = {
+  aktiv_kunde: "Aktiv",
+  servicekunde: "Service",
+  sovende_kunde: "Sovende",
+  tidligere_kunde: "Tidligere",
+  nyt_emne: "Emne",
 };
 
 type Company = {
@@ -74,6 +85,7 @@ type Company = {
   city: string | null;
   zip: string | null;
   assigned_to: string | null;
+  customer_type?: string | null;
   customer_segment_1: string | null;
   customer_segment_2: string | null;
   last_purchase_date: string | null;
@@ -121,7 +133,8 @@ function AgreementDetail() {
   }
 
   const a = agreementQ.data;
-  const companyCount = companiesQ.data?.length ?? 0;
+  const companyCount = a.company_count ?? companiesQ.data?.length ?? 0;
+  const activeCount = a.active_count ?? 0;
 
   return (
     <div className="px-4 md:px-8 py-6 md:py-8 max-w-6xl mx-auto pb-24 md:pb-8">
@@ -139,7 +152,10 @@ function AgreementDetail() {
               <FileText className="h-5 w-5 text-primary" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-xl md:text-2xl font-semibold truncate">{a.name}</h1>
+              <h1 className="text-xl md:text-2xl font-semibold break-words">
+                {a.name}
+                {a.kode_tekst && <span className="ml-2 font-mono text-sm font-normal text-muted-foreground">{a.kode_tekst}</span>}
+              </h1>
               <div className="text-sm text-muted-foreground">
                 Samarbejdsaftale ·{" "}
                 {a.is_public_sector ? "Offentlig" : "Privat"}
@@ -158,7 +174,7 @@ function AgreementDetail() {
           <StatBox label="KP2" value={a.kp2_code ?? "—"} />
           <StatBox
             label="Virksomheder"
-            value={companiesQ.isLoading ? "…" : String(companyCount)}
+            value={`${activeCount} aktive / ${companyCount}`}
           />
         </div>
 
@@ -175,7 +191,7 @@ function AgreementDetail() {
           </div>
           {a.ansvarlig_navn && (
             <div>
-              <strong className="text-foreground">Ansvarlig:</strong> {a.ansvarlig_navn}
+              <strong className="text-foreground">KAM:</strong> {a.ansvarlig_navn}
             </div>
           )}
           {a.maskiner_folger_hovedaftale && (
@@ -487,7 +503,7 @@ function CompaniesTab({
   }, [companies, q]);
 
   const exportCsv = () => {
-    const header = ["Virksomhed", "By", "Postnr", "Sælger", "Seneste køb", "Underaftale"];
+    const header = ["Virksomhed", "Status", "By", "Postnr", "Sælger", "Seneste køb", "Underaftale"];
     const lines = filtered.map((c) => {
       const sub =
         c.customer_segment_2 && c.customer_segment_2 !== c.customer_segment_1
@@ -495,6 +511,7 @@ function CompaniesTab({
           : "";
       return [
         c.name,
+        STATUS_TEKST[c.customer_type ?? ""] ?? "",
         c.city ?? "",
         c.zip ?? "",
         c.seller_name ?? "",
@@ -526,7 +543,7 @@ function CompaniesTab({
     <Card className="p-4">
       <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
         <div className="text-sm font-medium">
-          {filtered.length} {filtered.length === 1 ? "virksomhed" : "virksomheder"} på aftalen
+          {filtered.length} {filtered.length === 1 ? "virksomhed" : "virksomheder"} på aftalen · {filtered.filter((c) => c.customer_type === "aktiv_kunde").length} aktive
         </div>
         <div className="flex gap-2 flex-1 sm:flex-none sm:min-w-[300px]">
           <div className="relative flex-1">
@@ -546,7 +563,7 @@ function CompaniesTab({
       {filtered.length === 0 ? (
         <p className="text-sm text-muted-foreground py-6 text-center">
           {companies.length === 0
-            ? "Ingen virksomheder matcher denne aftales KP1-kode endnu."
+            ? "Ingen virksomheder står på denne aftales prisgruppe i Visma."
             : "Ingen virksomheder matcher søgningen."}
         </p>
       ) : (
@@ -555,6 +572,7 @@ function CompaniesTab({
             <TableHeader>
               <TableRow>
                 <TableHead>Virksomhed</TableHead>
+                <TableHead>Status</TableHead>
                 <TableHead>By</TableHead>
                 <TableHead>Sælger</TableHead>
                 <TableHead>Seneste køb</TableHead>
@@ -578,6 +596,9 @@ function CompaniesTab({
                       >
                         {c.name}
                       </Link>
+                    </TableCell>
+                    <TableCell className={c.customer_type === "aktiv_kunde" ? "" : "text-muted-foreground"}>
+                      {STATUS_TEKST[c.customer_type ?? ""] ?? "—"}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {c.city ?? "—"}

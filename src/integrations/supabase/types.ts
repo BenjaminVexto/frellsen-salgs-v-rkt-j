@@ -2951,6 +2951,39 @@ export type Database = {
         }
         Relationships: []
       }
+      kam_tildeling: {
+        Row: {
+          kam_user_id: string
+          niveau: string
+          noegle: string
+          opdateret_af: string | null
+          opdateret_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          kam_user_id: string
+          niveau: string
+          noegle: string
+          opdateret_af?: string | null
+          opdateret_at?: string
+        }
+        Update: {
+          kam_user_id?: string
+          niveau?: string
+          noegle?: string
+          opdateret_af?: string | null
+          opdateret_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kam_tildeling_kam_user_id_fkey"
+            columns: ["kam_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       katalog_indstilling: {
         Row: {
           forside_billede_url: string | null
@@ -8134,6 +8167,17 @@ export type Database = {
           weight_kg_ytd_prior: number
           ytd_prior_last_month_rev: number
           ytd_prior_last_month_weight_kg: number
+        }[]
+      }
+      prisgruppe_konti: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          aktive: number
+          k1: string
+          k2: string
+          konti: number
+          navn1: string
+          navn2: string
         }[]
       }
       prune_invoice_lines_month: {

@@ -10,6 +10,8 @@ import {
   type AftaleRegel,
   type SuppressionMap,
 } from "@/lib/master-agreement";
+import { aftaleAntal, aftaleVismaNavn, kodeTekst } from "@/lib/aftale-visma";
+import { hentVismaIndeks } from "@/lib/aftale-visma.server";
 
 async function ensureAdmin(userId: string) {
   const { data, error } = await supabaseAdmin
@@ -28,7 +30,8 @@ export const AGREEMENT_TYPES = ["offentlig", "erhverv", "ski", "ukendt"] as cons
 export type AgreementType = (typeof AGREEMENT_TYPES)[number];
 
 const baseInput = {
-  name: z.string().trim().min(1).max(255),
+  // Navnet kommer altid fra Visma; feltet modtages kun som reserve, når Visma ikke har et navn for koden.
+  name: z.string().trim().max(255).optional(),
   kp1_code: z.string().trim().max(50).nullable().optional(),
   kp2_code: z.string().trim().max(50).nullable().optional(),
   valid_from: z.string().nullable().optional(),
@@ -43,63 +46,77 @@ const baseInput = {
   aftale_type_manuel: z.boolean().optional(),
 };
 
-// Henter alle agreements + tæller virksomheder via customer_segment_1 KP-kode prefix
+// PostgREST-filter: feltet starter med koden ("59", "59 ...", "59[...", "59\t...").
+function kodeFilter(col: string, code: string): string {
+  return [`${col}.eq.${code}`, `${col}.ilike.${code} %`, `${col}.ilike.${code}[%`, `${col}.ilike.${code}\t%`].join(",");
+}
+const kode = (v: string | null | undefined) => {
+  const k = String(v ?? "").trim();
+  return /^\d{1,6}$/.test(k) ? k : null;
+};
+
+// Aftalerækkerne med navn og antal konti fra Visma (KP1, KP2 eller begge; afløste konti tælles ikke).
+// Navnet udledes ved visning; det gemte navn ændres ikke.
 export const listAgreements = createServerFn({ method: "GET" })
   .middleware([kraevIntern])
   .handler(async () => {
-    const { data: agreements, error } = await supabaseAdmin
-      .from("agreements")
-      .select("*")
-      .order("name", { ascending: true });
+    const [{ data: agreements, error }, idx] = await Promise.all([
+      supabaseAdmin.from("agreements").select("*"),
+      hentVismaIndeks(),
+    ]);
     if (error) throw new Error(error.message);
-
-    const rows = agreements ?? [];
-    const counts: Record<string, number> = {};
-
-    await Promise.all(
-      rows.map(async (a: any) => {
-        if (!a.kp1_code) {
-          counts[a.id] = 0;
-          return;
-        }
-        const code = String(a.kp1_code).trim();
-        // Matcher fx "112 [Techno]" eller "112 ..." eller præcis "112"
-        // Matcher "112", "112 ...", "112\t..." — dvs. koden efterfulgt af whitespace eller exakt match
-        const { count, error: cErr } = await supabaseAdmin
-          .from("companies")
-          .select("id", { count: "exact", head: true })
-          .or(
-            `customer_segment_1.eq.${code},customer_segment_1.ilike.${code} %,customer_segment_1.ilike.${code}\t%`,
-          );
-        if (cErr) {
-          counts[a.id] = 0;
-          return;
-        }
-        counts[a.id] = count ?? 0;
-      }),
-    );
-
-    return rows.map((a: any) => ({ ...a, company_count: counts[a.id] ?? 0 }));
+    return (agreements ?? [])
+      .map((a: any) => {
+        const antal = aftaleAntal(a, idx);
+        const name = aftaleVismaNavn(a, idx);
+        return {
+          ...a,
+          name,
+          aftale_type: a.aftale_type_manuel ? a.aftale_type : deriveAgreementTypeFromName(name),
+          company_count: antal.konti,
+          active_count: antal.aktive,
+        };
+      })
+      .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name), "da"));
   });
 
+// Vismas prisgrupper med navn og antal konti – til de linjer i aftalelisten, der ikke har en aftalerække.
+export const listVismaGrupper = createServerFn({ method: "GET" })
+  .middleware([kraevIntern])
+  .handler(async () => {
+    const idx = await hentVismaIndeks();
+    return { navn: idx.navn, antal: idx.antal };
+  });
+
+// Aftaler kommer kun fra Vismas prisgrupper: en række oprettes kun for en eksisterende KP1- eller KP2-kode, når
+// administratoren vil tilføje dokument, gyldighed, noter eller hakket om maskinudløb. Navnet tages fra Visma.
 export const createAgreement = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
   .inputValidator((input: unknown) => z.object(baseInput).parse(input))
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.userId);
+    const k1 = kode(data.kp1_code);
+    const k2 = kode(data.kp2_code);
+    if (!k1 && !k2) throw new Error("Aftaler kommer kun fra Vismas prisgrupper");
+    let findes = supabaseAdmin.from("agreements").select("id");
+    findes = k1 ? findes.eq("kp1_code", k1) : findes.is("kp1_code", null);
+    findes = k2 ? findes.eq("kp2_code", k2) : findes.is("kp2_code", null);
+    const { data: f, error: fErr } = await findes.limit(1);
+    if (fErr) throw new Error(fErr.message);
+    if (f?.length) throw new Error("Aftalen findes allerede");
+    const idx = await hentVismaIndeks();
+    const name = aftaleVismaNavn({ kp1_code: k1, kp2_code: k2, name: data.name ?? null }, idx);
     const { data: row, error } = await supabaseAdmin
       .from("agreements")
       .insert({
-        name: data.name,
-        kp1_code: data.kp1_code ?? null,
-        kp2_code: data.kp2_code ?? null,
+        name,
+        kp1_code: k1,
+        kp2_code: k2,
         valid_from: data.valid_from ?? null,
         valid_to: data.valid_to ?? null,
         is_public_sector: data.is_public_sector,
         maskiner_folger_hovedaftale: data.maskiner_folger_hovedaftale ?? false,
         ansvarlig_id: data.ansvarlig_id ?? null,
-        governing_party_name: data.governing_party_name ?? null,
-        governing_party_company_id: data.governing_party_company_id ?? null,
         notes: data.notes ?? null,
         created_by: context.userId,
       })
@@ -107,10 +124,15 @@ export const createAgreement = createServerFn({ method: "POST" })
       .single();
     if (error) throw new Error(error.message);
 
+    // KAM står nu på aftalerækken: ryd den særskilt gemte KAM for samme prisgruppe.
+    if (!(k1 && k2)) {
+      await supabaseAdmin.from("kam_tildeling").delete().eq("niveau", k2 ? "kp2" : "kp1").eq("noegle", (k2 ?? k1)!);
+    }
+
     // Registrér i importhistorik så aftalen kan slettes derfra
     await supabaseAdmin.from("import_batches").insert({
       kind: "agreement",
-      filename: `Aftale: ${data.name}`,
+      filename: `Aftale: ${name}`,
       created_by: context.userId,
       company_count: 0,
       item_count: 1,
@@ -120,6 +142,8 @@ export const createAgreement = createServerFn({ method: "POST" })
     return { id: row.id };
   });
 
+// Retter kun CRM'ets egne oplysninger. Navn og KP-koder kommer fra Visma og ændres aldrig herfra;
+// felter, der ikke sendes med, bliver stående.
 export const updateAgreement = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
   .inputValidator((input: unknown) =>
@@ -127,24 +151,19 @@ export const updateAgreement = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await ensureAdmin(context.userId);
-    const { id, ...rest } = data;
-    const { error } = await supabaseAdmin
-      .from("agreements")
-      .update({
-        name: rest.name,
-        kp1_code: rest.kp1_code ?? null,
-        kp2_code: rest.kp2_code ?? null,
-        valid_from: rest.valid_from ?? null,
-        valid_to: rest.valid_to ?? null,
-        is_public_sector: rest.is_public_sector,
-        maskiner_folger_hovedaftale: rest.maskiner_folger_hovedaftale ?? false,
-        ansvarlig_id: rest.ansvarlig_id ?? null,
-        governing_party_name: rest.governing_party_name ?? null,
-        governing_party_company_id: rest.governing_party_company_id ?? null,
-        notes: rest.notes ?? null,
-      })
-      .eq("id", id);
+    const patch: Record<string, unknown> = {
+      valid_from: data.valid_from ?? null,
+      valid_to: data.valid_to ?? null,
+      is_public_sector: data.is_public_sector,
+      maskiner_folger_hovedaftale: data.maskiner_folger_hovedaftale ?? false,
+      notes: data.notes ?? null,
+    };
+    if (data.ansvarlig_id !== undefined) patch["ansvarlig_id"] = data.ansvarlig_id;
+    if (data.governing_party_name !== undefined) patch["governing_party_name"] = data.governing_party_name;
+    if (data.governing_party_company_id !== undefined) patch["governing_party_company_id"] = data.governing_party_company_id;
+    const { data: r, error } = await supabaseAdmin.from("agreements").update(patch as any).eq("id", data.id).select("id");
     if (error) throw new Error(error.message);
+    if (!r?.length) throw new Error("Aftalen blev ikke fundet");
     return { ok: true };
   });
 
@@ -293,31 +312,13 @@ export const getAgreement = createServerFn({ method: "POST" })
         .maybeSingle();
       ansvarlig_navn = p?.full_name ?? null;
     }
-    return { ...row, ansvarlig_navn };
+    const idx = await hentVismaIndeks();
+    const antal = aftaleAntal(row, idx);
+    return { ...row, name: aftaleVismaNavn(row, idx), kode_tekst: kodeTekst(row), ansvarlig_navn, company_count: antal.konti, active_count: antal.aktive };
   });
 
-// Brugere, der kan vælges som ansvarlig for en aftale (kun admin).
-export const listAnsvarligKandidater = createServerFn({ method: "GET" })
-  .middleware([kraevIntern])
-  .handler(async ({ context }) => {
-    await ensureAdmin(context.userId);
-    const { data: roller, error: rErr } = await supabaseAdmin
-      .from("user_roles")
-      .select("user_id")
-      .in("role", ["admin", "saelger", "salgssupport"]);
-    if (rErr) throw new Error(rErr.message);
-    const ids = Array.from(new Set((roller ?? []).map((r) => r.user_id)));
-    if (!ids.length) return [];
-    const { data, error } = await supabaseAdmin
-      .from("profiles")
-      .select("id, full_name")
-      .eq("is_active", true)
-      .in("id", ids)
-      .order("full_name", { ascending: true });
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((p) => ({ id: p.id, full_name: p.full_name ?? "Uden navn" }));
-  });
-
+// Konti på aftalen i Visma: via KP1-koden, KP2-koden – eller begge, når aftalen har begge (så skal begge passe).
+// Afløste konti er ikke med. Aktive kunder først.
 export const listAgreementCompanies = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
   .inputValidator((input: unknown) =>
@@ -326,33 +327,26 @@ export const listAgreementCompanies = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { data: agr, error: aErr } = await supabaseAdmin
       .from("agreements")
-      .select("kp1_code")
+      .select("kp1_code, kp2_code")
       .eq("id", data.id)
       .maybeSingle();
     if (aErr) throw new Error(aErr.message);
-    if (!agr?.kp1_code) return [];
-    const code = String(agr.kp1_code).trim();
-    const PAGE = 1000;
-    const rows: any[] = [];
-    for (let from = 0; ; from += PAGE) {
-      const { data: page, error } = await supabaseAdmin
+    const k1 = kode(agr?.kp1_code);
+    const k2 = kode(agr?.kp2_code);
+    if (!k1 && !k2) return [];
+    const { hentAlle } = await import("@/lib/hent-alle");
+    const rows = await hentAlle<any>((fra, til) => {
+      let q = supabaseAdmin
         .from("companies")
-        .select(
-          "id, name, city, zip, assigned_to, customer_segment_1, customer_segment_2, last_purchase_date",
-        )
-        .or(
-          `customer_segment_1.eq.${code},customer_segment_1.ilike.${code} %,customer_segment_1.ilike.${code}[%,customer_segment_1.ilike.${code}\t%`,
-        )
-        .order("name", { ascending: true })
-        .range(from, from + PAGE - 1);
-      if (error) throw new Error(error.message);
-      if (!page?.length) break;
-      rows.push(...page);
-      if (page.length < PAGE) break;
-    }
+        .select("id, name, city, zip, assigned_to, customer_type, customer_segment_1, customer_segment_2, last_purchase_date")
+        .is("afloest_af_company_id", null);
+      if (k1) q = q.or(kodeFilter("customer_segment_1", k1));
+      if (k2) q = q.or(kodeFilter("customer_segment_2", k2));
+      return q.order("name", { ascending: true }).order("id", { ascending: true }).range(fra, til);
+    });
 
     const sellerIds = Array.from(
-      new Set((rows ?? []).map((r: any) => r.assigned_to).filter(Boolean)),
+      new Set(rows.map((r: any) => r.assigned_to).filter(Boolean)),
     );
     const sellerMap: Record<string, string> = {};
     if (sellerIds.length) {
@@ -364,10 +358,13 @@ export const listAgreementCompanies = createServerFn({ method: "POST" })
         sellerMap[p.id] = p.full_name;
       });
     }
-    return (rows ?? []).map((r: any) => ({
-      ...r,
-      seller_name: r.assigned_to ? sellerMap[r.assigned_to] ?? null : null,
-    }));
+    const aktiv = (r: any) => (r.customer_type === "aktiv_kunde" ? 0 : 1);
+    return rows
+      .map((r: any) => ({
+        ...r,
+        seller_name: r.assigned_to ? sellerMap[r.assigned_to] ?? null : null,
+      }))
+      .sort((a: any, b: any) => aktiv(a) - aktiv(b) || String(a.name).localeCompare(String(b.name), "da"));
   });
 
 // ============================================================
@@ -410,6 +407,12 @@ export const getMasterAgreementSuppression = createServerFn({ method: "POST" })
         if (sup) result[c.id] = sup;
       }
     }
+    // Aftalens navn vises, som det hedder i Visma.
+    if (Object.keys(result).length) {
+      const idx = await hentVismaIndeks();
+      const navn = new Map(aftaler.map((a) => [a.id, aftaleVismaNavn(a, idx)]));
+      for (const sup of Object.values(result)) sup.agreementName = navn.get(sup.agreementId) ?? sup.agreementName;
+    }
     return result;
   });
 
@@ -440,7 +443,7 @@ export const getMasterAgreementLines = createServerFn({ method: "POST" })
 
     const { data: rows, error } = await supabaseAdmin
       .from("agreements")
-      .select("id, name, valid_to, maskiner_folger_hovedaftale, ansvarlig_id")
+      .select("id, name, kp1_code, kp2_code, valid_to, maskiner_folger_hovedaftale, ansvarlig_id")
       .eq("maskiner_folger_hovedaftale", true)
       .not("valid_to", "is", null)
       .order("valid_to", { ascending: true });
@@ -462,10 +465,11 @@ export const getMasterAgreementLines = createServerFn({ method: "POST" })
     const antalPrAftale = new Map<string, number>(
       ((antal ?? []) as any[]).map((r) => [r.agreement_id, Number(r.antal)]),
     );
+    const idx = await hentVismaIndeks();
 
     return synlige.map((a) => ({
       agreementId: a.id as string,
-      agreementName: a.name as string,
+      agreementName: aftaleVismaNavn(a, idx),
       validTo: a.valid_to as string,
       overskredet: (a.valid_to as string) < today,
       lejemaskiner: antalPrAftale.get(a.id) ?? 0,

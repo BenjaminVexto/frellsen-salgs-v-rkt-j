@@ -89,7 +89,8 @@ import { cn } from "@/lib/utils";
 import type { Database } from "@/integrations/supabase/types";
 import { SourceBadges } from "@/components/source-badges";
 import { AfdelingBadge } from "@/components/afdeling-badge";
-import { SegmentBadge } from "@/components/binding-status-badge";
+import { KamMaerker, VirksomhedKamVaelger } from "@/components/kam-maerker";
+import { gruppeNavn } from "@/lib/aftale-visma";
 import { CustomerCategoryBadge } from "@/components/customer-category-badge";
 import { paenBy } from "@/components/virksomhed-liste";
 import { LokationerSektion, type Location, type LocationContact } from "@/components/lokationer-sektion";
@@ -505,7 +506,7 @@ function VirksomhedsKort() {
           <SourceBadges sources={(company as any).sources} />
           <div className="flex flex-wrap gap-1.5 mt-2">
             <AfdelingBadge afdelingNr={(company as any).afdeling_nr} />
-            <SegmentBadge segment3={(company as any).customer_segment_3} />
+            <KamMaerker companyId={company.id} segment1={(company as any).customer_segment_1} segment2={(company as any).customer_segment_2} segment3={(company as any).customer_segment_3} />
             <CustomerCategoryBadge category={(company as any).customer_category} />
           </div>
           <KundeRytmeLinje companyId={company.id} className="mt-2" />
@@ -567,6 +568,12 @@ function VirksomhedsKort() {
               <SaelgereLinje locations={locations as any} hovedkontoSaelger={(company as any).assigned_to ?? null} hovedkontoNavn={assignedSellerName} />
             </div>
           </div>
+          {isAdmin && (
+            <div className="mb-4 rounded-md border bg-muted/40 px-3 py-2">
+              <div className="text-[10px] uppercase tracking-wide text-muted-foreground leading-none mb-1">KAM på virksomheden</div>
+              <VirksomhedKamVaelger companyId={company.id} />
+            </div>
+          )}
 
 
 
@@ -808,6 +815,7 @@ function VirksomhedsKort() {
             </div>
           </div>
           <p className="text-xs text-muted-foreground truncate">{company.cvr ? `CVR ${company.cvr}` : "Ingen CVR"}</p>
+          <KamMaerker companyId={company.id} segment1={(company as any).customer_segment_1} segment2={(company as any).customer_segment_2} segment3={(company as any).customer_segment_3} className="" />
           {primaryContact && <div className="flex min-w-0 items-center gap-2 text-sm"><User className="h-4 w-4 shrink-0 text-muted-foreground" /><span className="min-w-0 break-words">{primaryContact.name}</span></div>}
           {phone && <a href={`tel:${phone}`} className="block text-xs text-muted-foreground">{phone}</a>}
           <div className={`grid ${phone ? "grid-cols-3" : "grid-cols-2"} gap-2 min-w-0`}>
@@ -860,6 +868,7 @@ function VirksomhedsKort() {
             </div>
           </div>
           <SammeCvrLink cvr={company.cvr} companyId={company.id} />
+          <KamMaerker companyId={company.id} segment1={(company as any).customer_segment_1} segment2={(company as any).customer_segment_2} segment3={(company as any).customer_segment_3} className="" />
           <KundeRytmeLinje companyId={company.id} />
           <div className="grid grid-cols-2 gap-2">
             <BesoegtKnap companyId={company.id} locations={locations as any} onSaved={() => void load(true)} />
@@ -2054,7 +2063,9 @@ function AgreementCardSection({ segment1, variant = "panel" }: { segment1: strin
         params={{ id: a.id }}
         className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 hover:bg-accent/50 transition-colors"
       >
-        <span className="font-medium truncate">{a.name}</span>
+        <span className="font-medium truncate">
+          {gruppeNavn(segment1) ?? a.name} <span className="font-mono text-xs font-normal text-muted-foreground">KP1 {kp1}</span>
+        </span>
         <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
       </Link>
       {a.is_public_sector && (

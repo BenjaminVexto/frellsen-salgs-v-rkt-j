@@ -1338,6 +1338,20 @@
       "when": 1798495101932,
       "tag": "0190_ugens_emner_godkend_by",
       "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1798495544268,
+      "tag": "0191_kam_tildeling",
+      "breakpoints": true
+    },
+    {
+      "idx": 192,
+      "version": "7",
+      "when": 1798496086248,
+      "tag": "0192_kam_tildeling_politikker",
+      "breakpoints": true
     }
   ]
 }

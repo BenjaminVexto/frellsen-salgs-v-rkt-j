@@ -13,12 +13,15 @@ export function SegmentBadge({
   size = "default",
   className,
   kompakt,
+  person,
 }: {
   segment3: string | null | undefined;
   size?: "default" | "sm";
   className?: string;
   /** Under md vises Udbud kun som lås-ikon. */
   kompakt?: boolean;
+  /** Personen sat på udbudskundens aftale: mærket bliver "Udbud: navn" (stadig kun ét mærke). */
+  person?: string | null;
 }) {
   const { code } = parseSegment3(segment3);
   if (code !== "40" && code !== "45") return null;
@@ -40,7 +43,7 @@ export function SegmentBadge({
         <TooltipTrigger asChild>
           <Badge variant="outline" aria-label="Udbud" className={cn(cls, "bg-secondary text-secondary-foreground cursor-help")}>
             <Lock className={size === "sm" ? "h-2.5 w-2.5" : "h-3 w-3"} />
-            <span className={kompakt ? "hidden md:inline" : undefined}>Udbud</span>
+            <span className={kompakt ? "hidden md:inline" : undefined}>{person ? `Udbud: ${person}` : "Udbud"}</span>
           </Badge>
         </TooltipTrigger>
         <TooltipContent side="top" className="text-xs">
