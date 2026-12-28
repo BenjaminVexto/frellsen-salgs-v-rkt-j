@@ -236,7 +236,7 @@ function DashboardPage() {
   return (
     <div className="bg-forside min-h-screen -mt-12 pt-12 md:mt-0 md:pt-0">
       <div className="px-4 sm:px-6 md:px-10 py-6 md:py-10 max-w-7xl mx-auto pb-24 md:pb-12">
-        {auth.role === "admin" && !isImpersonating && <FakturaImportAdvarsel />}
+        {auth.role === "admin" && !isImpersonating && <div className="mb-5"><FakturaImportAdvarsel /></div>}
 
         <header className="mb-6 md:mb-8 max-w-4xl">
           <p className="text-sm text-muted-foreground">{hilsen(fornavn, iDag)}</p>
