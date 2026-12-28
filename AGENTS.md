@@ -4,7 +4,7 @@
 - Sales attribution uses locations.saelger_user_id, set server-side by Aktør's aktoer_anvend_saelgere; companies.assigned_to owns only the main account — locations may have different sellers.
 - DB/DG visibility is decided by the database function maa_se_db (admin or profiles.maa_se_db), never by the admin role alone — so it can be switched off per person.
 - Address/group data come live from CVR Elasticsearch (virksomhed + produktionsenhed) merged with cvr_penheder; name search with by/zip also searches the P-enhed index.
-- P-enheder link via location_pnr_link; auto-link only on exact normalized street/no.+zip; near matches only suggested; 'indirekte' counts as covered — uncertain matches never auto-link.
+- P-enheder link via location_pnr_link ('auto' only on exact street/no.+zip; 'indirekte' counts as covered); "samme afdeling" is computed only in SQL _penhed_sted, never stored as a link (details: src/lib/AGENTS.md) — uncertain matches never auto-link.
 - P-enhed sync: continuous queue — cvr_penhed_sync_status per CVR; queue_penhed_sync_naeste (cron 10 min) adds one 25-CVR job if idle; worker registers per CVR; penhed_sync_prioriter jumps queue; candidates exclude offentlig/intern/nyt_emne.
 - Activities sort by trigger-validated udfoert_at (≤14 days back).
 - Machine placement lives in maskine_placering per serial no.; import writes only via import_maskine_placering (ignores blanks, never overwrites CRM input) — so user input survives imports.

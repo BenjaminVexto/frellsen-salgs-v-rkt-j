@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { PenhedSyncKort } from "@/components/admin/penhed-sync-kort";
 import { hentAlle } from "@/lib/hent-alle";
-import { ForslagLinje, type Koblingsforslag } from "@/components/penhed-forhandler";
+import { ForslagLinje, stedTilForslag, type Koblingsforslag } from "@/components/penhed-forhandler";
 
 export const Route = createFileRoute("/_authenticated/admin/koblingsforslag")({
   component: Side,
@@ -31,17 +31,31 @@ function Side() {
   const [visUsikre, setVisUsikre] = useState(false);
   const [vis, setVis] = useState(SIDE);
   const [visSync, setVisSync] = useState(false);
+  // Samme CVR hentes direkte fra reglen; de usikre (uden CVR) hentes først, når de slås til, fordi de er langsomme.
   const q = useQuery({
-    queryKey: ["penhed-koblingsforslag-alle"],
-    queryFn: () =>
-      hentAlle<Koblingsforslag>((f, t) =>
+    queryKey: ["penhed-koblingsforslag-alle", visUsikre],
+    queryFn: async () => {
+      if (visUsikre) {
+        return hentAlle<Koblingsforslag>((f, t) =>
+          (supabase as any)
+            .rpc("penhed_koblingsforslag_v2", { _cvr: null })
+            .order("samme_cvr", { ascending: false })
+            .order("p_nummer")
+            .order("location_id")
+            .range(f, t),
+        );
+      }
+      const rows = await hentAlle<any>((f, t) =>
         (supabase as any)
-          .rpc("penhed_koblingsforslag_v2", { _cvr: null })
-          .order("samme_cvr", { ascending: false })
+          .rpc("penhed_sted", { _cvr: null })
+          .eq("klasse", "forslag")
           .order("p_nummer")
+          .order("rang")
           .order("location_id")
           .range(f, t),
-      ),
+      );
+      return rows.map(stedTilForslag);
+    },
   });
 
   const grupper = useMemo(() => {
@@ -91,7 +105,7 @@ function Side() {
       </div>
       <Card className="p-0 overflow-x-auto">
         {q.isLoading ? (
-          <div className="p-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div>
+          <div role="status" className="p-6 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />{visUsikre ? "Henter også konti uden CVR – det kan tage et par minutter…" : "Henter forslag…"}</div>
         ) : q.error ? (
           <p className="p-4 text-sm text-destructive">{(q.error as Error).message}</p>
         ) : grupper.length === 0 ? (

@@ -40,6 +40,31 @@ export async function hentKoblingsforslag(cvr: string | null): Promise<Koblingsf
   return (data ?? []) as Koblingsforslag[];
 }
 
+/**
+ * Kun forslagene med samme CVR, direkte fra reglen (sekunder). Den fulde liste med konti uden CVR
+ * (hentKoblingsforslag) gennemregner alle adresser og er meget langsommere.
+ */
+export function stedTilForslag(s: any): Koblingsforslag {
+  return {
+    p_nummer: s.p_nummer,
+    cvr: s.cvr,
+    penhed_adresse: s.penhed_adresse,
+    penhed_zip: s.penhed_zip,
+    penhed_city: s.penhed_city,
+    ansatte: s.ansatte,
+    afdeling_nr: s.afdeling_nr,
+    location_id: s.location_id,
+    visma_delivery_no: s.visma_delivery_no,
+    lokation_adresse: s.lokation_adresse,
+    company_id: s.company_id,
+    company_name: s.company_name,
+    samme_cvr: true,
+    husnr_afstand: s.husnr_afstand,
+    grund: s.grund,
+    lokation_zip: s.lokation_zip,
+  };
+}
+
 /** Bekræft forslag → manuel kobling. */
 export async function koblForslag(f: Koblingsforslag) {
   const { data: u } = await supabase.auth.getUser();

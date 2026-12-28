@@ -902,6 +902,7 @@ export function LokationerSektion({
             <span className="block text-xs text-muted-foreground truncate">
               {[by, `${kroner(r.oms)} / 12 mdr.`, dageSiden(r.sidsteKoeb)].filter(Boolean).join(" · ")}
             </span>
+            {r.sted.length > 0 && <span className="block text-[11px] text-muted-foreground">{omfatterTekst(r.sted)}</span>}
             {saelgerTekst && (
               <span className="flex items-center gap-1 text-xs min-w-0">
                 <User className="h-3 w-3 shrink-0 text-muted-foreground" />
@@ -959,6 +960,7 @@ export function LokationerSektion({
         </Sheet>
         {aaben && (
           <div className="px-3 pb-3 space-y-3">
+            {r.sted.length > 0 && <StedListe rows={r.sted} onChanged={stedAendret} />}
             <EquipmentBox location={rep} locationIds={g.locs.map((l) => l.id)} skjulSortering />
             {kontakter.length > 0 && (
               <div className="space-y-1">

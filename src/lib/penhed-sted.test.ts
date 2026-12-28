@@ -71,7 +71,7 @@ describe("samme afdeling – visning", () => {
   });
 
   it("forklarer hvorfor et forslag ikke samles automatisk", () => {
-    expect(forslagGrund("postnr", "4623")).toBe("andet postnummer (4623)");
+    expect(forslagGrund("postnr", "4623")).toBe("andet postnummer: 4623");
     expect(forslagGrund("afstand")).toContain("over 30");
     expect(forslagGrund("offentlig")).toContain("offentlig");
     expect(forslagGrund("uden_cvr")).toBeNull();

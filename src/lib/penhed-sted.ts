@@ -83,7 +83,7 @@ export function fordelSted<T extends StedPenhed>(
 export function forslagGrund(grund: string | null | undefined, lokationZip?: string | null): string | null {
   switch (grund) {
     case "postnr":
-      return `andet postnummer${lokationZip ? ` (${lokationZip})` : ""}`;
+      return `andet postnummer${lokationZip ? `: ${lokationZip}` : ""}`;
     case "afstand":
       return "samme vej, over 30 husnumre fra";
     case "offentlig":
