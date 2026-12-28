@@ -185,7 +185,7 @@ export async function ugensFemFortryd(v: { userId: string; rowId: string }) {
 
 /* ───────── Teamoversigt (admin og support) ───────── */
 
-/** Ugens kunder pr. aktiv sælger, der har logget ind. Læser kun det gemte – opretter aldrig et udvalg. */
+/** Ugens kunder pr. aktiv sælger, uden den interne sælgerkonto. Læser kun det gemte – opretter aldrig et udvalg. */
 export async function ugensFemTeam(v: { afdelingNr: number | null; tilladteAfdelinger: number[] | null }): Promise<{ ugeNr: number; saelgere: TeamSaelger[] }> {
   const today = koebenhavnDato(new Date());
   const uge = ugeStart(today);
@@ -203,14 +203,11 @@ export async function ugensFemTeam(v: { afdelingNr: number | null; tilladteAfdel
     return !v.tilladteAfdelinger || mine.some((n) => v.tilladteAfdelinger!.includes(n));
   });
   if (!ids.length) return { ugeNr: ugeNummer(today), saelgere: [] };
-  const [{ data: profiler, error: pErr }, { data: logins, error: lErr }] = await Promise.all([
-    db().from("profiles").select("id, full_name, is_active").in("id", ids).order("full_name"),
-    supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
-  ]);
+  const { data: profiler, error: pErr } = await db().from("profiles")
+    .select("id, full_name, is_active, salesperson_no").in("id", ids).order("full_name");
   if (pErr) throw new Error(pErr.message);
-  if (lErr) throw new Error(lErr.message);
-  const harLoggetInd = new Set(logins.users.filter((u) => u.last_sign_in_at).map((u) => u.id));
-  const aktive = teamSaelgere((profiler ?? []) as { id: string; full_name: string; is_active: boolean }[], harLoggetInd);
+  const aktive = teamSaelgere((profiler ?? []) as { id: string; full_name: string; is_active: boolean; salesperson_no: string | null }[]);
+  if (!aktive.length) return { ugeNr: ugeNummer(today), saelgere: [] };
 
   const raekker = await hentAlle<DbRaekke>((fra, til) =>
     db().from("forlaengelse_ugens_fem").select("*").in("saelger_id", aktive.map((p) => p.id)).or(`uge_start.eq.${uge},klaret_at.is.null`).order("id").range(fra, til),

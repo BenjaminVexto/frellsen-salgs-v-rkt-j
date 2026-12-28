@@ -263,14 +263,16 @@ describe("Ugens fem: handlinger og teamoversigt", () => {
     expect(maskinerTilKlar(maskiner, "booket")).toEqual([{ serienr: "A1", location_id: "l1", binding_ophor: "2026-08-20", status_foer: null }]);
     expect(maskinerTilKlar([maskiner[1]!], "booket")).toEqual([]);
   });
-  it("teamoversigten udelader deaktiverede brugere og brugere, der aldrig har logget ind", () => {
+  it("teamoversigten udelader deaktiverede brugere og den interne konto via eksisterende sælgernummer", () => {
     const profiler = [
-      { id: "aktiv", is_active: true },
-      { id: "deaktiveret", is_active: false },
-      { id: "aldrig-logget-ind", is_active: true },
+      { id: "aktiv", is_active: true, salesperson_no: "102" },
+      { id: "deaktiveret", is_active: false, salesperson_no: "106" },
+      { id: "intern", is_active: true, salesperson_no: "199" },
+      { id: "uden-login", is_active: true, salesperson_no: "206" },
+      { id: "uden-nummer", is_active: true, salesperson_no: null },
     ];
-    expect(teamSaelgere(profiler, new Set(["aktiv", "deaktiveret"])).map((p) => p.id)).toEqual(["aktiv"]);
-    expect(teamSaelgere(profiler, new Set())).toEqual([]);
+    expect(teamSaelgere(profiler).map((p) => p.id)).toEqual(["aktiv", "uden-login", "uden-nummer"]);
+    expect(teamSaelgere([])).toEqual([]);
   });
 });
 

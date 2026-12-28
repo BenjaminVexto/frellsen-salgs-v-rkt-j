@@ -90,11 +90,11 @@ export function maskinerTilKlar(maskiner: Pick<ForlaengelseMaskine, "serienr" | 
 }
 
 /**
- * Hvem der står i teamoversigten: aktive sælgere, der har logget ind mindst én gang.
- * Interne konti uden login og deaktiverede brugere har ingen kopper og vises ikke.
+ * Aktive sælgere i teamoversigten. Sælgernummer 199 er den interne konto,
+ * samme kendetegn som salgskortet bruger; navn og loginhistorik afgør intet.
  */
-export function teamSaelgere<T extends { id: string; is_active: boolean }>(profiler: T[], harLoggetInd: ReadonlySet<string>): T[] {
-  return profiler.filter((p) => p.is_active && harLoggetInd.has(p.id));
+export function teamSaelgere<T extends { id: string; is_active: boolean; salesperson_no: string | null }>(profiler: T[]): T[] {
+  return profiler.filter((p) => p.is_active && p.salesperson_no?.trim() !== "199");
 }
 
 /**

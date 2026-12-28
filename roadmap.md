@@ -70,3 +70,11 @@
 - [x] 8. Server function `sendTilbudMail` (Graph client credentials, deaktiveret uden secrets)
 - [x] 9. Test: modtager på tilbud 18749, åbnet link uden login, logning verificeret, testdata slettet, status nulstillet til sendt
 - [x] Målepunkter: admin-only KPG3 45-opdeling af Forhandlingskunder (5 tabeller, toggle, graf, CSV, detaljer)
+
+
+## Aktuelt: Ugens fem – afprøvning og oprydning
+- [x] Teamoversigt: aktive sælgere, uden intern konto via sælgernummer 199 (samme kendetegn som salgskortet); ingen deaktivering.
+- [x] Aktivitet, status og kop gemmes samlet; Fortryd er atomisk; dialog ved anden fane og alle-klaret-felt rettet.
+- [x] Browser: testsælger, fire resultater, note/dato-krav, annullering, Fortryd, kop/tæller/næste, dobbeltklik, samtidige faner, ny runde/to resterende, tom kø, kalender og adminteam. Mobil: talt/book/Fortryd og tom kø; ikke hele desktopmatricen på mobil.
+- [x] Testsælger/login, syv kunder og alt testudstyr/aktiviteter/status/kopper slettet; de ni ønskede tabeller tilbage på startantal. 47 målrettede tests (11 med faktisk SQL i isoleret PostgreSQL); hele sættet 416 bestået/19 sprunget over; build/typecheck OK. Ikke publiceret.
+- Begrænsning: oprettelse/sletning af testkunder udløste automatisk bonuskøen for 144 sælger/måned-nøgler; den normale cron drænede køen til 0. Testen skulle være stoppet før live testdata. Bonuscache før/efter blev ikke sammenlignet, og midlertidig påvirkning af andre brugeres visninger kan ikke afvises. Ingen bonuskode, import, menu, kontaktlister eller SalesBot ændret.
