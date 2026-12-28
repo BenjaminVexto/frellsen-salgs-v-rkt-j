@@ -22,6 +22,7 @@ export type Database = {
           kind: string
           n: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           detail?: string | null
@@ -44,6 +45,7 @@ export type Database = {
           report: Json | null
           run_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: number
           report?: Json | null
@@ -72,6 +74,7 @@ export type Database = {
           opportunity_id: string | null
           udfoert_at: string
         }
+        ComputedFields: never
         Insert: {
           activity_type: Database["public"]["Enums"]["activity_type"]
           afdeling_nr?: number
@@ -161,6 +164,7 @@ export type Database = {
           firma_nr: number | null
           navn: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           aktiv?: boolean
@@ -180,6 +184,7 @@ export type Database = {
           afdeling_nr: number
           kilde_afdeling_nr: number
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           kilde_afdeling_nr: number
@@ -226,6 +231,7 @@ export type Database = {
           updated_at: string
           varenr: string | null
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           beskrivelse?: string | null
@@ -311,6 +317,7 @@ export type Database = {
           valid_from: string | null
           valid_to: string | null
         }
+        ComputedFields: never
         Insert: {
           aftale_type?: Database["public"]["Enums"]["agreement_type"]
           aftale_type_manuel?: boolean
@@ -384,6 +391,7 @@ export type Database = {
           lev_kund: string
           saelger_no: string | null
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           batch: string
@@ -412,6 +420,7 @@ export type Database = {
           maaned: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           importeret_af?: string | null
           importeret_at?: string
@@ -448,7 +457,7 @@ export type Database = {
           loen_1563: number
           maaned: string
           maskinbonus: number | null
-          maskiner: Json
+          maskiner: NonNullable<Json>
           ny_kunde_bonus: number
           ny_kunde_db: number | null
           ny_kunde_rang: number | null
@@ -457,6 +466,7 @@ export type Database = {
           samlet_bonus: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           antal_animo?: number | null
           antal_rex?: number | null
@@ -472,7 +482,7 @@ export type Database = {
           loen_1563?: number
           maaned: string
           maskinbonus?: number | null
-          maskiner?: Json
+          maskiner?: NonNullable<Json>
           ny_kunde_bonus?: number
           ny_kunde_db?: number | null
           ny_kunde_rang?: number | null
@@ -496,7 +506,7 @@ export type Database = {
           loen_1563?: number
           maaned?: string
           maskinbonus?: number | null
-          maskiner?: Json
+          maskiner?: NonNullable<Json>
           ny_kunde_bonus?: number
           ny_kunde_db?: number | null
           ny_kunde_rang?: number | null
@@ -516,6 +526,7 @@ export type Database = {
           maaned: string
           tidspunkt: string
         }
+        ComputedFields: never
         Insert: {
           begrundelse?: string | null
           bruger?: string | null
@@ -536,22 +547,23 @@ export type Database = {
       }
       bonus_maskin_maaned: {
         Row: {
-          detaljer: Json
-          grundlag: Json
+          detaljer: NonNullable<Json>
+          grundlag: NonNullable<Json>
           maaned: string
           opdateret_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          detaljer?: Json
-          grundlag?: Json
+          detaljer?: NonNullable<Json>
+          grundlag?: NonNullable<Json>
           maaned: string
           opdateret_at?: string
           user_id: string
         }
         Update: {
-          detaljer?: Json
-          grundlag?: Json
+          detaljer?: NonNullable<Json>
+          grundlag?: NonNullable<Json>
           maaned?: string
           opdateret_at?: string
           user_id?: string
@@ -564,6 +576,7 @@ export type Database = {
           oprettet_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           maaned: string
           oprettet_at?: string
@@ -586,9 +599,10 @@ export type Database = {
           maaned: string
           ny_brugt: string | null
           serienr: string
-          tjekliste: Json
+          tjekliste: NonNullable<Json>
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           aarsag?: string | null
           besluttet_af?: string | null
@@ -598,7 +612,7 @@ export type Database = {
           maaned: string
           ny_brugt?: string | null
           serienr: string
-          tjekliste?: Json
+          tjekliste?: NonNullable<Json>
           user_id: string
         }
         Update: {
@@ -610,7 +624,7 @@ export type Database = {
           maaned?: string
           ny_brugt?: string | null
           serienr?: string
-          tjekliste?: Json
+          tjekliste?: NonNullable<Json>
           user_id?: string
         }
         Relationships: []
@@ -629,6 +643,7 @@ export type Database = {
           udfoert_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           aarsag?: string | null
           godkendt?: boolean | null
@@ -690,6 +705,7 @@ export type Database = {
           total_top: number | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           bonus_animo?: number
           bonus_brugt?: number
@@ -784,6 +800,7 @@ export type Database = {
           udbetalingsmaaned: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           beloeb: number
           id?: string
@@ -824,6 +841,7 @@ export type Database = {
           snooze_user_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           competitor_id?: string | null
@@ -953,6 +971,7 @@ export type Database = {
           website: string | null
           zip: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           afdeling_nr?: number
@@ -1119,6 +1138,7 @@ export type Database = {
           company_id: string
           kreditspaerret: boolean | null
         }
+        ComputedFields: never
         Insert: {
           assigned_to?: string | null
           backup_dato: string
@@ -1141,6 +1161,7 @@ export type Database = {
           generated_by: string
           id: string
         }
+        ComputedFields: never
         Insert: {
           briefing_text: string
           company_id: string
@@ -1192,6 +1213,7 @@ export type Database = {
           storage_path: string
           uploaded_by: string
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -1250,6 +1272,7 @@ export type Database = {
           gyldig: boolean
           kat: string | null
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number | null
           assigned_to?: string | null
@@ -1282,6 +1305,7 @@ export type Database = {
           to_company_id: string | null
           to_visma_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           from_company_id: string
@@ -1345,6 +1369,7 @@ export type Database = {
           relation_type: Database["public"]["Enums"]["company_relation_type"]
           to_company_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -1408,6 +1433,7 @@ export type Database = {
           start_dato: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           afsluttet_dato?: string | null
           company_id: string
@@ -1488,6 +1514,7 @@ export type Database = {
           notes_updated_at: string | null
           notes_updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           city?: string | null
           competitor_type?: string | null
@@ -1553,6 +1580,7 @@ export type Database = {
           tilfoejet_agent_code: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           antal_forsoeg?: number
           assigned_to?: string | null
@@ -1630,6 +1658,7 @@ export type Database = {
           name: string
           purpose: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -1668,6 +1697,7 @@ export type Database = {
           phone: string | null
           title: string | null
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -1724,6 +1754,7 @@ export type Database = {
           cvr: string
           reason: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           cvr: string
@@ -1750,6 +1781,7 @@ export type Database = {
           oprettet: number
           status: string
         }
+        ComputedFields: never
         Insert: {
           beskrivelse?: string | null
           company_ids: string[]
@@ -1794,6 +1826,7 @@ export type Database = {
           postnr: string | null
           virksomhedsform: string | null
         }
+        ComputedFields: never
         Insert: {
           adresse?: string | null
           ansatte?: number | null
@@ -1839,6 +1872,7 @@ export type Database = {
           started_at: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           campaign_id?: string | null
@@ -1877,6 +1911,7 @@ export type Database = {
           status: string
           synced_count: number | null
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -1911,6 +1946,7 @@ export type Database = {
           last_synced_at: string | null
           prioritet_override_at: string | null
         }
+        ComputedFields: never
         Insert: {
           antal_penheder?: number | null
           created_at?: string
@@ -1948,6 +1984,7 @@ export type Database = {
           synced_at: string
           zip: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           ansatte_estimat?: number | null
@@ -1989,6 +2026,7 @@ export type Database = {
           opdateret_af: string | null
           opdateret_at: string
         }
+        ComputedFields: never
         Insert: {
           distrikt_id: string
           flade: number
@@ -2027,6 +2065,7 @@ export type Database = {
           udfoert_af: string | null
           udfoert_at: string
         }
+        ComputedFields: never
         Insert: {
           flade: number
           fra_distrikt_id?: string | null
@@ -2055,6 +2094,7 @@ export type Database = {
           oprettet_at: string
           status: string
         }
+        ComputedFields: never
         Insert: {
           beskrivelse?: string | null
           id?: string
@@ -2087,6 +2127,7 @@ export type Database = {
           saelger_user_id: string | null
           sort: number
         }
+        ComputedFields: never
         Insert: {
           aktiv?: boolean
           created_at?: string
@@ -2118,6 +2159,7 @@ export type Database = {
           fra_company_id: string
           til_company_id: string
         }
+        ComputedFields: never
         Insert: {
           afvist_af?: string | null
           afvist_at?: string
@@ -2169,6 +2211,7 @@ export type Database = {
           opdateret_af: string | null
           opdateret_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: boolean
           min_fald_kr?: number
@@ -2189,21 +2232,22 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string
-          filter_config: Json
+          filter_config: NonNullable<Json>
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by: string
-          filter_config?: Json
+          filter_config?: NonNullable<Json>
           id?: string
           name: string
         }
         Update: {
           created_at?: string
           created_by?: string
-          filter_config?: Json
+          filter_config?: NonNullable<Json>
           id?: string
           name?: string
         }
@@ -2236,6 +2280,7 @@ export type Database = {
           tabt_kg_pr_mdr: number | null
           tabt_kr_pr_mdr: number | null
         }
+        ComputedFields: never
         Insert: {
           aarsag?: string | null
           afdeling_nr?: number | null
@@ -2301,6 +2346,7 @@ export type Database = {
           kind: string
           payload: Json | null
         }
+        ComputedFields: never
         Insert: {
           company_count?: number
           created_at?: string
@@ -2336,6 +2382,7 @@ export type Database = {
           kilde_id: string | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           afviste?: number
           afviste_detaljer?: Json | null
@@ -2376,6 +2423,7 @@ export type Database = {
           udfald: string
           visma_delivery_no: string
         }
+        ComputedFields: never
         Insert: {
           beloeb?: number | null
           created_at?: string
@@ -2409,7 +2457,7 @@ export type Database = {
           aggregate_month_idx: number
           aggregated_path: string | null
           attempts: number
-          berorte_maaneder: Json
+          berorte_maaneder: NonNullable<Json>
           created_at: string
           error_message: string | null
           file_path: string | null
@@ -2423,7 +2471,7 @@ export type Database = {
           lines_deleted: number
           locations_matched: number
           months_rebuilt: number
-          payload: Json
+          payload: NonNullable<Json>
           phase: string
           prune_month_idx: number
           saved_lines: number
@@ -2437,15 +2485,16 @@ export type Database = {
           total_monthly: number
           total_top: number
           total_top_monthly: number
-          unmatched_delivery_nos: Json
+          unmatched_delivery_nos: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           aggregate_month_idx?: number
           aggregated_path?: string | null
           attempts?: number
-          berorte_maaneder?: Json
+          berorte_maaneder?: NonNullable<Json>
           created_at?: string
           error_message?: string | null
           file_path?: string | null
@@ -2459,7 +2508,7 @@ export type Database = {
           lines_deleted?: number
           locations_matched?: number
           months_rebuilt?: number
-          payload: Json
+          payload: NonNullable<Json>
           phase?: string
           prune_month_idx?: number
           saved_lines?: number
@@ -2473,7 +2522,7 @@ export type Database = {
           total_monthly?: number
           total_top?: number
           total_top_monthly?: number
-          unmatched_delivery_nos?: Json
+          unmatched_delivery_nos?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
@@ -2481,7 +2530,7 @@ export type Database = {
           aggregate_month_idx?: number
           aggregated_path?: string | null
           attempts?: number
-          berorte_maaneder?: Json
+          berorte_maaneder?: NonNullable<Json>
           created_at?: string
           error_message?: string | null
           file_path?: string | null
@@ -2495,7 +2544,7 @@ export type Database = {
           lines_deleted?: number
           locations_matched?: number
           months_rebuilt?: number
-          payload?: Json
+          payload?: NonNullable<Json>
           phase?: string
           prune_month_idx?: number
           saved_lines?: number
@@ -2509,7 +2558,7 @@ export type Database = {
           total_monthly?: number
           total_top?: number
           total_top_monthly?: number
-          unmatched_delivery_nos?: Json
+          unmatched_delivery_nos?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -2544,6 +2593,7 @@ export type Database = {
           varetekst: string | null
           visma_delivery_no: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           antal?: number | null
@@ -2565,7 +2615,7 @@ export type Database = {
           kundeprisgruppe_2?: string | null
           nettovaegt?: number | null
           ordre_nr?: string | null
-          period?: string | null
+          period?: never
           varegruppe_1?: string | null
           varegruppe_2?: string | null
           varenr?: string | null
@@ -2593,7 +2643,7 @@ export type Database = {
           kundeprisgruppe_2?: string | null
           nettovaegt?: number | null
           ordre_nr?: string | null
-          period?: string | null
+          period?: never
           varegruppe_1?: string | null
           varegruppe_2?: string | null
           varenr?: string | null
@@ -2617,6 +2667,7 @@ export type Database = {
           opdateret_at: string
           oprettet_at: string
         }
+        ComputedFields: never
         Insert: {
           aktiv?: boolean
           id?: string
@@ -2655,6 +2706,7 @@ export type Database = {
           opdateret_af: string | null
           opdateret_at: string
         }
+        ComputedFields: never
         Insert: {
           forside_billede_url?: string | null
           id?: boolean
@@ -2697,6 +2749,7 @@ export type Database = {
           status: string
           titel: string | null
         }
+        ComputedFields: never
         Insert: {
           aabnet_at?: string | null
           activity_id?: string | null
@@ -2794,6 +2847,7 @@ export type Database = {
           udfald: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           aarsag?: string | null
           activity_id?: string | null
@@ -2844,6 +2898,7 @@ export type Database = {
           created_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           contact_list_id: string
           created_at?: string
@@ -2877,7 +2932,10 @@ export type Database = {
           note: string | null
           oprettet_af: string | null
           oprettet_at: string
+          kunde_stop_skjuler: boolean | null
+          kunde_stop_vind_dato: string | null
         }
+        ComputedFields: "kunde_stop_skjuler" | "kunde_stop_vind_dato"
         Insert: {
           aarsag: string
           company_id: string
@@ -2940,6 +2998,7 @@ export type Database = {
           kode: string
           sektor: string
         }
+        ComputedFields: never
         Insert: {
           kode: string
           sektor: string
@@ -2961,6 +3020,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           agent_code?: string | null
           contact_list_id?: string | null
@@ -3001,6 +3061,7 @@ export type Database = {
           udstyr_type: string
           varenr: string | null
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           agreement_type?: string | null
@@ -3059,6 +3120,7 @@ export type Database = {
           foerste_ordre: string | null
           location_id: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number | null
           company_id: string
@@ -3088,6 +3150,7 @@ export type Database = {
           via_company_id: string | null
           visma_delivery_no: string | null
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           company_id?: string | null
@@ -3203,6 +3266,7 @@ export type Database = {
           zip: string | null
           zip_norm: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           afdeling_nr?: number
@@ -3242,7 +3306,7 @@ export type Database = {
           visma_delivery_no?: string | null
           visma_enhed?: string | null
           zip?: string | null
-          zip_norm?: string | null
+          zip_norm?: never
         }
         Update: {
           address?: string | null
@@ -3283,7 +3347,7 @@ export type Database = {
           visma_delivery_no?: string | null
           visma_enhed?: string | null
           zip?: string | null
-          zip_norm?: string | null
+          zip_norm?: never
         }
         Relationships: [
           {
@@ -3336,6 +3400,7 @@ export type Database = {
           updated_at: string
           updated_by: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           company_id: string
@@ -3418,6 +3483,7 @@ export type Database = {
           udgaaet_dato: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           aftale_type?: string | null
@@ -3492,6 +3558,7 @@ export type Database = {
           updated_at: string
           varenr: string | null
         }
+        ComputedFields: never
         Insert: {
           adresselinje2?: string | null
           aendret_dato?: string | null
@@ -3565,6 +3632,7 @@ export type Database = {
           serienr: string
           taellerstand: number | null
         }
+        ComputedFields: never
         Insert: {
           aftale_type?: string | null
           company_id?: string | null
@@ -3614,6 +3682,7 @@ export type Database = {
           placering: string | null
           serienr: string
         }
+        ComputedFields: never
         Insert: {
           kilde?: string
           opdateret_af?: string | null
@@ -3640,6 +3709,7 @@ export type Database = {
           udfoert_af: string | null
           udfoert_at: string
         }
+        ComputedFields: never
         Insert: {
           gammel?: string | null
           id?: string
@@ -3674,6 +3744,7 @@ export type Database = {
           type: string
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           aktiv?: boolean
           forside_billede_path?: string | null
@@ -3714,6 +3785,7 @@ export type Database = {
           recipient_id: string
           sender_id: string
         }
+        ComputedFields: never
         Insert: {
           activity_id?: string | null
           company_id: string
@@ -3746,6 +3818,7 @@ export type Database = {
           location_id: string
           p_nummer: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -3780,6 +3853,7 @@ export type Database = {
           udfoert_af: string
           udfoert_dato: string
         }
+        ComputedFields: never
         Insert: {
           begrundelse?: string | null
           handling: string
@@ -3816,6 +3890,7 @@ export type Database = {
           fritekst: string | null
           p_nummer: string
         }
+        ComputedFields: never
         Insert: {
           aarsag: string
           created_at?: string
@@ -3845,6 +3920,7 @@ export type Database = {
           flade: number | null
           postnr: string
         }
+        ComputedFields: never
         Insert: {
           flade?: number | null
           postnr: string
@@ -3873,6 +3949,7 @@ export type Database = {
           navn: string | null
           postnumre: number[] | null
         }
+        ComputedFields: never
         Insert: {
           flade: number
           geom?: Json | null
@@ -3901,6 +3978,7 @@ export type Database = {
           region: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           postnr_fra: number
@@ -3943,6 +4021,7 @@ export type Database = {
           updated_at: string
           varenr: string
         }
+        ComputedFields: never
         Insert: {
           beskrivelse?: string | null
           billede_url?: string | null
@@ -4005,6 +4084,7 @@ export type Database = {
           produktprisgruppe_2: string | null
           sort: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           hovedkategori: string
@@ -4033,6 +4113,7 @@ export type Database = {
           product_group_1: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           created_at?: string
@@ -4066,6 +4147,7 @@ export type Database = {
           product_group_1: string
           rolle: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           er_primaer?: boolean
@@ -4098,6 +4180,7 @@ export type Database = {
           region: string | null
           salesperson_no: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           full_name?: string
@@ -4142,6 +4225,7 @@ export type Database = {
           recipient_id: string
           user_agent: string | null
         }
+        ComputedFields: never
         Insert: {
           at?: string
           event: string
@@ -4185,6 +4269,7 @@ export type Database = {
           updated_at: string
           varenr: string
         }
+        ComputedFields: never
         Insert: {
           antal?: number
           beskrivelse_snapshot?: string | null
@@ -4246,6 +4331,7 @@ export type Database = {
           seneste_aabnet_at: string | null
           token: string
         }
+        ComputedFields: never
         Insert: {
           antal_aabninger?: number
           contact_id?: string | null
@@ -4314,6 +4400,7 @@ export type Database = {
           status: Database["public"]["Enums"]["quote_status"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           created_at?: string
@@ -4423,6 +4510,7 @@ export type Database = {
           saelger: string | null
           saelger_noegle: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           c_afd?: number | null
@@ -4494,6 +4582,7 @@ export type Database = {
           visma_delivery_no: string
           weight_kg: number
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           company_id?: string | null
@@ -4573,6 +4662,7 @@ export type Database = {
           visma_delivery_no: string
           weight_kg: number
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           contribution?: number
@@ -4636,6 +4726,7 @@ export type Database = {
           visma_delivery_no: string
           weight_kg: number
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           contribution?: number
@@ -4685,6 +4776,7 @@ export type Database = {
           visma_delivery_no: string
           weight_kg: number
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           company_id?: string | null
@@ -4745,6 +4837,7 @@ export type Database = {
           tabt_aarsag: Database["public"]["Enums"]["tabt_aarsag"] | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           ansatte_estimat?: number | null
           assigned_to?: string | null
@@ -4847,6 +4940,7 @@ export type Database = {
           varenr: string
           visma_delivery_no: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number
           contribution?: number
@@ -4896,6 +4990,7 @@ export type Database = {
           kam_kpg3: string[]
           opdateret_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: number
           kam_kpg3?: string[]
@@ -4921,6 +5016,7 @@ export type Database = {
           scenarie_id: string
           sort: number
         }
+        ComputedFields: never
         Insert: {
           daekkes_af_user_id?: string | null
           farve?: string
@@ -4968,6 +5064,7 @@ export type Database = {
           flade: number
           scenarie_id: string
         }
+        ComputedFields: never
         Insert: {
           distrikt_id: string
           flade: number
@@ -5019,6 +5116,7 @@ export type Database = {
           omraade: Json | null
           scenarie_id: string
         }
+        ComputedFields: never
         Insert: {
           aktiv?: boolean
           id?: string
@@ -5064,7 +5162,7 @@ export type Database = {
       scenarie_regel: {
         Row: {
           aktiv: boolean
-          betingelse: Json
+          betingelse: NonNullable<Json>
           id: string
           oprettet_at: string
           saelger_fiktiv_id: string | null
@@ -5073,9 +5171,10 @@ export type Database = {
           sortering: number
           type: string
         }
+        ComputedFields: never
         Insert: {
           aktiv?: boolean
-          betingelse?: Json
+          betingelse?: NonNullable<Json>
           id?: string
           oprettet_at?: string
           saelger_fiktiv_id?: string | null
@@ -5086,7 +5185,7 @@ export type Database = {
         }
         Update: {
           aktiv?: boolean
-          betingelse?: Json
+          betingelse?: NonNullable<Json>
           id?: string
           oprettet_at?: string
           saelger_fiktiv_id?: string | null
@@ -5121,6 +5220,7 @@ export type Database = {
           profil_id: string | null
           scenarie_id: string
         }
+        ComputedFields: never
         Insert: {
           farve?: string
           id?: string
@@ -5163,6 +5263,7 @@ export type Database = {
           nn: string | null
           zip: string | null
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr?: number | null
           assigned_to?: string | null
@@ -5201,6 +5302,7 @@ export type Database = {
           navn: string | null
           postnr: string | null
         }
+        ComputedFields: never
         Insert: {
           cvr?: string | null
           navn?: string | null
@@ -5222,6 +5324,7 @@ export type Database = {
           tjekket_at: string
           type: string
         }
+        ComputedFields: never
         Insert: {
           kommentar?: string | null
           noegle: string
@@ -5246,6 +5349,7 @@ export type Database = {
           opdateret_at: string
           vaerdi: number
         }
+        ComputedFields: never
         Insert: {
           noegle: string
           opdateret_at?: string
@@ -5265,6 +5369,7 @@ export type Database = {
           maaned: string
           maskintype: string
         }
+        ComputedFields: never
         Insert: {
           leje?: number
           lev: string
@@ -5293,6 +5398,7 @@ export type Database = {
           service_ind: number
           varer_db: number
         }
+        ComputedFields: never
         Insert: {
           aftale_kost?: number
           belastning?: number
@@ -5326,6 +5432,7 @@ export type Database = {
           maaned: string
           tilfoejet_at: string
         }
+        ComputedFields: never
         Insert: {
           maaned: string
           tilfoejet_at?: string
@@ -5341,6 +5448,7 @@ export type Database = {
           afdeling_nr: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           afdeling_nr: number
           user_id: string
@@ -5366,6 +5474,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -5418,6 +5527,7 @@ export type Database = {
           tabt_kg_pr_mdr: number | null
           tabt_kr_pr_mdr: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
       forbrug_signal_seneste: {
@@ -5447,6 +5557,7 @@ export type Database = {
           tabt_kg_pr_mdr: number | null
           tabt_kr_pr_mdr: number | null
         }
+        ComputedFields: never
         Insert: {
           aarsag?: string | null
           afdeling_nr?: number | null
@@ -5520,6 +5631,7 @@ export type Database = {
           tabt_kr_foer: number | null
           tabt_kr_nu: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
       forbrug_signal_virksomhed: {
@@ -5542,6 +5654,7 @@ export type Database = {
           tabt_kr_pr_mdr: number | null
           vaerste_score: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
       sales_period_completeness: {
@@ -5554,6 +5667,7 @@ export type Database = {
           pct_af_median: number | null
           period: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
       sales_season_index: {
@@ -5564,6 +5678,7 @@ export type Database = {
           product_group_1: string | null
           saeson_indeks: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
       salgsintelligens_mersalg: {
@@ -5585,6 +5700,7 @@ export type Database = {
           uden_tal_ikke_daekket: number | null
           uden_tal_total: number | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "companies_afdeling_nr_fkey"
@@ -5612,6 +5728,7 @@ export type Database = {
           penhed_navn: string | null
           zip: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "companies_afdeling_nr_fkey"
@@ -5630,6 +5747,7 @@ export type Database = {
           pct: number | null
           product_group_1: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
@@ -5650,7 +5768,10 @@ export type Database = {
         }
         Returns: undefined
       }
-      _bonus_maskin_afsluttet_maaned: { Args: never; Returns: undefined }
+      _bonus_maskin_afsluttet_maaned: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       _bonus_maskin_beregn: {
         Args: { _fra: string; _saelger: string; _til: string }
         Returns: {
@@ -5757,7 +5878,10 @@ export type Database = {
       }
       _map_kategori_from_pg2: { Args: { _pg2: string }; Returns: string }
       _remap_omraade: { Args: { m: Json; o: Json }; Returns: Json }
-      _skm_refresh_keys: { Args: never; Returns: undefined }
+      _skm_refresh_keys: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       _status_rang: { Args: { _t: string }; Returns: number }
       _tm_company_events: {
         Args: { _company: string }
@@ -5787,7 +5911,7 @@ export type Database = {
       addr_n_vej: { Args: { _addr: string }; Returns: string }
       addr_vej: { Args: { _addr: string }; Returns: string }
       admin_salgskort_lokationer: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           afdeling_nr: number
           agreement_types: string
@@ -5809,7 +5933,7 @@ export type Database = {
         }[]
       }
       aktive_saelgere: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           full_name: string
           id: string
@@ -5931,7 +6055,10 @@ export type Database = {
           vurdering: string
         }[]
       }
-      bonus_maskin_genberegn: { Args: never; Returns: number }
+      bonus_maskin_genberegn: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       bonus_maskin_grundlag: {
         Args: { _fra: string; _saelger: string; _til: string }
         Returns: {
@@ -6027,7 +6154,7 @@ export type Database = {
         Args: { _company_id: string; _user_id: string }
         Returns: boolean
       }
-      classify_te_types: { Args: never; Returns: number }
+      classify_te_types: { Args: Record<PropertyKey, never>; Returns: number }
       company_group_monthly: {
         Args: { _company_id: string }
         Returns: {
@@ -6108,7 +6235,7 @@ export type Database = {
         }[]
       }
       cvr_grupper: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           aktive: number
           antal_konti: number
@@ -6162,7 +6289,7 @@ export type Database = {
       }
       derive_te_type: { Args: { _beskrivelse: string }; Returns: string }
       distrikt_oversigt: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           daekkes_af_navn: string
           daekkes_af_user_id: string
@@ -6198,7 +6325,7 @@ export type Database = {
         }[]
       }
       dublet_kandidater: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           alive_address: string
           alive_afdeling_nr: number
@@ -6268,7 +6395,7 @@ export type Database = {
         }[]
       }
       efterfoelger_par: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           company_id: string
           medlem_id: string
@@ -6278,10 +6405,10 @@ export type Database = {
         Args: { _fra: string; _til: string }
         Returns: string
       }
-      er_crm_bruger: { Args: never; Returns: boolean }
-      er_telemarketing: { Args: never; Returns: boolean }
+      er_crm_bruger: { Args: Record<PropertyKey, never>; Returns: boolean }
+      er_telemarketing: { Args: Record<PropertyKey, never>; Returns: boolean }
       faktura_uden_kunde: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           antal: number
           beloeb: number
@@ -6289,7 +6416,7 @@ export type Database = {
         }[]
       }
       faktura_uden_kunde_linjer: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           afdeling_nr: number
           beloeb: number
@@ -6332,7 +6459,7 @@ export type Database = {
       }
       import_maskine_placeringer: { Args: { _rows: Json }; Returns: number }
       import_status: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           fejl_at: string
           fejl_tekst: string
@@ -6397,7 +6524,12 @@ export type Database = {
         Returns: number
       }
       kunde_stop_skjuler: {
-        Args: { _s: Database["public"]["Tables"]["kunde_stop"]["Row"] }
+        Args: {
+          _s: Omit<
+            Database["public"]["Tables"]["kunde_stop"]["Row"],
+            Database["public"]["Tables"]["kunde_stop"]["ComputedFields"]
+          >
+        }
         Returns: boolean
       }
       kunde_stop_status: {
@@ -6410,7 +6542,12 @@ export type Database = {
         }[]
       }
       kunde_stop_vind_dato: {
-        Args: { _s: Database["public"]["Tables"]["kunde_stop"]["Row"] }
+        Args: {
+          _s: Omit<
+            Database["public"]["Tables"]["kunde_stop"]["Row"],
+            Database["public"]["Tables"]["kunde_stop"]["ComputedFields"]
+          >
+        }
         Returns: string
       }
       kundestatus: {
@@ -6533,7 +6670,7 @@ export type Database = {
         }[]
       }
       maalepunkt_datadaekning: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           foerste_periode: string
           sidste_periode: string
@@ -6579,7 +6716,10 @@ export type Database = {
           omsaetning: number
         }[]
       }
-      maalepunkt_forbrug_grupper: { Args: never; Returns: string[] }
+      maalepunkt_forbrug_grupper: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       maalepunkt_kpg45: {
         Args: {
           _afdeling_nr?: number
@@ -6749,10 +6889,16 @@ export type Database = {
       maskin_er_tilvalg: { Args: { _txt: string }; Returns: boolean }
       maskin_maerke: { Args: { _txt: string }; Returns: string }
       maskin_modelfamilie: { Args: { _txt: string }; Returns: string }
-      maskin_tilvalg_moenstre: { Args: never; Returns: string[] }
-      maskiner_ret_afdeling: { Args: never; Returns: number }
+      maskin_tilvalg_moenstre: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
+      maskiner_ret_afdeling: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       maskiner_uden_aftale_og_aflaesning: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           adresse: string
           afdeling_nr: number
@@ -6767,7 +6913,7 @@ export type Database = {
         }[]
       }
       maskiner_uden_lokation: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           adresse: string
           afdeling_nr: number
@@ -6785,7 +6931,7 @@ export type Database = {
         }[]
       }
       maskiner_uden_lokation_forslag: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           adresse_ens: boolean
           antal_match: number
@@ -6817,7 +6963,7 @@ export type Database = {
           revenue: number
         }[]
       }
-      my_afdelinger: { Args: never; Returns: number[] }
+      my_afdelinger: { Args: Record<PropertyKey, never>; Returns: number[] }
       navn_norm: { Args: { _n: string }; Returns: string }
       navn_ord: { Args: { _n: string }; Returns: string[] }
       ny_kunde_bonus_maaned: {
@@ -6864,12 +7010,12 @@ export type Database = {
         Returns: undefined
       }
       penhed_sync_candidates: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           cvr: string
         }[]
       }
-      penhed_sync_overblik: { Args: never; Returns: Json }
+      penhed_sync_overblik: { Args: Record<PropertyKey, never>; Returns: Json }
       penhed_sync_prioriter: { Args: { _cvr: string }; Returns: undefined }
       penhed_sync_registrer: {
         Args: { _antal: number; _cvr: string; _fejl: string; _status: string }
@@ -6958,13 +7104,16 @@ export type Database = {
         }
         Returns: number
       }
-      queue_penhed_sync_naeste: { Args: never; Returns: number }
+      queue_penhed_sync_naeste: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       quote_recipient_by_token: { Args: { _token: string }; Returns: Json }
       quote_track_event: {
         Args: { _event: string; _token: string; _user_agent?: string }
         Returns: boolean
       }
-      rebuild_products: { Args: never; Returns: number }
+      rebuild_products: { Args: Record<PropertyKey, never>; Returns: number }
       rebuild_sales_aggregates: {
         Args: {
           _from: string
@@ -6982,7 +7131,10 @@ export type Database = {
         Args: { _kun_afdelinger?: number[] }
         Returns: number
       }
-      recompute_all_company_statuses: { Args: never; Returns: number }
+      recompute_all_company_statuses: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       recompute_company_status: {
         Args: { _company_id: string }
         Returns: undefined
@@ -7026,7 +7178,10 @@ export type Database = {
             }
             Returns: Json
           }
-      relink_sales_locations: { Args: never; Returns: Json }
+      relink_sales_locations: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       reservedele_til_betaling: {
         Args: { _saelger: string }
         Returns: {
@@ -7055,7 +7210,7 @@ export type Database = {
         Returns: undefined
       }
       sales_period_completeness_rows: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           er_komplet: boolean
           kg: number
@@ -7067,7 +7222,7 @@ export type Database = {
         }[]
       }
       sales_season_index_rows: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           komplette_maaneder_i_alt: number
           maaned: number
@@ -7123,7 +7278,7 @@ export type Database = {
           status: string
         }[]
       }
-      seneste_fakturadato: { Args: never; Returns: string }
+      seneste_fakturadato: { Args: Record<PropertyKey, never>; Returns: string }
       set_primary_location: {
         Args: {
           p_afdeling_nr: number
@@ -7132,12 +7287,15 @@ export type Database = {
         }
         Returns: undefined
       }
-      show_limit: { Args: never; Returns: number }
+      show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
       skm_genberegn_alt: { Args: { _afdeling_nr?: number }; Returns: number }
-      snapshot_forbrug_signal: { Args: never; Returns: number }
+      snapshot_forbrug_signal: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       soesterkonti_par: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           afdeling_nr: number
           aktiv_adresse: string
@@ -7157,7 +7315,7 @@ export type Database = {
       sortiment_daekning: { Args: { _company_id: string }; Returns: Json }
       te_sortiment_kunde: { Args: { _company_id: string }; Returns: Json }
       te_sortiment_oversigt: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           company_id: string
           customer_segment_1: string
@@ -7168,7 +7326,7 @@ export type Database = {
         }[]
       }
       telemarketing_brugere: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           navn: string
           user_id: string
@@ -7207,7 +7365,7 @@ export type Database = {
         Args: { _company: string; _list: string }
         Returns: string
       }
-      tm_pre_request: { Args: never; Returns: undefined }
+      tm_pre_request: { Args: Record<PropertyKey, never>; Returns: undefined }
       tm_registrer_opkald: {
         Args: {
           _aarsag?: string
@@ -7247,7 +7405,7 @@ export type Database = {
         Returns: Json
       }
       udstyr_leje_uden_bonusklasse: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           beloeb_12m: number
           maskintype: string
