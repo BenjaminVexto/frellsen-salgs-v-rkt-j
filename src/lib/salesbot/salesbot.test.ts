@@ -76,7 +76,7 @@ function koer(db: MotorDb, svarliste: (Response | Error)[], apiKey: string | und
     if (n instanceof Error) throw n;
     return n;
   });
-  const vent = vi.fn(async () => {});
+  const vent = vi.fn(async (_ms: number) => {});
   return { kald, vent, fetchMock, resultat: koerJob("job-1", { db, fetch: fetchMock as unknown as typeof fetch, apiKey, vent }) };
 }
 

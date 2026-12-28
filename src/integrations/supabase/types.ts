@@ -6214,6 +6214,7 @@ export type Database = {
         }
         Returns: string
       }
+      _salesbot_ryd: { Args: { _undtagen: string }; Returns: undefined }
       _samme_virksomhed: { Args: { _company: string }; Returns: string[] }
       _skm_refresh_keys: {
         Args: Record<PropertyKey, never>

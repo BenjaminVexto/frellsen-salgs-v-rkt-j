@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
-import { AGENT_KODER, erBygget } from "@/lib/salesbot/typer";
+import { AGENT_KODER, erBygget, resultatTekst } from "@/lib/salesbot/typer";
 
 /** SalesBot – serverfunktioner. Kun admin; læsning og ændringer sker med brugerens egen adgang (RLS). */
 
@@ -30,7 +30,7 @@ export type SalesbotJobLinje = {
   output_tokens: number;
   oprettet_at: string;
   afsluttet_at: string | null;
-  resultat: Record<string, unknown> | null;
+  resultat_tekst: string;
 };
 
 export const hentSalesbot = createServerFn({ method: "GET" })
@@ -112,7 +112,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
           output_tokens: Number(j.output_tokens ?? 0),
           oprettet_at: j.oprettet_at,
           afsluttet_at: j.afsluttet_at ?? null,
-          resultat: j.resultat ?? null,
+          resultat_tekst: resultatTekst(j.agent_kode, (j.resultat ?? null) as Record<string, unknown> | null),
         }),
       ),
     };

@@ -303,7 +303,7 @@ function Logkort({ d }: { d: Data }) {
                   <TableCell className="text-sm">{JOB_STATUS_TEKST[j.status as JobStatus] ?? j.status}</TableCell>
                   <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">{usd(j.pris_usd)}</TableCell>
                   <TableCell className="text-sm text-muted-foreground max-w-[340px]">
-                    <span className="line-clamp-2 break-words">{j.fejltekst ?? resultatTekst(j.agent_kode, j.resultat)}</span>
+                    <span className="line-clamp-2 break-words">{j.fejltekst ?? j.resultat_tekst}</span>
                   </TableCell>
                 </TableRow>
               ))}
@@ -313,22 +313,4 @@ function Logkort({ d }: { d: Data }) {
       )}
     </Card>
   );
-}
-
-const SIKKERHED_TEKST: Record<string, string> = { hoej: "høj sikkerhed", middel: "middel sikkerhed", lav: "lav sikkerhed", ikke_fundet: "Ingen kontaktperson fundet" };
-
-function resultatTekst(agent: string, r: Record<string, unknown> | null): string {
-  if (!r) return "";
-  const t = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
-  if (agent === "2") {
-    const dele: string[] = [];
-    if (r["sikkerhed"] === "ikke_fundet" || !t("navn")) dele.push("Ingen kontaktperson fundet");
-    else dele.push(`${t("navn")}${t("titel") ? `, ${t("titel")}` : ""} (${SIKKERHED_TEKST[t("sikkerhed")] ?? t("sikkerhed")})`);
-    if (r["kontakt"] === "oprettet") dele.push(r["primaer"] === true ? "oprettet som primær kontakt" : "oprettet som kontakt");
-    if (r["kontakt"] === "fandtes") dele.push("fandtes allerede");
-    if (r["anledning_udfyldt"] === true) dele.push("anledning udfyldt");
-    if (t("advarsel")) dele.push(`Advarsel: ${t("advarsel")}`);
-    return dele.join(" · ");
-  }
-  return r["gemt"] === false ? "Emnet havde allerede et oplæg; det nye er ikke gemt" : "Oplæg gemt";
 }

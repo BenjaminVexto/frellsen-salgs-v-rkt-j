@@ -129,3 +129,22 @@ export function formatOplaeg(s: OplaegSvar): string {
     s.mail,
   ].join("\n");
 }
+
+const SIKKERHED_TEKST: Record<string, string> = { hoej: "høj sikkerhed", middel: "middel sikkerhed", lav: "lav sikkerhed", ikke_fundet: "Ingen kontaktperson fundet" };
+
+/** Kort tekst til loggen ud fra jobbets gemte resultat. */
+export function resultatTekst(agent: string, r: Record<string, unknown> | null): string {
+  if (!r) return "";
+  const t = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
+  if (agent === "2") {
+    const dele: string[] = [];
+    if (r["sikkerhed"] === "ikke_fundet" || !t("navn")) dele.push("Ingen kontaktperson fundet");
+    else dele.push(`${t("navn")}${t("titel") ? `, ${t("titel")}` : ""} (${SIKKERHED_TEKST[t("sikkerhed")] ?? t("sikkerhed")})`);
+    if (r["kontakt"] === "oprettet") dele.push(r["primaer"] === true ? "oprettet som primær kontakt" : "oprettet som kontakt");
+    if (r["kontakt"] === "fandtes") dele.push("fandtes allerede");
+    if (r["anledning_udfyldt"] === true) dele.push("anledning udfyldt");
+    if (t("advarsel")) dele.push(`Advarsel: ${t("advarsel")}`);
+    return dele.join(" · ");
+  }
+  return r["gemt"] === false ? "Emnet havde allerede et oplæg; det nye er ikke gemt" : "Oplæg gemt";
+}
