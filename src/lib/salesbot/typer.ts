@@ -17,6 +17,18 @@ export const KODE_AGENTER: readonly AgentKode[] = ["1A"];
 export const erKodeAgent = (kode: string): boolean => (KODE_AGENTER as readonly string[]).includes(kode);
 export const kanTaendes = (kode: string): boolean => erBygget(kode);
 
+/**
+ * Dansk besked, når en agent ikke kan gemmes. Databasens egen tekst vises aldrig for brugeren.
+ * 23514 = en regel i databasen er overtrådt; reglen salesbot_agenter_kun_byggede afgør, hvilke agenter der må tændes.
+ */
+export function agentGemFejltekst(kode: string, fejl: { code?: string | null; message?: string | null }): string {
+  const tekst = fejl.message ?? "";
+  if (tekst.includes("salesbot_agenter_kun_byggede")) return `Agent ${kode} kan ikke tændes endnu. Den er ikke gjort klar i databasen.`;
+  if (fejl.code === "23514") return "Et af tallene er uden for det tilladte. Ret det, og prøv igen.";
+  if (fejl.code === "42501") return "Du har ikke adgang til at ændre agenten.";
+  return "Agenten kunne ikke gemmes. Prøv igen om lidt.";
+}
+
 export type JobStatus = "koe" | "koerer" | "faerdig" | "fejl" | "stoppet";
 export const JOB_STATUS_TEKST: Record<JobStatus, string> = {
   koe: "I kø",

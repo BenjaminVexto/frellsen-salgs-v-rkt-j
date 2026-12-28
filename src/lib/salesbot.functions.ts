@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
-import { AGENT_KODER, erBygget, erKodeAgent, kanTaendes, resultatDetaljer, resultatTekst, type ResultatDetaljer } from "@/lib/salesbot/typer";
+import { AGENT_KODER, agentGemFejltekst, erBygget, erKodeAgent, kanTaendes, resultatDetaljer, resultatTekst, type ResultatDetaljer } from "@/lib/salesbot/typer";
 import { agentModelStatus, maaFaaPris, prisFejl, MODEL_STATUS_TEKST, type ApiModel, type ModelprisRaekke } from "@/lib/salesbot-modeller";
 import { modeloversigt, type ModelDb } from "@/lib/salesbot/modeller.server";
 
@@ -219,7 +219,10 @@ export const gemSalesbotAgent = createServerFn({ method: "POST" })
     }
     if (Object.keys(felter).length === 0) return { ok: true };
     const { data: r, error } = await sb.from("salesbot_agenter").update(felter).eq("kode", kode).select("kode");
-    fejl(error);
+    if (error) {
+      console.error("[salesbot] agent kunne ikke gemmes", kode, error.code ?? "fejl", error.message);
+      throw new Error(agentGemFejltekst(kode, error));
+    }
     if (!r?.length) throw new Error("Agenten blev ikke gemt");
     return { ok: true };
   });
