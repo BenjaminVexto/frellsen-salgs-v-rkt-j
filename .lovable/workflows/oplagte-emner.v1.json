@@ -1,0 +1,77 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "1.4.0",
+  "workflowId": "oplagte-emner",
+  "description": "Finder hver morgen nye grunde til at ringe i CVR-data og følger op på godkendte emner, der ikke er kontaktet.",
+  "workflowVersion": "v1",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {},
+    "type": "object"
+  },
+  "triggers": [
+    {
+      "id": "oplagte-emner-dagligt",
+      "schedule": {
+        "cadence": {
+          "daily": {
+            "hours": [
+              6
+            ]
+          }
+        },
+        "timeZone": "Europe/Copenhagen",
+        "enabled": true,
+        "overlapPolicy": "skip",
+        "input": {}
+      }
+    }
+  ],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "Find signaler i CVR-data",
+        "step": {
+          "stepId": "cvr-signaler",
+          "description": "Gemmer nye signaler for adresser, der er flyttet eller åbnet inden for 2 måneder eller er vokset med mindst 30 % og 10 ansatte på et år.\n- Gør intet, når SalesBots hovedafbryder er slukket.\n- Samme signal gemmes aldrig to gange.\n- Kalder ingen AI. Intet lægges på en liste, før en administrator godkender.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 60000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 120000
+          }
+        }
+      },
+      {
+        "id": "node-1",
+        "label": "Følg op på godkendte emner",
+        "step": {
+          "stepId": "frister",
+          "description": "Tæller danske arbejdsdage siden godkendelsen for emner, sælgeren ikke har kontaktet.\n- 5 arbejdsdage: administratorerne får én samlet besked.\n- 10 arbejdsdage: emner fra en ringeliste går tilbage dertil; de øvrige markeres som overskredet.\n- Gælder kun emner godkendt på siden Oplagte emner.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 60000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 120000
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "node-0",
+        "target": "node-1",
+        "order": {}
+      }
+    ],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}
