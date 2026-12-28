@@ -3,7 +3,7 @@ import { hentAlle } from "@/lib/hent-alle";
 import { antalPrPeriode, type ForlaengelseKunde, type ForlaengelseStatus } from "@/lib/aftale-forlaengelse";
 import { bygListe, hentAdgang, hentOmsaetning } from "@/lib/aftale-forlaengelse.server";
 import {
-  hvorforTekst, koebenhavnDato, kortNavn, maskinerTilKlar, overskrift, planlaegUgensFem, spoergOmTekst, teamSaelgere, tomPlan, udloebIOrd, ugeNummer, ugeStart, ugensKandidater, ugensMaskiner,
+  hvorforTekst, koebenhavnDato, kortNavn, maskinerTilKlar, overskrift, planlaegUgensFem, spoergOmTekst, teamSaelgere, tomPlan, udbudskunder, udloebIOrd, ugeNummer, ugeStart, ugensKandidater, ugensMaskiner,
   type TeamSaelger, type UfRaekke, type UgensFemSvar, type UgensKop,
 } from "@/lib/ugens-fem";
 
@@ -43,11 +43,22 @@ async function sellerListe(saelgerId: string, today: string) {
   return bygListe({ today, saelgerId, afdelingNr: null, tilladteAfdelinger: adgang.afdelinger });
 }
 
+/** Offentlige udbudskunder blandt kunderne (kun læsning). De er ikke med i Ugens fem, men bliver på den fulde liste. */
+async function hentUdbud(companyIds: string[]): Promise<Set<string>> {
+  const konti: { id: string; customer_segment_3: string | null }[] = [];
+  for (let i = 0; i < companyIds.length; i += 200) {
+    const { data, error } = await db().from("companies").select("id, customer_segment_3").in("id", companyIds.slice(i, i + 200));
+    if (error) throw new Error(error.message);
+    konti.push(...((data ?? []) as typeof konti));
+  }
+  return udbudskunder(konti);
+}
+
 /** Sælgerens kopper. Med gem lægges og gemmes udvalget; uden gem ændres intet ("Se som"). */
 export async function ugensFemFor(saelgerId: string, v: { gem: boolean; nyRunde?: boolean }): Promise<UgensFemSvar> {
   const today = koebenhavnDato(new Date());
   const liste = await sellerListe(saelgerId, today);
-  const kandidater = ugensKandidater(liste.kunder);
+  const kandidater = ugensKandidater(liste.kunder, await hentUdbud(ugensKandidater(liste.kunder).map((k) => k.companyId)));
   const koe = kandidater.map((k) => k.companyId);
 
   let udvalg = planlaegUgensFem({ raekker: [], koe, today });
@@ -136,7 +147,7 @@ async function egenAabenRaekke(userId: string, rowId: string): Promise<DbRaekke>
 async function kundensMaskiner(userId: string, companyId: string) {
   const liste = await sellerListe(userId, koebenhavnDato(new Date()));
   const k = liste.kunder.find((x) => x.companyId === companyId);
-  if (!k) throw new Error("Kunden opfylder ikke længere reglerne for Ugens fem. Genindlæs siden.");
+  if (!k || (await hentUdbud([companyId])).has(companyId)) throw new Error("Kunden opfylder ikke længere reglerne for Ugens fem. Genindlæs siden.");
   return ugensMaskiner(k);
 }
 

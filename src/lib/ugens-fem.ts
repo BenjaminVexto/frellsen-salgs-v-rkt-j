@@ -6,6 +6,7 @@
  * Handler kun om nuværende kunder med maskinbinding – aldrig om nye emner eller kontaktlister.
  */
 import { dageTil, type ForlaengelseKunde, type ForlaengelseMaskine, type ForlaengelsePeriode, type ForlaengelseStatus } from "./aftale-forlaengelse";
+import { deriveKundetype } from "./customer-segment-mapping";
 
 export const UGENS_ANTAL = 5;
 export const KARENS_TALT_DAGE = 30;
@@ -66,9 +67,21 @@ export type UfPlan = {
 
 export const tomPlan = (p: UfPlan): boolean => !p.slet.length && !p.flyt.length && !p.indsaet.length;
 
-/** Kunder, der kan komme i Ugens fem: tidligste binding er udløbet eller udløber inden for 90 dage. */
-export function ugensKandidater(kunder: ForlaengelseKunde[]): ForlaengelseKunde[] {
-  return kunder.filter((k) => UGENS_PERIODER.includes(k.periode));
+/**
+ * Offentlige udbudskunder (KPG3 40) – samme definition som kundetype() i databasen via deriveKundetype.
+ * KPG3 45 "Offentlige aftale kunder" er ikke udbud.
+ */
+export function udbudskunder(konti: { id: string; customer_segment_3: string | null }[]): Set<string> {
+  return new Set(konti.filter((c) => deriveKundetype(c.customer_segment_3) === "offentlig").map((c) => c.id));
+}
+
+/**
+ * Kunder, der kan komme i Ugens fem: tidligste binding er udløbet eller udløber inden for 90 dage,
+ * og kunden er ikke offentlig udbudskunde. Køen bygges kun herfra, så udbudskunder hverken vælges,
+ * vises i "Næste i køen" eller bliver stående som åben kop.
+ */
+export function ugensKandidater(kunder: ForlaengelseKunde[], udbud: ReadonlySet<string> = new Set()): ForlaengelseKunde[] {
+  return kunder.filter((k) => UGENS_PERIODER.includes(k.periode) && !udbud.has(k.companyId));
 }
 
 /** Kundens maskiner, som Ugens fem handler om (udløbet eller inden for 90 dage). */

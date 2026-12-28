@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   beloebTekst, hilsen, hvorforTekst, koebenhavnDato, kortNavn, kortTilstand, maskinerTilKlar, overskrift, planlaegUgensFem, spoergOmTekst, tilbageIKoe, udloebIOrd, ugeNummer, ugeStart,
-  stadigAaben, teamSaelgere, ugedag, ugensKandidater, ugensMaskiner, type UfRaekke,
+  stadigAaben, teamSaelgere, udbudskunder, ugedag, ugensKandidater, ugensMaskiner, type UfRaekke,
 } from "./ugens-fem";
-import { bygForlaengelse, sorterKunder, type ForlaengelseValg, type RaaMaskine } from "./aftale-forlaengelse";
+import { bygForlaengelse, sorterKunder, type ForlaengelseKunde, type ForlaengelseValg, type RaaMaskine } from "./aftale-forlaengelse";
 
 const MAN = "2026-12-28"; // mandag i uge 53
 const KOE = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
@@ -297,5 +297,45 @@ describe("Ugens fem: kortets tilstand", () => {
     expect(stadigAaben([fyldt("a")], aaben("a"))).toBeNull();
     expect(stadigAaben([aaben("b")], aaben("a"))).toBeNull();
     expect(stadigAaben([aaben("a")], null)).toBeNull();
+  });
+});
+
+describe("offentlige udbudskunder er ikke med i Ugens fem", () => {
+  const kunde = (companyId: string, omsaetning: number): ForlaengelseKunde => ({
+    companyId, navn: companyId, by: null, tidligste: "2026-06-30", periode: "udloebet", status: null, omsaetning, maskiner: [],
+  });
+  const konti = [
+    { id: "udbud", customer_segment_3: "40 [Offentlige Udbudskunder]" },
+    { id: "aftale", customer_segment_3: "45 [Offentlige aftale kunder]" },
+    { id: "firma", customer_segment_3: "25 [Firma Kunder (Almindelige)]" },
+    { id: "tom", customer_segment_3: null },
+  ];
+  const liste = [kunde("udbud", 900), kunde("aftale", 500), kunde("firma", 300), kunde("tom", 100)];
+  const koe = () => ugensKandidater(liste, udbudskunder(konti)).map((k) => k.companyId);
+
+  it("KPG3 40 udelades; 45 og 25 er med", () => {
+    expect([...udbudskunder(konti)]).toEqual(["udbud"]);
+    expect(koe()).toEqual(["aftale", "firma", "tom"]);
+  });
+  it("udbudskunden vælges ikke til kopperne og står ikke i køen – heller ikke ved ny runde", () => {
+    const u = planlaegUgensFem({ raekker: [], koe: koe(), today: MAN });
+    expect(kunder(u)).toEqual(["aftale", "firma", "tom"]);
+    expect(u.koe).toEqual([]);
+    const klaret = anvend([], u).map((x) => klar(x, MAN));
+    const ny = planlaegUgensFem({ raekker: klaret, koe: koe(), today: MAN, nyRunde: true });
+    expect(kunder(ny)).not.toContain("udbud");
+    expect(ny.koe).not.toContain("udbud");
+  });
+  it("en gemt åben udbudskop erstattes af den næste i køen", () => {
+    const gemt = [r("udbud", { position: 1 }), r("aftale", { position: 2 })];
+    const u = planlaegUgensFem({ raekker: gemt, koe: koe(), today: MAN });
+    expect(u.plan.slet).toEqual([gemt[0]!.id]);
+    expect(u.kopper.map((k) => [k.position, k.companyId])).toEqual([[1, "firma"], [2, "aftale"], [3, "tom"]]);
+  });
+  it("en klaret udbudskop bevares", () => {
+    const gemt = [klar(r("udbud", { position: 1 }), MAN), r("aftale", { position: 2 })];
+    const u = planlaegUgensFem({ raekker: gemt, koe: koe(), today: MAN });
+    expect(u.plan.slet).toEqual([]);
+    expect(u.kopper.map((k) => [k.position, k.companyId, !!k.klaretDato])).toEqual([[1, "udbud", true], [2, "aftale", false], [3, "firma", false], [4, "tom", false]]);
   });
 });
