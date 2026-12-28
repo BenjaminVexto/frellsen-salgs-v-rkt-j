@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { hentAdgang } from "@/lib/aftale-forlaengelse.server";
-import { ugensFemBooket, ugensFemFor, ugensFemFortryd, ugensFemTalt, ugensFemTeam } from "@/lib/ugens-fem.server";
+import { ugensFemFor, ugensFemFortryd, ugensFemKlar, ugensFemTeam } from "@/lib/ugens-fem.server";
 
 /** "Ugens fem" – serverfunktioner. Adgang og "Se som" afgøres altid her, aldrig i browseren. */
 
@@ -48,17 +48,27 @@ export const ugensFemTaltMed = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await kunSaelger(context.userId);
-    await ugensFemTalt({ userId: context.userId, brugerDb: context.supabase, rowId: data.rowId, note: data.note, resultat: data.resultat, afdelingNr: data.afdelingNr ?? null });
+    await ugensFemKlar({ userId: context.userId, rowId: data.rowId, type: "talt", note: data.note, resultat: data.resultat, opfoelgning: null, afdelingNr: data.afdelingNr ?? null });
     return ugensFemFor(context.userId, { gem: true });
   });
 
+/** "Book opfølgning": aktiviteten med opfølgningsdato, status og koppen gemmes samlet – eller slet ikke. */
 export const ugensFemBookOpfoelgning = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
-  .inputValidator((i: unknown) => z.object({ rowId: z.string().uuid(), activityId: z.string().uuid() }).parse(i))
+  .inputValidator((i: unknown) =>
+    z
+      .object({
+        rowId: z.string().uuid(),
+        dato: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Vælg en opfølgningsdato"),
+        note: z.string().trim().max(4000).nullable().optional(),
+        afdelingNr: z.number().int().nullable().optional(),
+      })
+      .parse(i),
+  )
   .handler(async ({ data, context }) => {
     await kunSaelger(context.userId);
-    await ugensFemBooket({ userId: context.userId, rowId: data.rowId, activityId: data.activityId });
-    return ugensFemFor(context.userId, { gem: true });
+    const activityId = await ugensFemKlar({ userId: context.userId, rowId: data.rowId, type: "booket", note: data.note || null, resultat: null, opfoelgning: data.dato, afdelingNr: data.afdelingNr ?? null });
+    return { activityId, svar: await ugensFemFor(context.userId, { gem: true }) };
   });
 
 export const ugensFemFortrydKlaret = createServerFn({ method: "POST" })

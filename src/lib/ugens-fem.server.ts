@@ -1,9 +1,9 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { hentAlle } from "@/lib/hent-alle";
 import { antalPrPeriode, type ForlaengelseKunde, type ForlaengelseStatus } from "@/lib/aftale-forlaengelse";
-import { bygListe, hentAdgang, hentOmsaetning, saetStatusPaaMaskiner } from "@/lib/aftale-forlaengelse.server";
+import { bygListe, hentAdgang, hentOmsaetning } from "@/lib/aftale-forlaengelse.server";
 import {
-  hvorforTekst, koebenhavnDato, kortNavn, overskrift, planlaegUgensFem, spoergOmTekst, tomPlan, udloebIOrd, ugeNummer, ugeStart, ugensKandidater, ugensMaskiner,
+  hvorforTekst, koebenhavnDato, kortNavn, maskinerTilKlar, overskrift, planlaegUgensFem, spoergOmTekst, teamSaelgere, tomPlan, udloebIOrd, ugeNummer, ugeStart, ugensKandidater, ugensMaskiner,
   type TeamSaelger, type UfRaekke, type UgensFemSvar, type UgensKop,
 } from "@/lib/ugens-fem";
 
@@ -140,46 +140,37 @@ async function kundensMaskiner(userId: string, companyId: string) {
   return ugensMaskiner(k);
 }
 
-async function markerKlaret(r: DbRaekke, felter: Record<string, unknown>) {
-  const { data, error } = await db().from("forlaengelse_ugens_fem").update({ klaret_at: new Date().toISOString(), ...felter }).eq("id", r.id).is("klaret_at", null).select("id");
-  if (error) throw new Error(error.message);
-  if (!data?.length) throw new Error("Kunden er allerede klaret.");
-}
-
-/** "Jeg har talt med dem": aktivitet med note på kunden + status på sælgerens maskiner hos kunden. */
-export async function ugensFemTalt(v: { userId: string; brugerDb: any; rowId: string; note: string; resultat: ForlaengelseStatus; afdelingNr: number | null }) {
+/**
+ * Klarer en kop i ét kald. SQL ugens_fem_klar gemmer aktiviteten, status på maskinerne og koppen i én transaktion:
+ * enten gemmes det hele, eller også gemmes intet. Rækken låses, så dobbeltklik og to faner højst giver én aktivitet.
+ * Returnerer aktivitetens id.
+ */
+export async function ugensFemKlar(v: {
+  userId: string; rowId: string; type: "talt" | "booket"; note: string | null;
+  resultat: ForlaengelseStatus | null; opfoelgning: string | null; afdelingNr: number | null;
+}): Promise<string> {
   const r = await egenAabenRaekke(v.userId, v.rowId);
   if (r.klaret_at) throw new Error("Kunden er allerede klaret.");
-  const maskiner = await kundensMaskiner(v.userId, r.company_id);
-  // Aktiviteten oprettes som brugeren selv, så de almindelige adgangsregler gælder.
-  const { data: akt, error } = await v.brugerDb
-    .from("activities")
-    .insert({ company_id: r.company_id, created_by: v.userId, activity_type: "telefonopkald", note: v.note, ...(v.afdelingNr != null ? { afdeling_nr: v.afdelingNr } : {}) })
-    .select("id")
-    .single();
-  if (error) throw new Error("Aktiviteten kunne ikke gemmes: " + error.message);
-  const foer = Object.fromEntries(maskiner.map((m) => [m.serienr, m.status]));
-  await saetStatusPaaMaskiner({ userId: v.userId, adgang: await hentAdgang(v.userId), serienrs: maskiner.map((m) => m.serienr), status: v.resultat });
-  await markerKlaret(r, { klaret_type: "talt", resultat: v.resultat, activity_id: akt.id, status_foer: foer });
-}
-
-/** "Book opfølgning": kaldes, når aktiviteten er gemt i den eksisterende dialog. */
-export async function ugensFemBooket(v: { userId: string; rowId: string; activityId: string }) {
-  const r = await egenAabenRaekke(v.userId, v.rowId);
-  if (r.klaret_at) throw new Error("Kunden er allerede klaret.");
-  const { data: a, error } = await db().from("activities").select("id, company_id, created_by, next_followup_date, created_at").eq("id", v.activityId).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!a || a.created_by !== v.userId || a.company_id !== r.company_id || !a.next_followup_date || Date.now() - Date.parse(a.created_at) > 15 * 60_000) {
-    throw new Error("Opfølgningen blev ikke fundet. Koppen er ikke fyldt.");
+  if (v.type === "booket" && (!v.opfoelgning || v.opfoelgning < koebenhavnDato(new Date()))) {
+    throw new Error("Vælg en opfølgningsdato, der ligger i dag eller senere.");
   }
-  const maskiner = await kundensMaskiner(v.userId, r.company_id);
-  // Har maskinerne ingen status, sættes Kontaktet; en eksisterende status overskrives ikke.
-  const uden = maskiner.filter((m) => !m.status).map((m) => m.serienr);
-  if (uden.length) await saetStatusPaaMaskiner({ userId: v.userId, adgang: await hentAdgang(v.userId), serienrs: uden, status: "kontaktet" });
-  await markerKlaret(r, { klaret_type: "booket", resultat: null, activity_id: a.id, opfoelgning_dato: a.next_followup_date, status_foer: Object.fromEntries(uden.map((s) => [s, null])) });
+  // Maskinerne kommer fra sælgerens egen liste, så adgangen er tjekket pr. maskine.
+  const maskiner = maskinerTilKlar(await kundensMaskiner(v.userId, r.company_id), v.type);
+  const { data, error } = await db().rpc("ugens_fem_klar", {
+    _saelger: v.userId,
+    _raekke: r.id,
+    _type: v.type,
+    _note: v.note,
+    _resultat: v.type === "talt" ? v.resultat : null,
+    _opfoelgning: v.type === "booket" ? v.opfoelgning : null,
+    _afdeling: v.afdelingNr,
+    _maskiner: maskiner,
+  });
+  if (error) throw new Error(error.message);
+  return data as string;
 }
 
-/** Fortryd samme dag: koppen tømmes og status sættes tilbage. Noten (aktiviteten) bliver på kunden. */
+/** Fortryd samme dag: koppen tømmes og status sættes tilbage i én transaktion. Noten (aktiviteten) bliver på kunden. */
 export async function ugensFemFortryd(v: { userId: string; rowId: string }) {
   const r = await egenAabenRaekke(v.userId, v.rowId);
   const today = koebenhavnDato(new Date());
@@ -188,26 +179,13 @@ export async function ugensFemFortryd(v: { userId: string; rowId: string }) {
   const uge = ugeStart(today);
   const runde = raekker.filter((x) => String(x.uge_start).slice(0, 10) === uge).reduce((m, x) => Math.max(m, x.runde), 1);
   if (String(r.uge_start).slice(0, 10) !== uge || r.runde !== runde) throw new Error("Kunden er ikke længere i de aktuelle kopper.");
-
-  const adgang = await hentAdgang(v.userId);
-  const grupper = new Map<string, string[]>();
-  for (const [serienr, status] of Object.entries(r.status_foer ?? {})) {
-    const k = status ?? "";
-    grupper.set(k, [...(grupper.get(k) ?? []), serienr]);
-  }
-  for (const [status, serienrs] of grupper) {
-    await saetStatusPaaMaskiner({ userId: v.userId, adgang, serienrs, status: (status || null) as ForlaengelseStatus | null });
-  }
-  const { error } = await db()
-    .from("forlaengelse_ugens_fem")
-    .update({ klaret_at: null, klaret_type: null, resultat: null, opfoelgning_dato: null, activity_id: null, status_foer: null })
-    .eq("id", r.id);
+  const { error } = await db().rpc("ugens_fem_fortryd", { _saelger: v.userId, _raekke: r.id });
   if (error) throw new Error(error.message);
 }
 
 /* ───────── Teamoversigt (admin og support) ───────── */
 
-/** Ugens kunder pr. aktiv sælger. Læser kun det gemte – opretter aldrig et udvalg. */
+/** Ugens kunder pr. aktiv sælger, der har logget ind. Læser kun det gemte – opretter aldrig et udvalg. */
 export async function ugensFemTeam(v: { afdelingNr: number | null; tilladteAfdelinger: number[] | null }): Promise<{ ugeNr: number; saelgere: TeamSaelger[] }> {
   const today = koebenhavnDato(new Date());
   const uge = ugeStart(today);
@@ -225,9 +203,14 @@ export async function ugensFemTeam(v: { afdelingNr: number | null; tilladteAfdel
     return !v.tilladteAfdelinger || mine.some((n) => v.tilladteAfdelinger!.includes(n));
   });
   if (!ids.length) return { ugeNr: ugeNummer(today), saelgere: [] };
-  const { data: profiler, error: pErr } = await db().from("profiles").select("id, full_name").in("id", ids).eq("is_active", true).order("full_name");
+  const [{ data: profiler, error: pErr }, { data: logins, error: lErr }] = await Promise.all([
+    db().from("profiles").select("id, full_name, is_active").in("id", ids).order("full_name"),
+    supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 }),
+  ]);
   if (pErr) throw new Error(pErr.message);
-  const aktive = (profiler ?? []) as { id: string; full_name: string }[];
+  if (lErr) throw new Error(lErr.message);
+  const harLoggetInd = new Set(logins.users.filter((u) => u.last_sign_in_at).map((u) => u.id));
+  const aktive = teamSaelgere((profiler ?? []) as { id: string; full_name: string; is_active: boolean }[], harLoggetInd);
 
   const raekker = await hentAlle<DbRaekke>((fra, til) =>
     db().from("forlaengelse_ugens_fem").select("*").in("saelger_id", aktive.map((p) => p.id)).or(`uge_start.eq.${uge},klaret_at.is.null`).order("id").range(fra, til),

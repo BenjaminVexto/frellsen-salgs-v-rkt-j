@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { RegistrerAktivitetDialogV2 } from "@/components/registrer-aktivitet-dialog-v2";
 import { useAfdeling } from "@/contexts/afdeling-context";
 import { ugensFemBookOpfoelgning, ugensFemFortrydKlaret, ugensFemNyRunde, ugensFemTaltMed } from "@/lib/ugens-fem.functions";
-import { beloebTekst, klaretTekst, type UgensFemSvar, type UgensKop } from "@/lib/ugens-fem";
+import { beloebTekst, klaretTekst, kortTilstand, stadigAaben, type UgensFemSvar, type UgensKop } from "@/lib/ugens-fem";
 import { Kop } from "./kop";
 
 const TAL = ["nul", "én", "to", "tre", "fire", "fem"];
@@ -48,8 +48,10 @@ export function UgensFemKort({
   const [bookFor, setBookFor] = useState<UgensKop | null>(null);
 
   const kopper = data.kopper;
-  const alleKlaret = kopper.length > 0 && kopper.every((k) => k.klaret);
-  const valgt = kopper.find((k) => k.id === valgtId) ?? (alleKlaret ? null : (kopper.find((k) => !k.klaret) ?? null));
+  const { valgt, alleKlaret } = kortTilstand(kopper, valgtId);
+  // En dialog hører til en åben kop. Er kunden klaret i mellemtiden (fx i en anden fane), lukkes dialogen.
+  const taltAaben = stadigAaben(kopper, taltFor);
+  const bookAaben = stadigAaben(kopper, bookFor);
 
   const modtag = (ny: UgensFemSvar, efter?: UgensKop) => {
     qc.setQueryData(queryKey, ny);
@@ -61,7 +63,18 @@ export function UgensFemKort({
     void qc.invalidateQueries({ queryKey: ["aftaler-til-forlaengelse"] });
     void qc.invalidateQueries({ queryKey: ["dashboard-followups"] });
   };
-  const fejl = (e: unknown) => toast.error(e instanceof Error ? e.message : "Det kunne ikke gemmes.");
+  // Efter en fejl hentes kopperne igen, så en ændring fra en anden fane ses med det samme.
+  const fejl = (e: unknown) => {
+    toast.error(e instanceof Error ? e.message : "Det kunne ikke gemmes.");
+    void qc.invalidateQueries({ queryKey });
+  };
+  // Spærrer for dobbeltklik, før "isPending" når at slå igennem i knapperne.
+  const iGang = useRef(false);
+  const enAdGangen = (koer: (faerdig: { onSettled: () => void }) => void) => {
+    if (iGang.current) return;
+    iGang.current = true;
+    koer({ onSettled: () => { iGang.current = false; } });
+  };
 
   const talt = useMutation({
     mutationFn: (v: { kop: UgensKop; note: string; resultat: Resultat }) =>
@@ -70,9 +83,11 @@ export function UgensFemKort({
     onError: fejl,
   });
   const book = useMutation({
-    mutationFn: (v: { kop: UgensKop; activityId: string }) => bookFn({ data: { rowId: v.kop.id, activityId: v.activityId } }),
-    onSuccess: (ny, v) => modtag(ny, v.kop),
-    onError: fejl,
+    mutationFn: (v: { kop: UgensKop; dato: string; note: string | null; afdelingNr: number | null }) =>
+      bookFn({ data: { rowId: v.kop.id, dato: v.dato, note: v.note, afdelingNr: v.afdelingNr } }),
+    onSuccess: (ny, v) => modtag(ny.svar, v.kop),
+    // Fejlen vises af dialogen, som bliver åben; kopperne hentes igen.
+    onError: () => void qc.invalidateQueries({ queryKey }),
   });
   const fortryd = useMutation({
     mutationFn: (kop: UgensKop) => fortrydFn({ data: { rowId: kop.id } }),
@@ -124,7 +139,7 @@ export function UgensFemKort({
             })}
           </div>
 
-          {valgt ? (
+          {valgt && (
             <div className="rounded-xl bg-kop-lys p-4 sm:p-5" data-testid="ugens-fem-detalje">
               <h3 className="font-display text-xl font-bold text-kop-brun">
                 {valgt.navn}
@@ -149,7 +164,7 @@ export function UgensFemKort({
                   </>
                 ) : (
                   valgt.kanFortrydes && (
-                    <Button type="button" variant="outline" disabled={!kanAendre || optaget} onClick={() => fortryd.mutate(valgt)} className="border-kop-brun bg-transparent text-kop-brun hover:bg-kop-brun/10 hover:text-kop-brun">
+                    <Button type="button" variant="outline" disabled={!kanAendre || optaget} onClick={() => enAdGangen((f) => fortryd.mutate(valgt, f))} className="border-kop-brun bg-transparent text-kop-brun hover:bg-kop-brun/10 hover:text-kop-brun">
                       Fortryd
                     </Button>
                   )
@@ -160,13 +175,15 @@ export function UgensFemKort({
               </div>
               {!kanAendre && <p className="mt-3 text-xs text-kop-brun">Du ser som en anden sælger, så intet kan ændres.</p>}
             </div>
-          ) : (
-            <div className="rounded-xl bg-kop-brun p-5 sm:p-6 text-white" data-testid="ugens-fem-alle-klaret">
+          )}
+          {/* Vises altid, når alle er klaret – også mens en fyldt kop er valgt for at fortryde. */}
+          {alleKlaret && (
+            <div className={`rounded-xl bg-kop-brun p-5 sm:p-6 text-white ${valgt ? "mt-3" : ""}`} data-testid="ugens-fem-alle-klaret">
               <h3 className="font-display text-2xl font-bold">
                 {kopper.length === 1 ? "Koppen er fyldt" : `Alle ${TAL[kopper.length] ?? kopper.length} kopper er fyldt`}
               </h3>
               {data.flereIKoe ? (
-                <Button type="button" disabled={!kanAendre || optaget} onClick={() => nyRunde.mutate()} className="mt-4 bg-kop-lys text-kop-brun hover:bg-kop-lys/90">
+                <Button type="button" disabled={!kanAendre || optaget} onClick={() => enAdGangen((f) => nyRunde.mutate(undefined, f))} className="mt-4 bg-kop-lys text-kop-brun hover:bg-kop-lys/90">
                   {nyRunde.isPending ? "Henter …" : "Giv mig fem nye"}
                 </Button>
               ) : (
@@ -177,18 +194,20 @@ export function UgensFemKort({
         </>
       )}
 
-      {taltFor && <TaltDialog kop={taltFor} gemmer={talt.isPending} onClose={() => setTaltFor(null)} onGem={(note, resultat) => talt.mutate({ kop: taltFor, note, resultat })} />}
-      {bookFor && (
+      {taltAaben && <TaltDialog kop={taltAaben} gemmer={talt.isPending} onClose={() => setTaltFor(null)} onGem={(note, resultat) => enAdGangen((f) => talt.mutate({ kop: taltAaben, note, resultat }, f))} />}
+      {bookAaben && (
         <RegistrerAktivitetDialogV2
           open
           onOpenChange={(o) => { if (!o) setBookFor(null); }}
-          companyId={bookFor.companyId}
+          companyId={bookAaben.companyId}
           userId={userId}
           presetType="opfølgning_aftalt"
           kraevDato
-          onSaved={(gemt) => {
-            // Koppen fyldes først, når aktiviteten er gemt. Annulleres dialogen, sker der intet.
-            if (gemt.activityId) book.mutate({ kop: bookFor, activityId: gemt.activityId });
+          // Aktivitet, status og kop gemmes samlet på serveren. Annulleres dialogen, sker der intet.
+          gemAktivitet={async (a) => {
+            if (!a.followUpDate) throw new Error("Vælg en opfølgningsdato");
+            const gemt = await book.mutateAsync({ kop: bookAaben, dato: a.followUpDate, note: a.note, afdelingNr: a.afdelingNr });
+            return gemt.activityId;
           }}
         />
       )}

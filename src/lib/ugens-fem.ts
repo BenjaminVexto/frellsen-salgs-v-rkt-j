@@ -5,7 +5,7 @@
  * højeste omsætning først. Udvalget gemmes, så det ikke skifter i løbet af ugen.
  * Handler kun om nuværende kunder med maskinbinding – aldrig om nye emner eller kontaktlister.
  */
-import { dageTil, type ForlaengelseKunde, type ForlaengelseMaskine, type ForlaengelsePeriode } from "./aftale-forlaengelse";
+import { dageTil, type ForlaengelseKunde, type ForlaengelseMaskine, type ForlaengelsePeriode, type ForlaengelseStatus } from "./aftale-forlaengelse";
 
 export const UGENS_ANTAL = 5;
 export const KARENS_TALT_DAGE = 30;
@@ -74,6 +74,27 @@ export function ugensKandidater(kunder: ForlaengelseKunde[]): ForlaengelseKunde[
 /** Kundens maskiner, som Ugens fem handler om (udløbet eller inden for 90 dage). */
 export function ugensMaskiner(k: Pick<ForlaengelseKunde, "maskiner">): ForlaengelseMaskine[] {
   return k.maskiner.filter((m) => UGENS_PERIODER.includes(m.periode));
+}
+
+/** Én maskine, som en handling sætter status på – med den status, den havde før (til "Fortryd"). */
+export type KlarMaskine = { serienr: string; location_id: string; binding_ophor: string; status_foer: ForlaengelseStatus | null };
+
+/**
+ * De maskiner, en handling sætter status på. "Talt" sætter resultatet på alle kundens maskiner i Ugens fem;
+ * "booket" sætter kun Kontaktet, hvor der ingen status er, og overskriver aldrig en eksisterende.
+ */
+export function maskinerTilKlar(maskiner: Pick<ForlaengelseMaskine, "serienr" | "locationId" | "binding" | "status">[], type: "talt" | "booket"): KlarMaskine[] {
+  return maskiner
+    .filter((m) => type === "talt" || !m.status)
+    .map((m) => ({ serienr: m.serienr, location_id: m.locationId, binding_ophor: m.binding, status_foer: m.status }));
+}
+
+/**
+ * Hvem der står i teamoversigten: aktive sælgere, der har logget ind mindst én gang.
+ * Interne konti uden login og deaktiverede brugere har ingen kopper og vises ikke.
+ */
+export function teamSaelgere<T extends { id: string; is_active: boolean }>(profiler: T[], harLoggetInd: ReadonlySet<string>): T[] {
+  return profiler.filter((p) => p.is_active && harLoggetInd.has(p.id));
 }
 
 /**
@@ -292,3 +313,23 @@ export type TeamSaelger = {
   kunder: { id: string; companyId: string; navn: string; by: string | null; klaret: "talt" | "booket" | null; resultat: string | null; note: string | null; opfoelgning: string | null }[];
 };
 
+
+/* ───────── Kortets tilstand ───────── */
+
+type KopTilstand = Pick<UgensKop, "id" | "klaret">;
+
+/**
+ * Hvilken kop der er valgt, og om feltet "Alle kopper er fyldt" vises.
+ * Uden eget valg vælges den første åbne kop. Feltet vises altid, når alle er klaret – også mens en fyldt kop
+ * er valgt for at fortryde – så "Giv mig fem nye" aldrig forsvinder.
+ */
+export function kortTilstand<T extends KopTilstand>(kopper: T[], valgtId: string | null): { valgt: T | null; alleKlaret: boolean } {
+  const alleKlaret = kopper.length > 0 && kopper.every((k) => k.klaret);
+  const valgt = kopper.find((k) => k.id === valgtId) ?? (alleKlaret ? null : (kopper.find((k) => !k.klaret) ?? null));
+  return { valgt, alleKlaret };
+}
+
+/** En dialog hører til en åben kop: er kunden klaret eller væk (fx fra en anden fane), skal dialogen lukkes. */
+export function stadigAaben<T extends KopTilstand>(kopper: T[], kop: T | null): T | null {
+  return kop && kopper.some((k) => k.id === kop.id && !k.klaret) ? kop : null;
+}

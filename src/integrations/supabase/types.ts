@@ -7982,6 +7982,23 @@ export type Database = {
         Args: { _forventet: string; _plan: Json; _saelger: string }
         Returns: boolean
       }
+      ugens_fem_fortryd: {
+        Args: { _raekke: string; _saelger: string }
+        Returns: boolean
+      }
+      ugens_fem_klar: {
+        Args: {
+          _afdeling: number
+          _maskiner: Json
+          _note: string
+          _opfoelgning: string
+          _raekke: string
+          _resultat: string
+          _saelger: string
+          _type: string
+        }
+        Returns: string
+      }
       ugens_fem_laes: { Args: { _saelger: string }; Returns: Json }
       vind_tilbage_liste: {
         Args: { _saelger?: string }

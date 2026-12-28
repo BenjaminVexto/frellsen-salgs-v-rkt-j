@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  beloebTekst, hilsen, hvorforTekst, koebenhavnDato, kortNavn, overskrift, planlaegUgensFem, spoergOmTekst, tilbageIKoe, udloebIOrd, ugeNummer, ugeStart,
-  ugedag, ugensKandidater, ugensMaskiner, type UfRaekke,
+  beloebTekst, hilsen, hvorforTekst, koebenhavnDato, kortNavn, kortTilstand, maskinerTilKlar, overskrift, planlaegUgensFem, spoergOmTekst, tilbageIKoe, udloebIOrd, ugeNummer, ugeStart,
+  stadigAaben, teamSaelgere, ugedag, ugensKandidater, ugensMaskiner, type UfRaekke,
 } from "./ugens-fem";
 import { bygForlaengelse, sorterKunder, type ForlaengelseValg, type RaaMaskine } from "./aftale-forlaengelse";
 
@@ -245,5 +245,55 @@ describe("tekstskabeloner", () => {
     expect(kortNavn("FOSS ApS")).toBe("FOSS");
     expect(kortNavn("Et meget langt virksomhedsnavn med mange ord A/S").length).toBeLessThanOrEqual(24);
     expect(kortNavn("A/S")).toBe("A/S");
+  });
+});
+
+describe("Ugens fem: handlinger og teamoversigt", () => {
+  const maskiner = [
+    { serienr: "A1", locationId: "l1", binding: "2026-08-20", status: null },
+    { serienr: "A2", locationId: "l1", binding: "2027-01-15", status: "afventer_kunde" as const },
+  ];
+  it("talt sætter resultatet på alle maskiner og husker den tidligere status til Fortryd", () => {
+    expect(maskinerTilKlar(maskiner, "talt")).toEqual([
+      { serienr: "A1", location_id: "l1", binding_ophor: "2026-08-20", status_foer: null },
+      { serienr: "A2", location_id: "l1", binding_ophor: "2027-01-15", status_foer: "afventer_kunde" },
+    ]);
+  });
+  it("booket sætter kun status, hvor der ingen er, og overskriver ikke en eksisterende", () => {
+    expect(maskinerTilKlar(maskiner, "booket")).toEqual([{ serienr: "A1", location_id: "l1", binding_ophor: "2026-08-20", status_foer: null }]);
+    expect(maskinerTilKlar([maskiner[1]!], "booket")).toEqual([]);
+  });
+  it("teamoversigten udelader deaktiverede brugere og brugere, der aldrig har logget ind", () => {
+    const profiler = [
+      { id: "aktiv", is_active: true },
+      { id: "deaktiveret", is_active: false },
+      { id: "aldrig-logget-ind", is_active: true },
+    ];
+    expect(teamSaelgere(profiler, new Set(["aktiv", "deaktiveret"])).map((p) => p.id)).toEqual(["aktiv"]);
+    expect(teamSaelgere(profiler, new Set())).toEqual([]);
+  });
+});
+
+describe("Ugens fem: kortets tilstand", () => {
+  type K = { id: string; klaret: "talt" | "booket" | null };
+  const aaben = (id: string): K => ({ id, klaret: null });
+  const fyldt = (id: string): K => ({ id, klaret: "talt" });
+  it("uden eget valg vælges den første åbne kop", () => {
+    expect(kortTilstand([fyldt("a"), aaben("b"), aaben("c")], null)).toEqual({ valgt: aaben("b"), alleKlaret: false });
+  });
+  it("alle klaret: ingen kop er valgt, og feltet med 'Giv mig fem nye' vises", () => {
+    expect(kortTilstand([fyldt("a"), fyldt("b")], null)).toEqual({ valgt: null, alleKlaret: true });
+  });
+  it("feltet bliver stående, når en fyldt kop vælges for at fortryde", () => {
+    expect(kortTilstand([fyldt("a"), fyldt("b")], "a")).toEqual({ valgt: fyldt("a"), alleKlaret: true });
+  });
+  it("ingen kopper: hverken valg eller felt", () => {
+    expect(kortTilstand([], null)).toEqual({ valgt: null, alleKlaret: false });
+  });
+  it("en dialog lukkes, når kunden er klaret i en anden fane eller ikke længere er blandt kopperne", () => {
+    expect(stadigAaben([aaben("a")], aaben("a"))).toEqual(aaben("a"));
+    expect(stadigAaben([fyldt("a")], aaben("a"))).toBeNull();
+    expect(stadigAaben([aaben("b")], aaben("a"))).toBeNull();
+    expect(stadigAaben([aaben("a")], null)).toBeNull();
   });
 });

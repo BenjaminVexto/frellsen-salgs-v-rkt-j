@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,11 @@ interface Props {
   /** Opfølgningsdato skal udfyldes, før der kan gemmes. */
   kraevDato?: boolean;
   onSaved?: (gemt: { activityId: string | null; followUpDate: string | null }) => void;
+  /**
+   * Gemmer aktiviteten et andet sted end her (fx samlet med andre ændringer på serveren) og returnerer dens id.
+   * Fejler den, bliver dialogen åben, og intet er gemt.
+   */
+  gemAktivitet?: (a: { type: ActivityTypeKey; note: string | null; followUpDate: string | null; afdelingNr: number | null }) => Promise<string | null>;
 }
 
 export function RegistrerAktivitetDialogV2({
@@ -49,7 +54,10 @@ export function RegistrerAktivitetDialogV2({
   locationId = null,
   kraevDato = false,
   onSaved,
+  gemAktivitet,
 }: Props) {
+  // Spærrer for dobbeltklik, før "saving" når at slå igennem i knappen.
+  const gemmerRef = useRef(false);
   const [step, setStep] = useState<1 | 2>(presetType ? 2 : 1);
   const [type, setType] = useState<ActivityTypeKey | null>(presetType);
   const [note, setNote] = useState("");
@@ -104,25 +112,42 @@ export function RegistrerAktivitetDialogV2({
       toast.error("Read-only — handling ikke tilladt");
       return;
     }
+    if (gemmerRef.current) return;
+    gemmerRef.current = true;
     setSaving(true);
     const trimmed = note.trim();
-    const { data: inserted, error } = await supabase
-      .from("activities")
-      .insert({
-        company_id: companyId,
-        created_by: userId,
-        activity_type: type as any,
-        note: trimmed || null,
-        next_followup_date: followUpDate ? format(followUpDate, "yyyy-MM-dd") : null,
-        location_id: locationId || null,
-        ...(stampAfdelingNr != null ? { afdeling_nr: stampAfdelingNr } : {}),
-      } as any)
-      .select("id")
-      .single();
-    if (error) {
-      toast.error("Kunne ikke gemme: " + error.message);
-      setSaving(false);
-      return;
+    const dato = followUpDate ? format(followUpDate, "yyyy-MM-dd") : null;
+    let activityId: string | null = null;
+    if (gemAktivitet) {
+      try {
+        activityId = await gemAktivitet({ type, note: trimmed || null, followUpDate: dato, afdelingNr: stampAfdelingNr ?? null });
+      } catch (e) {
+        toast.error("Kunne ikke gemme: " + (e instanceof Error ? e.message : "ukendt fejl"));
+        setSaving(false);
+        gemmerRef.current = false;
+        return;
+      }
+    } else {
+      const { data: inserted, error } = await supabase
+        .from("activities")
+        .insert({
+          company_id: companyId,
+          created_by: userId,
+          activity_type: type as any,
+          note: trimmed || null,
+          next_followup_date: dato,
+          location_id: locationId || null,
+          ...(stampAfdelingNr != null ? { afdeling_nr: stampAfdelingNr } : {}),
+        } as any)
+        .select("id")
+        .single();
+      if (error) {
+        toast.error("Kunne ikke gemme: " + error.message);
+        setSaving(false);
+        gemmerRef.current = false;
+        return;
+      }
+      activityId = inserted?.id ?? null;
     }
     if (trimmed) {
       const n = await createMentionNotifications({
@@ -130,7 +155,7 @@ export function RegistrerAktivitetDialogV2({
         users,
         senderId: userId,
         companyId,
-        activityId: inserted?.id ?? null,
+        activityId,
       });
       if (n > 0) {
         toast.success(`${n} ${n === 1 ? "kollega" : "kolleger"} notificeret`);
@@ -138,8 +163,9 @@ export function RegistrerAktivitetDialogV2({
     }
     toast.success("Aktivitet registreret");
     setSaving(false);
+    gemmerRef.current = false;
     onOpenChange(false);
-    onSaved?.({ activityId: inserted?.id ?? null, followUpDate: followUpDate ? format(followUpDate, "yyyy-MM-dd") : null });
+    onSaved?.({ activityId, followUpDate: dato });
   }
 
   return (
