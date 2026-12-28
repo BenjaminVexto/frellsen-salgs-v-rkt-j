@@ -42,6 +42,7 @@ import { Route as AuthenticatedAdminMaskinerUdenLokationRouteImport } from './ro
 import { Route as AuthenticatedAdminMaterialerRouteImport } from './routes/_authenticated/admin.materialer'
 import { Route as AuthenticatedAdminOverblikRouteImport } from './routes/_authenticated/admin.overblik'
 import { Route as AuthenticatedAdminPostnumreRouteImport } from './routes/_authenticated/admin.postnumre'
+import { Route as AuthenticatedAdminSalesbotRouteImport } from './routes/_authenticated/admin.salesbot'
 import { Route as AuthenticatedAdminSalgskortRouteImport } from './routes/_authenticated/admin.salgskort'
 import { Route as AuthenticatedAdminSoesterkontiRouteImport } from './routes/_authenticated/admin.soesterkonti'
 import { Route as AuthenticatedAdminTilbudskatalogRouteImport } from './routes/_authenticated/admin.tilbudskatalog'
@@ -69,6 +70,7 @@ import { Route as ApiPublicHooksProcessCvrEnrichmentRouteImport } from './routes
 import { Route as ApiPublicHooksProcessInvoiceImportRouteImport } from './routes/api/public/hooks/process-invoice-import'
 import { Route as ApiPublicHooksProcessPenhedSyncRouteImport } from './routes/api/public/hooks/process-penhed-sync'
 import { Route as ApiPublicQuotePdfTokenRouteImport } from './routes/api/public/quote-pdf.$token'
+import { Route as ApiWorkflowsWorkflowIdStepsRouteImport } from './routes/api/workflows/$workflowId/steps'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -257,6 +259,12 @@ const AuthenticatedAdminPostnumreRoute =
     path: '/admin/postnumre',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAdminSalesbotRoute =
+  AuthenticatedAdminSalesbotRouteImport.update({
+    id: '/admin/salesbot',
+    path: '/admin/salesbot',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAdminSalgskortRoute =
   AuthenticatedAdminSalgskortRouteImport.update({
     id: '/admin/salgskort',
@@ -414,6 +422,12 @@ const ApiPublicQuotePdfTokenRoute = ApiPublicQuotePdfTokenRouteImport.update({
   path: '/api/public/quote-pdf/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWorkflowsWorkflowIdStepsRoute =
+  ApiWorkflowsWorkflowIdStepsRouteImport.update({
+    id: '/api/workflows/$workflowId/steps',
+    path: '/api/workflows/$workflowId/steps',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -448,6 +462,7 @@ export interface FileRoutesByFullPath {
   '/admin/materialer': typeof AuthenticatedAdminMaterialerRoute
   '/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
+  '/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
   '/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
@@ -474,6 +489,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/process-invoice-import': typeof ApiPublicHooksProcessInvoiceImportRoute
   '/api/public/hooks/process-penhed-sync': typeof ApiPublicHooksProcessPenhedSyncRoute
   '/api/public/quote-pdf/$token': typeof ApiPublicQuotePdfTokenRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/admin/import/': typeof AuthenticatedAdminImportIndexRoute
 }
 export interface FileRoutesByTo {
@@ -508,6 +524,7 @@ export interface FileRoutesByTo {
   '/admin/materialer': typeof AuthenticatedAdminMaterialerRoute
   '/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
+  '/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
   '/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
@@ -534,6 +551,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/process-invoice-import': typeof ApiPublicHooksProcessInvoiceImportRoute
   '/api/public/hooks/process-penhed-sync': typeof ApiPublicHooksProcessPenhedSyncRoute
   '/api/public/quote-pdf/$token': typeof ApiPublicQuotePdfTokenRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/admin/import': typeof AuthenticatedAdminImportIndexRoute
 }
 export interface FileRoutesById {
@@ -571,6 +589,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/materialer': typeof AuthenticatedAdminMaterialerRoute
   '/_authenticated/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/_authenticated/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
+  '/_authenticated/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
   '/_authenticated/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/_authenticated/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/_authenticated/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
@@ -597,6 +616,7 @@ export interface FileRoutesById {
   '/api/public/hooks/process-invoice-import': typeof ApiPublicHooksProcessInvoiceImportRoute
   '/api/public/hooks/process-penhed-sync': typeof ApiPublicHooksProcessPenhedSyncRoute
   '/api/public/quote-pdf/$token': typeof ApiPublicQuotePdfTokenRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/_authenticated/admin/import/': typeof AuthenticatedAdminImportIndexRoute
 }
 export interface FileRouteTypes {
@@ -634,6 +654,7 @@ export interface FileRouteTypes {
     | '/admin/materialer'
     | '/admin/overblik'
     | '/admin/postnumre'
+    | '/admin/salesbot'
     | '/admin/salgskort'
     | '/admin/soesterkonti'
     | '/admin/tilbudskatalog'
@@ -660,6 +681,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/process-invoice-import'
     | '/api/public/hooks/process-penhed-sync'
     | '/api/public/quote-pdf/$token'
+    | '/api/workflows/$workflowId/steps'
     | '/admin/import/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -694,6 +716,7 @@ export interface FileRouteTypes {
     | '/admin/materialer'
     | '/admin/overblik'
     | '/admin/postnumre'
+    | '/admin/salesbot'
     | '/admin/salgskort'
     | '/admin/soesterkonti'
     | '/admin/tilbudskatalog'
@@ -720,6 +743,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/process-invoice-import'
     | '/api/public/hooks/process-penhed-sync'
     | '/api/public/quote-pdf/$token'
+    | '/api/workflows/$workflowId/steps'
     | '/admin/import'
   id:
     | '__root__'
@@ -756,6 +780,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/materialer'
     | '/_authenticated/admin/overblik'
     | '/_authenticated/admin/postnumre'
+    | '/_authenticated/admin/salesbot'
     | '/_authenticated/admin/salgskort'
     | '/_authenticated/admin/soesterkonti'
     | '/_authenticated/admin/tilbudskatalog'
@@ -782,6 +807,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/process-invoice-import'
     | '/api/public/hooks/process-penhed-sync'
     | '/api/public/quote-pdf/$token'
+    | '/api/workflows/$workflowId/steps'
     | '/_authenticated/admin/import/'
   fileRoutesById: FileRoutesById
 }
@@ -803,6 +829,7 @@ export interface RootRouteChildren {
   ApiPublicHooksProcessInvoiceImportRoute: typeof ApiPublicHooksProcessInvoiceImportRoute
   ApiPublicHooksProcessPenhedSyncRoute: typeof ApiPublicHooksProcessPenhedSyncRoute
   ApiPublicQuotePdfTokenRoute: typeof ApiPublicQuotePdfTokenRoute
+  ApiWorkflowsWorkflowIdStepsRoute: typeof ApiWorkflowsWorkflowIdStepsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1038,6 +1065,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminPostnumreRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/admin/salesbot': {
+      id: '/_authenticated/admin/salesbot'
+      path: '/admin/salesbot'
+      fullPath: '/admin/salesbot'
+      preLoaderRoute: typeof AuthenticatedAdminSalesbotRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/admin/salgskort': {
       id: '/_authenticated/admin/salgskort'
       path: '/admin/salgskort'
@@ -1227,6 +1261,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicQuotePdfTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/workflows/$workflowId/steps': {
+      id: '/api/workflows/$workflowId/steps'
+      path: '/api/workflows/$workflowId/steps'
+      fullPath: '/api/workflows/$workflowId/steps'
+      preLoaderRoute: typeof ApiWorkflowsWorkflowIdStepsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1283,6 +1324,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAdminMaterialerRoute: typeof AuthenticatedAdminMaterialerRoute
   AuthenticatedAdminOverblikRoute: typeof AuthenticatedAdminOverblikRoute
   AuthenticatedAdminPostnumreRoute: typeof AuthenticatedAdminPostnumreRoute
+  AuthenticatedAdminSalesbotRoute: typeof AuthenticatedAdminSalesbotRoute
   AuthenticatedAdminSalgskortRoute: typeof AuthenticatedAdminSalgskortRoute
   AuthenticatedAdminSoesterkontiRoute: typeof AuthenticatedAdminSoesterkontiRoute
   AuthenticatedAdminTilbudskatalogRoute: typeof AuthenticatedAdminTilbudskatalogRoute
@@ -1324,6 +1366,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminMaterialerRoute: AuthenticatedAdminMaterialerRoute,
   AuthenticatedAdminOverblikRoute: AuthenticatedAdminOverblikRoute,
   AuthenticatedAdminPostnumreRoute: AuthenticatedAdminPostnumreRoute,
+  AuthenticatedAdminSalesbotRoute: AuthenticatedAdminSalesbotRoute,
   AuthenticatedAdminSalgskortRoute: AuthenticatedAdminSalgskortRoute,
   AuthenticatedAdminSoesterkontiRoute: AuthenticatedAdminSoesterkontiRoute,
   AuthenticatedAdminTilbudskatalogRoute: AuthenticatedAdminTilbudskatalogRoute,
@@ -1365,6 +1408,7 @@ const rootRouteChildren: RootRouteChildren = {
     ApiPublicHooksProcessInvoiceImportRoute,
   ApiPublicHooksProcessPenhedSyncRoute: ApiPublicHooksProcessPenhedSyncRoute,
   ApiPublicQuotePdfTokenRoute: ApiPublicQuotePdfTokenRoute,
+  ApiWorkflowsWorkflowIdStepsRoute: ApiWorkflowsWorkflowIdStepsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

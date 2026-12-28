@@ -200,6 +200,7 @@ function AuthenticatedShell() {
     { to: "/admin/maskiner-uden-afdeling", label: "Maskiner uden afdeling", icon: Copy },
     { to: "/admin/maskiner-uden-aftale", label: "Maskiner uden aftale og aflæsning", icon: Copy },
     { to: "/admin/overblik", label: "Admin-overblik", icon: BarChart3 },
+    { to: "/admin/salesbot", label: "SalesBot", icon: Lightbulb },
     { to: "/admin/postnumre", label: "Postnumre og regioner", icon: MapPin },
   ];
 

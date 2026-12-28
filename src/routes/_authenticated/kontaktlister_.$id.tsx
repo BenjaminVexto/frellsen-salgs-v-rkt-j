@@ -54,6 +54,11 @@ import { TilfoejEmner } from "@/components/kontaktliste/tilfoej-emner";
 import { KundetjekStatistik } from "@/components/kontaktliste/kundetjek-statistik";
 import { matcherAgent, type AgentFilter as AgentValg } from "@/lib/agent-code";
 import { OplaegDialog, sikkerKildeUrl } from "@/components/kontaktliste/oplaeg-dialog";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { Checkbox } from "@/components/ui/checkbox";
+import { salesbotListeStatus } from "@/lib/salesbot.functions";
+import { SalesbotHandlinger, SalesbotRaekkeStatus } from "@/components/kontaktliste/salesbot-handlinger";
 
 export const Route = createFileRoute("/_authenticated/kontaktlister_/$id")({
   head: () => ({ meta: [
@@ -154,6 +159,7 @@ function KontaktlisteDetalje() {
   } | null>(null);
   const [overlap, setOverlap] = useState<Map<string, { navn: string; pause: boolean }>>(new Map());
   const [oplaegRow, setOplaegRow] = useState<Row | null>(null);
+  const [valgt, setValgt] = useState<Set<string>>(new Set());
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -364,6 +370,23 @@ function KontaktlisteDetalje() {
 
   const today = new Date().toISOString().slice(0, 10);
   const erIntern = list?.liste_type === "intern";
+  // SalesBot: kun admin på egne lister. Status hentes igen hvert 5. sekund, mens der er job i gang.
+  const visSalesbot = erIntern && isAdmin;
+  const hentSalesbotStatus = useServerFn(salesbotListeStatus);
+  const sbStatus = useQuery({
+    queryKey: ["salesbot-liste", id],
+    queryFn: () => hentSalesbotStatus({ data: { list_id: id } }),
+    enabled: visSalesbot,
+    refetchInterval: (q) => (q.state.data?.job.some((j) => j.status === "koe" || j.status === "koerer") ? 5000 : false),
+  });
+  const sbAabne = sbStatus.data?.job.filter((j) => j.status === "koe" || j.status === "koerer").length ?? 0;
+  const [sbForrige, setSbForrige] = useState(0);
+  useEffect(() => {
+    // Når et job er blevet færdigt, hentes listen igen, så ny kontaktperson, anledning og oplæg vises.
+    if (sbAabne < sbForrige) void load();
+    setSbForrige(sbAabne);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sbAabne]);
 
   const filtered = useMemo(() => {
     let arr = rows;
@@ -652,12 +675,29 @@ function KontaktlisteDetalje() {
             </div>
           </Card>
 
+          {visSalesbot && (
+            <Card className="p-3 mb-4">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="text-sm font-medium">SalesBot</span>
+                {sbStatus.isError ? (
+                  <span className="text-sm text-destructive">SalesBots status kunne ikke hentes.</span>
+                ) : (
+                  <SalesbotHandlinger
+                    status={sbStatus.data}
+                    valgte={rows.filter((r) => valgt.has(r.id)).map((r) => ({ id: r.id, harOplaeg: !!r.oplaeg?.trim() }))}
+                    onBestilt={() => { setValgt(new Set()); void sbStatus.refetch(); }}
+                  />
+                )}
+              </div>
+            </Card>
+          )}
           <Card className="overflow-auto max-h-[calc(100vh-260px)] [&>div]:overflow-visible">
               <Table
                 className="table-fixed"
-                style={{ minWidth: (skjulSaelgerKolonne ? 980 : 1090) + (erIntern ? 230 : 0) }}
+                style={{ minWidth: (skjulSaelgerKolonne ? 980 : 1090) + (erIntern ? 230 : 0) + (visSalesbot ? 40 : 0) }}
               >
                 <colgroup>
+                  {visSalesbot && <col className="w-[40px]" />}
                   <col className="w-[240px]" />
                   {erIntern && <col className="w-[230px]" />}
                   <col className="w-[170px]" />
@@ -670,6 +710,15 @@ function KontaktlisteDetalje() {
                 </colgroup>
                 <TableHeader className="sticky top-0 z-10 bg-card [&_th]:bg-card">
                   <TableRow>
+                    {visSalesbot && (
+                      <TableHead className="px-2">
+                        <Checkbox
+                          aria-label="Vælg alle viste emner"
+                          checked={filtered.length > 0 && filtered.every((r) => valgt.has(r.id))}
+                          onCheckedChange={(v) => setValgt(v === true ? new Set(filtered.map((r) => r.id)) : new Set())}
+                        />
+                      </TableHead>
+                    )}
                     <SortableHead
                       label="Virksomhed"
                       k="company"
@@ -711,7 +760,7 @@ function KontaktlisteDetalje() {
                   {filtered.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={(skjulSaelgerKolonne ? 8 : 9) + (erIntern ? 1 : 0)}
+                        colSpan={(skjulSaelgerKolonne ? 8 : 9) + (erIntern ? 1 : 0) + (visSalesbot ? 1 : 0)}
                         className="text-center text-sm text-muted-foreground py-12"
                       >
                         Ingen virksomheder matcher filtrene.
@@ -724,6 +773,22 @@ function KontaktlisteDetalje() {
                       const statusTekstFull = statusTekst(r.status, r.status_aarsag, r.antal_forsoeg) + (r.agent_code ? ` · Agent ${r.agent_code}` : "");
                       return (
                         <TableRow key={r.id} className={r.overtaget_at ? "text-muted-foreground bg-muted/40 [&_a]:text-muted-foreground" : undefined}>
+                          {visSalesbot && (
+                            <TableCell className="px-2 align-top">
+                              <Checkbox
+                                aria-label={`Vælg ${r.company.name}`}
+                                checked={valgt.has(r.id)}
+                                onCheckedChange={(v) =>
+                                  setValgt((gl) => {
+                                    const ny = new Set(gl);
+                                    if (v === true) ny.add(r.id);
+                                    else ny.delete(r.id);
+                                    return ny;
+                                  })
+                                }
+                              />
+                            </TableCell>
+                          )}
                           <TableCell className="font-medium align-top">
                             <div className="line-clamp-2" title={r.company.name}>
                               <Link
@@ -763,6 +828,7 @@ function KontaktlisteDetalje() {
                                 {overlap.get(r.company_id)!.pause ? "Overtaget fra ringeliste" : "Også på ringeliste"}: {overlap.get(r.company_id)!.navn}
                               </div>
                             )}
+                            {visSalesbot && <SalesbotRaekkeStatus status={sbStatus.data} assignmentId={r.id} />}
                           </TableCell>
                           {erIntern && (
                             <TableCell className="text-xs align-top">

@@ -1,0 +1,334 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import { useAuth } from "@/hooks/useAuth";
+import { Card } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { gemSalesbotAgent, gemSalesbotIndstillinger, gemSalesbotProfil, hentSalesbot } from "@/lib/salesbot.functions";
+import { JOB_STATUS_TEKST, type JobStatus } from "@/lib/salesbot/typer";
+
+export const Route = createFileRoute("/_authenticated/admin/salesbot")({
+  component: SalesbotSide,
+  head: () => ({
+    meta: [
+      { title: "SalesBot | Frellsen CRM" },
+      { name: "description", content: "Tænd og sluk SalesBot, sæt månedsloft og redigér agenternes instrukser og profilen." },
+      { property: "og:title", content: "SalesBot" },
+      { property: "og:description", content: "Tænd og sluk SalesBot, sæt månedsloft og redigér agenternes instrukser og profilen." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
+});
+
+const usd = (v: number) => `${v.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
+const KEY = ["salesbot-admin"];
+type Data = Awaited<ReturnType<typeof hentSalesbot>>;
+type AgentRaekke = Data["agenter"][number];
+
+const PROFILFELTER: { felt: keyof NonNullable<Data["profil"]>; label: string }[] = [
+  { felt: "firma", label: "Firma" },
+  { felt: "maalgruppe", label: "Målgruppe" },
+  { felt: "roller", label: "Roller" },
+  { felt: "budskaber", label: "Budskaber" },
+  { felt: "maa_ikke_loves", label: "Må ikke loves" },
+  { felt: "tone", label: "Tone" },
+  { felt: "naeste_skridt", label: "Næste skridt" },
+  { felt: "afsender", label: "Afsender" },
+];
+
+function SalesbotSide() {
+  const auth = useAuth();
+  const hent = useServerFn(hentSalesbot);
+  const erAdmin = auth.role === "admin";
+  const q = useQuery({
+    queryKey: KEY,
+    queryFn: () => hent(),
+    enabled: erAdmin,
+    refetchInterval: (s) => ((s.state.data?.i_koe ?? 0) > 0 ? 5000 : false),
+  });
+
+  if (auth.loading) return null;
+  if (!erAdmin) return <div className="p-6 text-sm text-muted-foreground">Kun administratorer har adgang til SalesBot.</div>;
+
+  return (
+    <div className="px-4 md:px-6 py-6 max-w-[1100px] mx-auto space-y-4">
+      <div>
+        <h1 className="text-2xl font-semibold">SalesBot</h1>
+        <p className="text-sm text-muted-foreground">Finder kontaktpersoner og skriver oplæg til egne emner. SalesBot sender aldrig mail eller sms og kontakter ingen.</p>
+      </div>
+      {q.isLoading ? (
+        <Card className="p-6 text-sm text-muted-foreground flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Henter …</Card>
+      ) : q.isError || !q.data ? (
+        <Card className="p-6 text-sm text-destructive">SalesBot kunne ikke hentes: {q.error instanceof Error ? q.error.message : "ukendt fejl"}</Card>
+      ) : (
+        <>
+          <Hovedkort d={q.data} />
+          <Card className="p-4">
+            <h2 className="font-semibold mb-3">Agenter</h2>
+            <div className="space-y-3">
+              {q.data.agenter.map((a) => <AgentKort key={a.kode} a={a} />)}
+            </div>
+          </Card>
+          <ProfilKort d={q.data} />
+          <Logkort d={q.data} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function useGem<T>(fn: (i: { data: T }) => Promise<unknown>) {
+  const qc = useQueryClient();
+  const [gemmer, setGemmer] = useState(false);
+  const gem = async (data: T, ok?: string) => {
+    setGemmer(true);
+    try {
+      await fn({ data });
+      if (ok) toast.success(ok);
+      await qc.invalidateQueries({ queryKey: KEY });
+      return true;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Kunne ikke gemme");
+      return false;
+    } finally {
+      setGemmer(false);
+    }
+  };
+  return { gem, gemmer };
+}
+
+function Hovedkort({ d }: { d: Data }) {
+  const { gem, gemmer } = useGem(useServerFn(gemSalesbotIndstillinger));
+  const i = d.indstillinger;
+  const [loft, setLoft] = useState(String(i.maanedsloft_usd));
+  const [kvote, setKvote] = useState(String(i.max_emner_pr_doegn));
+  useEffect(() => { setLoft(String(i.maanedsloft_usd)); setKvote(String(i.max_emner_pr_doegn)); }, [i.maanedsloft_usd, i.max_emner_pr_doegn]);
+  const loftTal = Number(loft.replace(",", "."));
+  const kvoteTal = Number(kvote);
+  const gyldig = Number.isFinite(loftTal) && loftTal >= 0 && Number.isInteger(kvoteTal) && kvoteTal >= 0;
+  const aendret = loftTal !== i.maanedsloft_usd || kvoteTal !== i.max_emner_pr_doegn;
+  const pct = i.maanedsloft_usd > 0 ? Math.min(100, Math.round((d.forbrug_usd / i.maanedsloft_usd) * 100)) : 100;
+
+  return (
+    <Card className="p-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h2 className="font-semibold">Hovedafbryder</h2>
+            <Badge variant={i.aktiv ? "default" : "secondary"}>{i.aktiv ? "Tændt" : "Slukket"}</Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {i.aktiv ? "SalesBot kører de job, der bestilles på egne lister." : "Når SalesBot er slukket, foretages ingen kald, og der kan ikke bestilles job."}
+          </p>
+        </div>
+        <Switch
+          aria-label="Tænd eller sluk SalesBot"
+          checked={i.aktiv}
+          disabled={gemmer}
+          onCheckedChange={(v) => void gem({ aktiv: v }, v ? "SalesBot er tændt" : "SalesBot er slukket")}
+        />
+      </div>
+      {i.stop_aarsag && <p className="text-sm text-destructive">{i.stop_aarsag}. SalesBot er slukket, indtil den tændes igen.</p>}
+      {!d.noegle_findes && <p className="text-sm text-destructive">API-nøglen mangler. SalesBot kan ikke foretage kald.</p>}
+
+      <div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+          <span>Forbrug denne måned</span>
+          <span className="font-medium tabular-nums">{usd(d.forbrug_usd)} af {usd(i.maanedsloft_usd)}</span>
+        </div>
+        <Progress value={pct} className="h-2 mt-1" />
+        <p className="mt-1 text-xs text-muted-foreground">
+          {d.emner_i_dag} af {i.max_emner_pr_doegn} emner brugt i dag · {d.i_koe} job i kø eller i gang
+          {i.liste_navn ? <> · Liste: {i.liste_id ? <Link to="/kontaktlister/$id" params={{ id: i.liste_id }} className="text-primary hover:underline">{i.liste_navn}</Link> : i.liste_navn}</> : null}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <Label htmlFor="sb-loft" className="text-xs">Månedsloft (USD)</Label>
+          <Input id="sb-loft" inputMode="decimal" className="w-[140px]" value={loft} onChange={(e) => setLoft(e.target.value)} />
+        </div>
+        <div>
+          <Label htmlFor="sb-kvote" className="text-xs">Højst emner pr. døgn</Label>
+          <Input id="sb-kvote" inputMode="numeric" className="w-[140px]" value={kvote} onChange={(e) => setKvote(e.target.value)} />
+        </div>
+        <Button size="sm" disabled={!gyldig || !aendret || gemmer} onClick={() => void gem({ maanedsloft_usd: loftTal, max_emner_pr_doegn: kvoteTal }, "Grænserne er gemt")}>
+          Gem grænser
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function AgentKort({ a }: { a: AgentRaekke }) {
+  const { gem, gemmer } = useGem(useServerFn(gemSalesbotAgent));
+  const [f, setF] = useState({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
+  useEffect(() => {
+    setF({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
+  }, [a.model, a.max_soegninger, a.max_hentninger, a.max_tokens, a.instruks]);
+  const tal = { soeg: Number(f.soeg), hent: Number(f.hent), tokens: Number(f.tokens) };
+  const gyldig =
+    f.model.trim().length > 0 &&
+    Number.isInteger(tal.soeg) && tal.soeg >= 0 && tal.soeg <= 20 &&
+    Number.isInteger(tal.hent) && tal.hent >= 0 && tal.hent <= 20 &&
+    Number.isInteger(tal.tokens) && tal.tokens >= 100 && tal.tokens <= 16000;
+  const aendret = f.model.trim() !== a.model || tal.soeg !== a.max_soegninger || tal.hent !== a.max_hentninger || tal.tokens !== a.max_tokens || f.instruks !== a.instruks;
+
+  return (
+    <Collapsible className="rounded-md border">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3">
+        <CollapsibleTrigger className="group flex min-w-0 items-center gap-2 text-left">
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {a.bygget ? `${a.model} · ${a.max_soegninger} søgninger · ${a.max_hentninger} hentninger` : "Ikke bygget endnu"}
+            </span>
+          </span>
+        </CollapsibleTrigger>
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-xs text-muted-foreground">{a.bygget ? (a.aktiv ? "Tændt" : "Slukket") : "Ikke bygget endnu"}</span>
+          <Switch
+            aria-label={`Tænd eller sluk agent ${a.kode}`}
+            checked={a.aktiv}
+            disabled={!a.bygget || gemmer}
+            onCheckedChange={(v) => void gem({ kode: a.kode as "2", aktiv: v }, `Agent ${a.kode} er ${v ? "tændt" : "slukket"}`)}
+          />
+        </div>
+      </div>
+      <CollapsibleContent className="border-t p-3 space-y-3">
+        <div className="flex flex-wrap gap-3">
+          <div>
+            <Label htmlFor={`m-${a.kode}`} className="text-xs">Model</Label>
+            <Input id={`m-${a.kode}`} className="w-[220px]" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} />
+          </div>
+          <div>
+            <Label htmlFor={`s-${a.kode}`} className="text-xs">Højst søgninger</Label>
+            <Input id={`s-${a.kode}`} inputMode="numeric" className="w-[120px]" value={f.soeg} onChange={(e) => setF({ ...f, soeg: e.target.value })} />
+          </div>
+          <div>
+            <Label htmlFor={`h-${a.kode}`} className="text-xs">Højst hentninger</Label>
+            <Input id={`h-${a.kode}`} inputMode="numeric" className="w-[120px]" value={f.hent} onChange={(e) => setF({ ...f, hent: e.target.value })} />
+          </div>
+          <div>
+            <Label htmlFor={`t-${a.kode}`} className="text-xs">Højst tokens i svar</Label>
+            <Input id={`t-${a.kode}`} inputMode="numeric" className="w-[120px]" value={f.tokens} onChange={(e) => setF({ ...f, tokens: e.target.value })} />
+          </div>
+        </div>
+        <div>
+          <Label htmlFor={`i-${a.kode}`} className="text-xs">Instruks</Label>
+          <Textarea id={`i-${a.kode}`} rows={a.instruks ? 12 : 4} value={f.instruks} onChange={(e) => setF({ ...f, instruks: e.target.value })} />
+          <p className="mt-1 text-xs text-muted-foreground">Den tidligere instruks gemmes, hver gang du ændrer den.</p>
+        </div>
+        <Button
+          size="sm"
+          disabled={!gyldig || !aendret || gemmer}
+          onClick={() => void gem({ kode: a.kode as "2", model: f.model.trim(), max_soegninger: tal.soeg, max_hentninger: tal.hent, max_tokens: tal.tokens, instruks: f.instruks }, `Agent ${a.kode} er gemt`)}
+        >
+          Gem agent {a.kode}
+        </Button>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function ProfilKort({ d }: { d: Data }) {
+  const { gem, gemmer } = useGem(useServerFn(gemSalesbotProfil));
+  const tom = { firma: "", maalgruppe: "", roller: "", budskaber: "", maa_ikke_loves: "", tone: "", naeste_skridt: "", afsender: "" };
+  const fra = d.profil ? { ...tom, ...Object.fromEntries(PROFILFELTER.map((p) => [p.felt, d.profil![p.felt]])) } : tom;
+  const [f, setF] = useState(fra);
+  const noegle = JSON.stringify(fra);
+  useEffect(() => { setF(JSON.parse(noegle)); }, [noegle]);
+  const aendret = JSON.stringify(f) !== noegle;
+  return (
+    <Card className="p-4 space-y-3">
+      <div>
+        <h2 className="font-semibold">Profil</h2>
+        <p className="text-sm text-muted-foreground">Profilen sendes med til alle agenter.</p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {PROFILFELTER.map((p) => (
+          <div key={p.felt}>
+            <Label htmlFor={`p-${p.felt}`} className="text-xs">{p.label}</Label>
+            <Textarea id={`p-${p.felt}`} rows={3} value={f[p.felt as keyof typeof tom]} onChange={(e) => setF({ ...f, [p.felt]: e.target.value })} />
+          </div>
+        ))}
+      </div>
+      <Button size="sm" disabled={!aendret || gemmer} onClick={() => void gem(f, "Profilen er gemt")}>Gem profil</Button>
+    </Card>
+  );
+}
+
+function Logkort({ d }: { d: Data }) {
+  return (
+    <Card className="p-4">
+      <h2 className="font-semibold mb-3">Seneste 50 job</h2>
+      {d.log.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Der er ikke kørt nogen job endnu.</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Tidspunkt</TableHead>
+                <TableHead>Virksomhed</TableHead>
+                <TableHead>Agent</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Pris</TableHead>
+                <TableHead>Fejl / resultat</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {d.log.map((j) => (
+                <TableRow key={j.id}>
+                  <TableCell className="whitespace-nowrap text-sm">{new Date(j.oprettet_at).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" })}</TableCell>
+                  <TableCell className="text-sm">
+                    {j.company_id ? (
+                      <Link to="/virksomheder/$id" params={{ id: j.company_id }} className="text-primary hover:underline">{j.virksomhed ?? "Ukendt"}</Link>
+                    ) : (j.virksomhed ?? "—")}
+                  </TableCell>
+                  <TableCell className="text-sm">{j.agent_kode}</TableCell>
+                  <TableCell className="text-sm">{JOB_STATUS_TEKST[j.status as JobStatus] ?? j.status}</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">{usd(j.pris_usd)}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground max-w-[340px]">
+                    <span className="line-clamp-2 break-words">{j.fejltekst ?? resultatTekst(j.agent_kode, j.resultat)}</span>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+const SIKKERHED_TEKST: Record<string, string> = { hoej: "høj sikkerhed", middel: "middel sikkerhed", lav: "lav sikkerhed", ikke_fundet: "Ingen kontaktperson fundet" };
+
+function resultatTekst(agent: string, r: Record<string, unknown> | null): string {
+  if (!r) return "";
+  const t = (k: string) => (typeof r[k] === "string" ? (r[k] as string) : "");
+  if (agent === "2") {
+    const dele: string[] = [];
+    if (r["sikkerhed"] === "ikke_fundet" || !t("navn")) dele.push("Ingen kontaktperson fundet");
+    else dele.push(`${t("navn")}${t("titel") ? `, ${t("titel")}` : ""} (${SIKKERHED_TEKST[t("sikkerhed")] ?? t("sikkerhed")})`);
+    if (r["kontakt"] === "oprettet") dele.push(r["primaer"] === true ? "oprettet som primær kontakt" : "oprettet som kontakt");
+    if (r["kontakt"] === "fandtes") dele.push("fandtes allerede");
+    if (r["anledning_udfyldt"] === true) dele.push("anledning udfyldt");
+    if (t("advarsel")) dele.push(`Advarsel: ${t("advarsel")}`);
+    return dele.join(" · ");
+  }
+  return r["gemt"] === false ? "Emnet havde allerede et oplæg; det nye er ikke gemt" : "Oplæg gemt";
+}

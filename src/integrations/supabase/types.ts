@@ -5021,6 +5021,286 @@ export type Database = {
           },
         ]
       }
+      salesbot_agent_historik: {
+        Row: {
+          aendret_af: string | null
+          aendret_at: string
+          agent_kode: string
+          id: string
+          instruks: string
+        }
+        ComputedFields: never
+        Insert: {
+          aendret_af?: string | null
+          aendret_at?: string
+          agent_kode: string
+          id?: string
+          instruks: string
+        }
+        Update: {
+          aendret_af?: string | null
+          aendret_at?: string
+          agent_kode?: string
+          id?: string
+          instruks?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_agent_historik_agent_kode_fkey"
+            columns: ["agent_kode"]
+            isOneToOne: false
+            referencedRelation: "salesbot_agenter"
+            referencedColumns: ["kode"]
+          },
+        ]
+      }
+      salesbot_agenter: {
+        Row: {
+          aktiv: boolean
+          instruks: string
+          kode: string
+          max_hentninger: number
+          max_soegninger: number
+          max_tokens: number
+          model: string
+          navn: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aktiv?: boolean
+          instruks?: string
+          kode: string
+          max_hentninger?: number
+          max_soegninger?: number
+          max_tokens?: number
+          model: string
+          navn: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          aktiv?: boolean
+          instruks?: string
+          kode?: string
+          max_hentninger?: number
+          max_soegninger?: number
+          max_tokens?: number
+          model?: string
+          navn?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      salesbot_indstillinger: {
+        Row: {
+          aktiv: boolean
+          id: boolean
+          liste_id: string | null
+          maanedsloft_usd: number
+          max_emner_pr_doegn: number
+          stop_aarsag: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aktiv?: boolean
+          id?: boolean
+          liste_id?: string | null
+          maanedsloft_usd?: number
+          max_emner_pr_doegn?: number
+          stop_aarsag?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          aktiv?: boolean
+          id?: boolean
+          liste_id?: string | null
+          maanedsloft_usd?: number
+          max_emner_pr_doegn?: number
+          stop_aarsag?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_indstillinger_liste_id_fkey"
+            columns: ["liste_id"]
+            isOneToOne: false
+            referencedRelation: "contact_lists"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salesbot_job: {
+        Row: {
+          afsluttet_at: string | null
+          agent_kode: string
+          assignment_id: string
+          bestilt_af: string | null
+          cache_read_tokens: number
+          cache_write_tokens: number
+          fejltekst: string | null
+          forsoeg: number
+          id: string
+          input_tokens: number
+          kald: number
+          model: string | null
+          nyt_oplaeg: boolean
+          oprettet_at: string
+          output_tokens: number
+          pris_usd: number
+          reserveret_usd: number
+          resultat: Json | null
+          soegninger: number
+          startet_at: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          afsluttet_at?: string | null
+          agent_kode: string
+          assignment_id: string
+          bestilt_af?: string | null
+          cache_read_tokens?: number
+          cache_write_tokens?: number
+          fejltekst?: string | null
+          forsoeg?: number
+          id?: string
+          input_tokens?: number
+          kald?: number
+          model?: string | null
+          nyt_oplaeg?: boolean
+          oprettet_at?: string
+          output_tokens?: number
+          pris_usd?: number
+          reserveret_usd?: number
+          resultat?: Json | null
+          soegninger?: number
+          startet_at?: string | null
+          status?: string
+        }
+        Update: {
+          afsluttet_at?: string | null
+          agent_kode?: string
+          assignment_id?: string
+          bestilt_af?: string | null
+          cache_read_tokens?: number
+          cache_write_tokens?: number
+          fejltekst?: string | null
+          forsoeg?: number
+          id?: string
+          input_tokens?: number
+          kald?: number
+          model?: string | null
+          nyt_oplaeg?: boolean
+          oprettet_at?: string
+          output_tokens?: number
+          pris_usd?: number
+          reserveret_usd?: number
+          resultat?: Json | null
+          soegninger?: number
+          startet_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_job_agent_kode_fkey"
+            columns: ["agent_kode"]
+            isOneToOne: false
+            referencedRelation: "salesbot_agenter"
+            referencedColumns: ["kode"]
+          },
+          {
+            foreignKeyName: "salesbot_job_assignment_id_fkey"
+            columns: ["assignment_id"]
+            isOneToOne: false
+            referencedRelation: "contact_list_assignments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salesbot_modelpriser: {
+        Row: {
+          cache_read_usd: number
+          cache_write_usd: number
+          input_usd: number
+          max_prompt_tokens: number | null
+          model: string
+          output_usd: number
+          soegning_usd: number
+        }
+        ComputedFields: never
+        Insert: {
+          cache_read_usd: number
+          cache_write_usd: number
+          input_usd: number
+          max_prompt_tokens?: number | null
+          model: string
+          output_usd: number
+          soegning_usd?: number
+        }
+        Update: {
+          cache_read_usd?: number
+          cache_write_usd?: number
+          input_usd?: number
+          max_prompt_tokens?: number | null
+          model?: string
+          output_usd?: number
+          soegning_usd?: number
+        }
+        Relationships: []
+      }
+      salesbot_profil: {
+        Row: {
+          afsender: string
+          aktiv: boolean
+          budskaber: string
+          firma: string
+          id: string
+          maa_ikke_loves: string
+          maalgruppe: string
+          naeste_skridt: string
+          roller: string
+          tone: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          afsender?: string
+          aktiv?: boolean
+          budskaber?: string
+          firma?: string
+          id?: string
+          maa_ikke_loves?: string
+          maalgruppe?: string
+          naeste_skridt?: string
+          roller?: string
+          tone?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          afsender?: string
+          aktiv?: boolean
+          budskaber?: string
+          firma?: string
+          id?: string
+          maa_ikke_loves?: string
+          maalgruppe?: string
+          naeste_skridt?: string
+          roller?: string
+          tone?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       salgskort_indstilling: {
         Row: {
           id: number
@@ -5925,6 +6205,15 @@ export type Database = {
       }
       _map_kategori_from_pg2: { Args: { _pg2: string }; Returns: string }
       _remap_omraade: { Args: { m: Json; o: Json }; Returns: Json }
+      _salesbot_koe: {
+        Args: {
+          _agent: string
+          _assignment: string
+          _bruger: string
+          _nyt: boolean
+        }
+        Returns: string
+      }
       _samme_virksomhed: { Args: { _company: string }; Returns: string[] }
       _skm_refresh_keys: {
         Args: Record<PropertyKey, never>
@@ -7334,6 +7623,79 @@ export type Database = {
           saeson_indeks: number
         }[]
       }
+      salesbot_bestil: {
+        Args: {
+          _agent: string
+          _assignment_ids: string[]
+          _nyt_oplaeg?: boolean
+        }
+        Returns: {
+          assignment_id: string
+          job_id: string
+        }[]
+      }
+      salesbot_claim: {
+        Args: { _job: string }
+        Returns: {
+          afsluttet_at: string | null
+          agent_kode: string
+          assignment_id: string
+          bestilt_af: string | null
+          cache_read_tokens: number
+          cache_write_tokens: number
+          fejltekst: string | null
+          forsoeg: number
+          id: string
+          input_tokens: number
+          kald: number
+          model: string | null
+          nyt_oplaeg: boolean
+          oprettet_at: string
+          output_tokens: number
+          pris_usd: number
+          reserveret_usd: number
+          resultat: Json | null
+          soegninger: number
+          startet_at: string | null
+          status: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "salesbot_job"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      salesbot_efter_kald: {
+        Args: {
+          _cache_read: number
+          _cache_write: number
+          _input: number
+          _job: string
+          _output: number
+          _pris: number
+          _soegninger: number
+        }
+        Returns: undefined
+      }
+      salesbot_fejl: {
+        Args: { _fejl: string; _igen: boolean; _job: string }
+        Returns: string
+      }
+      salesbot_foer_kald: {
+        Args: { _job: string; _reserver: number }
+        Returns: string
+      }
+      salesbot_gem_kontakt: {
+        Args: { _job: string; _r: Json }
+        Returns: string
+      }
+      salesbot_gem_oplaeg: {
+        Args: { _job: string; _oplaeg: string; _r: Json }
+        Returns: boolean
+      }
+      salesbot_noegle_afvist: { Args: { _job: string }; Returns: undefined }
+      salesbot_oversigt: { Args: Record<PropertyKey, never>; Returns: Json }
       salg_uden_kunde: {
         Args: { _afd?: number }
         Returns: {
