@@ -1,371 +1,222 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { hentAlle } from "@/lib/hent-alle";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { CustomerStatusHelpButton } from "@/components/customer-status-info";
-
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, AlertTriangle } from "lucide-react";
-import { PenhedSyncKort } from "@/components/admin/penhed-sync-kort";
-
+import { getAdminAktivitet, getAdminOverblik } from "@/lib/admin-overblik.functions";
+import { AKTIVITET_KOLONNER, TRAGT, periodeFor, type HandlingGruppe, type PeriodeValg } from "@/lib/admin-overblik";
+import { koebenhavnDato } from "@/lib/ugens-fem";
 
 export const Route = createFileRoute("/_authenticated/admin/overblik")({
   component: AdminOverblikPage,
   head: () => ({ meta: [{ title: "Admin-overblik — Frellsen" }] }),
 });
 
-type RangeKey = "uge" | "måned" | "30d" | "custom";
+const datoTekst = (iso: string | null) =>
+  iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString("da-DK", { day: "numeric", month: "short", year: "numeric" }) : "–";
 
-function rangeFor(key: RangeKey, customFrom: string, customTo: string) {
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let from = new Date(today);
-  let to = new Date(today);
-  to.setDate(to.getDate() + 1);
+const dageTekst = (n: number) => (n === 0 ? "i dag" : `${n} ${n === 1 ? "dag" : "dage"} siden`);
 
-  if (key === "uge") {
-    const day = (today.getDay() + 6) % 7; // mandag = 0
-    from.setDate(today.getDate() - day);
-  } else if (key === "måned") {
-    from = new Date(today.getFullYear(), today.getMonth(), 1);
-  } else if (key === "30d") {
-    from.setDate(today.getDate() - 30);
-  } else if (key === "custom") {
-    if (customFrom) from = new Date(customFrom);
-    if (customTo) {
-      to = new Date(customTo);
-      to.setDate(to.getDate() + 1);
-    }
-  }
-  return { fromIso: from.toISOString(), toIso: to.toISOString() };
+const DATO_ORD = { møde: "Møde", opfølgning: "Opfølgning", oprettet: "Oprettet" } as const;
+const VIS_FOERST = 10;
+
+function HandlingLinje({ g }: { g: HandlingGruppe }) {
+  const [aaben, setAaben] = useState(false);
+  const [alle, setAlle] = useState(false);
+  const id = `handling-${g.noegle}`;
+  const viste = alle ? g.sager : g.sager.slice(0, VIS_FOERST);
+  const Pil = aaben ? ChevronDown : ChevronRight;
+  return (
+    <li className="border-b border-border last:border-0">
+      <button
+        type="button"
+        aria-expanded={aaben}
+        aria-controls={id}
+        disabled={g.antal === 0}
+        onClick={() => setAaben((v) => !v)}
+        className="w-full grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 items-start text-left py-3 enabled:hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring rounded-sm"
+      >
+        <span className="min-w-0">
+          <span className="font-medium">{g.titel}</span>
+          {g.antal > 0 ? (
+            <span className="block text-sm text-muted-foreground">
+              Ældste {datoTekst(g.aeldste)} · {g.fordeling.map((f) => `${f.saelger} ${f.antal}`).join(" · ")}
+            </span>
+          ) : (
+            <span className="block text-sm text-muted-foreground">Ingen</span>
+          )}
+        </span>
+        <span className="flex items-center gap-1 tabular-nums font-semibold">
+          {g.antal}
+          {g.antal > 0 && <Pil className="h-4 w-4 text-muted-foreground" aria-hidden />}
+        </span>
+      </button>
+      {aaben && (
+        <div id={id} className="pb-3">
+          <ul className="text-sm">
+            {viste.map((s) => (
+              <li key={s.id} className="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_auto] gap-x-4 py-1.5 border-t border-border/60">
+                <Link to="/virksomheder/$id" params={{ id: s.companyId }} className="min-w-0 truncate hover:underline">
+                  {s.virksomhed}
+                </Link>
+                <span className="min-w-0 truncate text-muted-foreground">{s.saelger}</span>
+                <span className="text-muted-foreground tabular-nums sm:text-right">
+                  {DATO_ORD[s.datoType]} {datoTekst(s.dato)} · {dageTekst(s.dage)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {g.sager.length > VIS_FOERST && !alle && (
+            <Button variant="link" size="sm" className="px-0 mt-1" onClick={() => setAlle(true)}>
+              Vis alle {g.sager.length}
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
+  );
 }
 
-const dkk = (n: number) =>
-  new Intl.NumberFormat("da-DK", {
-    style: "currency",
-    currency: "DKK",
-    maximumFractionDigits: 0,
-  }).format(n);
-
-const STATUS_LABEL: Record<string, string> = {
-  moede_booket: "Møde booket",
-  tilbud_sendt: "Tilbud sendt",
-  vundet: "Vundet",
-  tabt: "Tabt",
-};
-
-interface SellerRow {
-  id: string;
-  name: string;
-  tildelt: number;
-  kontaktet: number;
-  samtaler: number;
-  moeder: number;
-  tilbudSendt: number;
-  vundne: number;
-  overskredne: number;
-  aabneCount: number;
-}
+const PERIODER: [PeriodeValg, string][] = [
+  ["uge", "Denne uge"],
+  ["maaned", "Denne måned"],
+  ["30d", "Sidste 30 dage"],
+  ["custom", "Brugerdefineret"],
+];
 
 function AdminOverblikPage() {
   const { role, loading: authLoading } = useAuth();
-  const [range, setRange] = useState<RangeKey>("måned");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [sellers, setSellers] = useState<{ id: string; name: string }[]>([]);
-  const [assignments, setAssignments] = useState<
-    { assigned_to: string | null; status: string }[]
-  >([]);
-  const [activities, setActivities] = useState<
-    { created_by: string; activity_type: string }[]
-  >([]);
-  const [opportunities, setOpportunities] = useState<
-    {
-      assigned_to: string | null;
-      status: string;
-      estimated_value: number | null;
-      next_followup_date: string | null;
-    }[]
-  >([]);
+  const erAdmin = !authLoading && role === "admin";
+  const [valg, setValg] = useState<PeriodeValg>("maaned");
+  const [fra, setFra] = useState("");
+  const [til, setTil] = useState("");
+  const hentOverblik = useServerFn(getAdminOverblik);
+  const hentAktivitet = useServerFn(getAdminAktivitet);
 
-  const { fromIso, toIso } = useMemo(
-    () => rangeFor(range, customFrom, customTo),
-    [range, customFrom, customTo],
+  const periode = useMemo(() => periodeFor(valg, koebenhavnDato(new Date()), fra, til), [valg, fra, til]);
+  const overblik = useQuery({ queryKey: ["admin-overblik"], queryFn: () => hentOverblik(), enabled: erAdmin });
+  const aktivitet = useQuery({
+    queryKey: ["admin-aktivitet", periode.fra, periode.til],
+    queryFn: () => hentAktivitet({ data: periode }),
+    enabled: erAdmin,
+    placeholderData: (forrige) => forrige,
+  });
+
+  if (!authLoading && role !== "admin") return <Navigate to="/dashboard" />;
+
+  const o = overblik.data;
+  const intetAtGoere = !!o && o.handling.every((g) => g.antal === 0);
+  const hjul = (
+    <div className="flex justify-center py-8">
+      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+    </div>
   );
-
-  useEffect(() => {
-    if (authLoading || role !== "admin") return;
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      const [profilesRes, rolesRes, asgRes, actRes, oppRes] = await Promise.all([
-        supabase.from("profiles").select("id, full_name"),
-        supabase.from("user_roles").select("user_id, role").eq("role", "saelger"),
-        hentAlle((f, t) =>
-          supabase.from("contact_list_assignments").select("id, assigned_to, status").is("overtaget_at" as any, null).order("id").range(f, t),
-        ).then((data) => ({ data, error: null })),
-        supabase
-          .from("activities")
-          .select("created_by, activity_type")
-          .gte("udfoert_at" as any, fromIso)
-          .lt("udfoert_at" as any, toIso),
-        supabase
-          .from("sales_opportunities")
-          .select("assigned_to, status_v2, estimated_value, next_followup_date"),
-      ]);
-      if (cancelled) return;
-      const sellerIds = new Set(
-        (rolesRes.data ?? []).map((r: any) => r.user_id),
-      );
-      const profs = (profilesRes.data ?? []).filter((p: any) =>
-        sellerIds.has(p.id),
-      );
-      setSellers(
-        profs.map((p: any) => ({ id: p.id, name: p.full_name || "Uden navn" })),
-      );
-      setAssignments((asgRes.data as any) ?? []);
-      setActivities((actRes.data as any) ?? []);
-      setOpportunities((oppRes.data as any) ?? []);
-      setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [authLoading, role, fromIso, toIso]);
-
-  const today = new Date().toISOString().slice(0, 10);
-
-  const rows: SellerRow[] = useMemo(() => {
-    return sellers.map((s) => {
-      const myAsg = assignments.filter((a) => a.assigned_to === s.id);
-      const myActs = activities.filter((a) => a.created_by === s.id);
-      const myOpps = opportunities.filter((o) => o.assigned_to === s.id);
-      return {
-        id: s.id,
-        name: s.name,
-        tildelt: myAsg.length,
-        kontaktet: myActs.filter((a) =>
-          ["opkald", "email", "talt_med", "møde_booket", "tilbud_sendt"].includes(
-            a.activity_type,
-          ),
-        ).length,
-        samtaler: myActs.filter((a) => a.activity_type === "talt_med").length,
-        moeder: myActs.filter((a) => a.activity_type === "møde_booket").length,
-        tilbudSendt: myActs.filter((a) => a.activity_type === "tilbud_sendt")
-          .length,
-        vundne: myOpps.filter((o) => (o as any).status_v2 === "vundet").length,
-        overskredne: myOpps.filter(
-          (o) =>
-            o.next_followup_date &&
-            o.next_followup_date < today &&
-            (o as any).status_v2 !== "vundet" &&
-            (o as any).status_v2 !== "tabt",
-        ).length,
-        aabneCount: myOpps.filter(
-          (o) => (o as any).status_v2 !== "vundet" && (o as any).status_v2 !== "tabt",
-        ).length,
-      };
-    });
-  }, [sellers, assignments, activities, opportunities, today]);
-
-  const pipelinePerStatus = useMemo(() => {
-    const map: Record<string, { count: number; value: number }> = {};
-    Object.keys(STATUS_LABEL).forEach((k) => (map[k] = { count: 0, value: 0 }));
-    opportunities.forEach((o) => {
-      const st = (o as any).status_v2 as string;
-      if (!map[st]) map[st] = { count: 0, value: 0 };
-      map[st].count += 1;
-      map[st].value += Number(o.estimated_value ?? 0);
-    });
-    return map;
-  }, [opportunities]);
-
-  if (!authLoading && role !== "admin") {
-    return <Navigate to="/dashboard" />;
-  }
+  const fejl = (e: unknown) => <p className="text-sm text-destructive py-3">Kunne ikke hentes: {e instanceof Error ? e.message : "ukendt fejl"}</p>;
 
   return (
-    <div className="px-4 md:px-8 py-6 pb-24 md:pb-8 max-w-[1600px] mx-auto">
-      <div className="mb-6">
-        <h1 className="text-2xl md:text-3xl font-semibold">Admin-overblik</h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Aktivitet og pipeline på tværs af alle sælgere
-        </p>
-      </div>
+    <div className="px-4 md:px-8 py-6 pb-24 md:pb-8 max-w-4xl space-y-10">
+      <h1 className="text-2xl md:text-3xl font-semibold">Admin-overblik</h1>
 
-      {/* Datofilter */}
-      <Card className="p-4 mb-6">
-        <div className="flex flex-wrap gap-2 items-end">
-          {([
-            ["uge", "Denne uge"],
-            ["måned", "Denne måned"],
-            ["30d", "Sidste 30 dage"],
-            ["custom", "Brugerdefineret"],
-          ] as [RangeKey, string][]).map(([k, label]) => (
-            <Button
-              key={k}
-              size="sm"
-              variant={range === k ? "default" : "outline"}
-              onClick={() => setRange(k)}
-            >
+      <section aria-labelledby="kraever-handling">
+        <h2 id="kraever-handling" className="text-lg font-medium mb-1">Kræver handling</h2>
+        {overblik.isLoading ? hjul : overblik.error ? fejl(overblik.error) : intetAtGoere ? (
+          <p className="text-sm text-muted-foreground py-2">Intet kræver handling lige nu.</p>
+        ) : (
+          <ul className="border-t border-border">{o?.handling.map((g) => <HandlingLinje key={g.noegle} g={g} />)}</ul>
+        )}
+      </section>
+
+      <section aria-labelledby="aktivitet">
+        <h2 id="aktivitet" className="text-lg font-medium mb-3">Aktivitet pr. sælger</h2>
+        <div className="flex flex-wrap gap-2 items-end mb-3">
+          {PERIODER.map(([k, label]) => (
+            <Button key={k} size="sm" variant={valg === k ? "default" : "outline"} aria-pressed={valg === k} onClick={() => setValg(k)}>
               {label}
             </Button>
           ))}
-          {range === "custom" && (
-            <div className="flex gap-2 items-end ml-2">
+          {valg === "custom" && (
+            <div className="flex gap-2 items-end">
               <div>
-                <Label className="text-xs">Fra</Label>
-                <Input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  className="h-9"
-                />
+                <Label htmlFor="ao-fra" className="text-xs">Fra</Label>
+                <Input id="ao-fra" type="date" value={fra} onChange={(e) => setFra(e.target.value)} className="h-9" />
               </div>
               <div>
-                <Label className="text-xs">Til</Label>
-                <Input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  className="h-9"
-                />
+                <Label htmlFor="ao-til" className="text-xs">Til</Label>
+                <Input id="ao-til" type="date" value={til} onChange={(e) => setTil(e.target.value)} className="h-9" />
               </div>
             </div>
           )}
         </div>
-      </Card>
-
-      <div className="mb-6">
-        <PenhedSyncKort />
-      </div>
-
-
-
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      ) : (
-        <div className="space-y-8">
-          {/* Sektion 1: Aktivitet pr. sælger */}
-          <section>
-            <h2 className="text-lg font-medium mb-3">Aktivitet pr. sælger</h2>
-            <Card className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Sælger</TableHead>
-                    <TableHead className="text-right">Tildelt</TableHead>
-                    <TableHead className="text-right">Kontaktet</TableHead>
-                    <TableHead className="text-right">Samtaler</TableHead>
-                    <TableHead className="text-right">Møder</TableHead>
-                    <TableHead className="text-right">Tilbud sendt</TableHead>
-                    <TableHead className="text-right">Vundne</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="font-medium">{r.name}</TableCell>
-                      <TableCell className="text-right">{r.tildelt}</TableCell>
-                      <TableCell className="text-right">{r.kontaktet}</TableCell>
-                      <TableCell className="text-right">{r.samtaler}</TableCell>
-                      <TableCell className="text-right">{r.moeder}</TableCell>
-                      <TableCell className="text-right">
-                        {r.tilbudSendt}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Badge variant="secondary">{r.vundne}</Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                  {rows.length === 0 && (
-                    <TableRow>
-                      <TableCell
-                        colSpan={7}
-                        className="text-center text-muted-foreground py-6"
-                      >
-                        Ingen sælgere fundet
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </Card>
-          </section>
-
-          {/* Sektion 2: Pipeline-overblik */}
-          <section>
-            <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
-              <h2 className="text-lg font-medium">Pipeline-overblik</h2>
-              <CustomerStatusHelpButton label="Hvad betyder kundestatus?" />
-            </div>
-
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-              {Object.entries(pipelinePerStatus).map(([k, v]) => (
-                <Card key={k} className="p-4">
-                  <p className="text-xs text-muted-foreground">
-                    {STATUS_LABEL[k] ?? k}
-                  </p>
-                  <p className="text-lg font-semibold mt-1">{dkk(v.value)}</p>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {v.count} muligheder
-                  </p>
-                </Card>
+        {aktivitet.isLoading ? hjul : aktivitet.error ? fejl(aktivitet.error) : !aktivitet.data?.length ? (
+          <p className="text-sm text-muted-foreground py-2">Ingen sælgere at vise.</p>
+        ) : (
+          <>
+            {/* Computer: tabel */}
+            <table className="hidden sm:table w-full text-sm" data-testid="aktivitet-tabel">
+              <thead className="text-xs text-muted-foreground border-b border-border">
+                <tr>
+                  <th className="text-left font-medium py-2">Sælger</th>
+                  {AKTIVITET_KOLONNER.map((k) => <th key={k.noegle} className="text-right font-medium py-2 pl-4">{k.titel}</th>)}
+                  <th className="text-right font-medium py-2 pl-4">Seneste aktivitet</th>
+                </tr>
+              </thead>
+              <tbody>
+                {aktivitet.data.map((r) => (
+                  <tr key={r.id} className="border-b border-border/60">
+                    <td className="py-2">{r.navn}</td>
+                    {AKTIVITET_KOLONNER.map((k) => (
+                      <td key={k.noegle} className={`py-2 pl-4 text-right tabular-nums ${r.tal[k.noegle] === 0 ? "text-muted-foreground" : ""}`}>{r.tal[k.noegle]}</td>
+                    ))}
+                    <td className="py-2 pl-4 text-right tabular-nums text-muted-foreground">{datoTekst(r.seneste)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {/* Mobil: linjer */}
+            <ul className="sm:hidden border-t border-border text-sm" data-testid="aktivitet-linjer">
+              {aktivitet.data.map((r) => (
+                <li key={r.id} className="py-2.5 border-b border-border/60">
+                  <div className="font-medium">{r.navn}</div>
+                  <div className="text-muted-foreground">
+                    {AKTIVITET_KOLONNER.map((k) => `${k.titel} ${r.tal[k.noegle]}`).join(" · ")}
+                  </div>
+                  <div className="text-muted-foreground">Seneste aktivitet {datoTekst(r.seneste)}</div>
+                </li>
               ))}
-            </div>
+            </ul>
+          </>
+        )}
+      </section>
 
-            <Card className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Sælger</TableHead>
-                    <TableHead className="text-right">Åbne muligheder</TableHead>
-                    <TableHead className="text-right">
-                      <span className="inline-flex items-center gap-1">
-                        <AlertTriangle className="h-3.5 w-3.5 text-destructive" />
-                        Overskredne opfølgninger
-                      </span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="font-medium">{r.name}</TableCell>
-                      <TableCell className="text-right">
-                        {r.aabneCount}
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {r.overskredne > 0 ? (
-                          <Badge variant="destructive">{r.overskredne}</Badge>
-                        ) : (
-                          <span className="text-muted-foreground">0</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Card>
-          </section>
-        </div>
+      <section aria-labelledby="fra-moede">
+        <h2 id="fra-moede" className="text-lg font-medium mb-3">Fra møde til kunde</h2>
+        {overblik.isLoading ? hjul : overblik.error ? fejl(overblik.error) : o && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4">
+            {TRAGT.map((t) => (
+              <Link key={t.noegle} to="/salgsmuligheder" className="block rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring">
+                <span className="block text-sm text-muted-foreground">{t.titel}</span>
+                <span className="block text-2xl font-semibold tabular-nums">{o.tragt[t.noegle]}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {!!o?.drift.length && (
+        <section aria-labelledby="drift">
+          <h2 id="drift" className="text-lg font-medium mb-1">Drift</h2>
+          <ul className="border-t border-border text-sm">
+            {o.drift.map((d) => (
+              <li key={d.noegle} className="py-2.5 border-b border-border/60">
+                {d.til ? <Link to={d.til} className="hover:underline">{d.tekst}</Link> : d.tekst}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

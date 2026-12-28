@@ -5,7 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Loader2 } from "lucide-react";
+import { PenhedSyncKort } from "@/components/admin/penhed-sync-kort";
 import { hentAlle } from "@/lib/hent-alle";
 import { ForslagLinje, type Koblingsforslag } from "@/components/penhed-forhandler";
 
@@ -29,6 +30,7 @@ function Side() {
   const [soeg, setSoeg] = useState("");
   const [visUsikre, setVisUsikre] = useState(false);
   const [vis, setVis] = useState(SIDE);
+  const [visSync, setVisSync] = useState(false);
   const q = useQuery({
     queryKey: ["penhed-koblingsforslag-alle"],
     queryFn: () =>
@@ -138,6 +140,24 @@ function Side() {
           Vis flere ({grupper.length - vis} tilbage)
         </Button>
       )}
+      {/* Synkroniseringen kører i baggrunden; status hentes først, når afsnittet foldes ud. */}
+      <div className="border-t pt-3">
+        <button
+          type="button"
+          aria-expanded={visSync}
+          aria-controls="penhed-sync"
+          onClick={() => setVisSync((v) => !v)}
+          className="flex items-center gap-1.5 text-sm font-medium hover:underline"
+        >
+          {visSync ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
+          Synkronisering af CVR-produktionsenheder
+        </button>
+        {visSync && (
+          <div id="penhed-sync" className="mt-3">
+            <PenhedSyncKort />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
