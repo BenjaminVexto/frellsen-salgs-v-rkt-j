@@ -19,3 +19,17 @@ export function matcherKundestatus(row: { customer_type: string; koeber_paa_kont
   if (!types.length) return true;
   return types.includes(row.customer_type) && (!row.koeber_paa_konto || types.includes("tidligere_kunde"));
 }
+
+/**
+ * Status under søgning på /virksomheder: med tekst i søgefeltet søges der i alle statusser ("Alle"),
+ * medmindre brugeren har klikket på en fane under søgningen. Det gemte filter røres aldrig,
+ * så listen vender tilbage til det tidligere valg, når feltet ryddes.
+ */
+export function gaeldendeStatus(q: string, gemt: string[], soegeValg: string[] | null): string[] {
+  return q.trim() ? (soegeValg ?? []) : gemt;
+}
+
+/** Fanevalget under søgning gælder kun, til søgefeltet ryddes. */
+export function soegeValgEfterTekst(q: string, soegeValg: string[] | null): string[] | null {
+  return q.trim() ? soegeValg : null;
+}

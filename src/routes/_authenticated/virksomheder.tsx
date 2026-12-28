@@ -9,7 +9,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { CustomerStatusBadge } from "@/components/customer-status-info";
 import { SegmentBadge } from "@/components/binding-status-badge";
 
 import { Button } from "@/components/ui/button";
@@ -42,7 +41,6 @@ import {
   FilterTemplate,
   normalizeFilterConfig,
   useCompanyFilter,
-  lokationMatcher,
 } from "@/components/company-filter";
 import {
   FilterLinje,
@@ -52,7 +50,8 @@ import {
   filterChips,
 } from "@/components/company-filter";
 import { toast } from "sonner";
-import { antalMatchendeKonti, matchendeKonti } from "@/components/company-filter/company-search";
+import { antalMatchendeKonti, lokationHit, matchendeKonti, matchKonto, sorterEfterMatch, stavefejlsforslag, tolkSoegning } from "@/components/company-filter/company-search";
+import { CustomerStatusBadge } from "@/components/customer-status-info";
 import { SOEGE_STATUSSER } from "@/components/company-filter/status-oversigt";
 
 export const Route = createFileRoute("/_authenticated/virksomheder")({
@@ -110,6 +109,14 @@ function VirksomhederListe() {
     loading,
     q,
     setQ,
+    soegQ,
+    rang,
+    indeks,
+    lokationerKlar,
+    aktivStatus,
+    setStatus,
+    visteFiltre,
+    setVisteFiltre,
     filters,
     setFilters,
     assignmentMap,
@@ -118,7 +125,7 @@ function VirksomhederListe() {
     municipalities,
     ringelisteMap,
     isFilterActive,
-  } = useCompanyFilter({ isAdmin, restrictToIds: recentIds, userId: auth.user?.id ?? null });
+  } = useCompanyFilter({ isAdmin, restrictToIds: recentIds, userId: auth.user?.id ?? null, soegAlleStatusser: true });
 
   // Standard sælgervalg: "Mine kunder" for sælgere, "Alle" for admin/salgssupport.
   const defaultSaelger = isAdmin ? "alle" : "mine";
@@ -183,7 +190,7 @@ function VirksomhederListe() {
   useEffect(() => {
     setPage(0);
     setMobilAntal(PAGE_SIZE);
-  }, [filters, q, recentIds, mobileMineActive, sort]);
+  }, [filters, soegQ, aktivStatus, recentIds, mobileMineActive, sort]);
 
   // CVR-grupper: konti med samme (normaliserede) CVR vises som én række.
   const grupperQ = useQuery(cvrGrupperQuery);
@@ -197,7 +204,7 @@ function VirksomhederListe() {
       const a = alleIGruppe.get(n);
       a ? a.push(r) : alleIGruppe.set(n, [r]);
     }
-    const soeg = q.trim().length > 0;
+    const soeg = soegQ.trim().length > 0;
     const ud: ListeItem[] = [];
     const set = new Map<string, Extract<ListeItem, { kind: "gruppe" }>>();
     for (const r of displayed) {
@@ -219,7 +226,7 @@ function VirksomhederListe() {
     // Hele gruppen bevares til overskriften og eksplicit "Vis alle".
     if (soeg) for (const g of set.values()) g.konti = [...(alleIGruppe.get(g.cvr) ?? [])];
     return ud;
-  }, [rows, displayed, q]);
+  }, [rows, displayed, soegQ]);
 
   // Omsætning 12 mdr. pr. konto (kun hvor brugeren må se kontosalg).
   const omsQ = useQuery({
@@ -241,8 +248,9 @@ function VirksomhederListe() {
   });
 
   const items = useMemo(() => {
-    if (!sort) return grundItems;
     const navn = (it: ListeItem) => (it.kind === "en" ? it.row.name : grupperQ.data?.get(it.cvr)?.cvr_navn || it.konti[0]?.name || "");
+    // Under søgning: bedste match først. En kolonnesortering, brugeren selv har valgt, går forud.
+    if (!sort) return soegQ.trim() ? sorterEfterMatch(grundItems, rang, navn) : grundItems;
     const oms = (it: ListeItem) =>
       it.kind === "en"
         ? omsQ.data?.get(it.row.id) ?? -1
@@ -254,12 +262,23 @@ function VirksomhederListe() {
         sort.key === "navn" ? navn(a).localeCompare(navn(b), "da") : sort.key === "oms" ? oms(a) - oms(b) : status(a) - status(b);
       return v * sort.dir;
     });
-  }, [grundItems, sort, omsQ.data, grupperQ.data]);
+  }, [grundItems, sort, omsQ.data, grupperQ.data, soegQ, rang]);
   const antalKonti = useMemo(() => antalMatchendeKonti(items), [items]);
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   // Mobil: "Vis flere" i stedet for sidetal.
   const pageItems = isMobile ? items.slice(0, mobilAntal) : items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const aktiveChips = filterChips(filters, setFilters, sellers, defaultSaelger);
+  const aktiveChips = filterChips(visteFiltre, setVisteFiltre, sellers, defaultSaelger);
+  // Søgningen er ikke færdig, mens resultatet er bagud i forhold til feltet, eller afdelingerne stadig hentes.
+  const soegerStadig = q.trim().length > 0 && (q !== soegQ || !lokationerKlar);
+  // "Mente du …": beregnes kun ved 0–2 hits og er aldrig en del af resultatet, tællerne eller massevalget.
+  const forslag = useMemo(() => {
+    if (loading || !soegQ.trim() || !lokationerKlar || antalKonti > 2) return [];
+    const hits = new Set(items.flatMap((it) => matchendeKonti(it).map((k) => k.id)));
+    const kandidater = rows
+      .filter((r) => !(r as any).afloest_af_company_id && indeks.has(r.id))
+      .map((r) => ({ id: r.id, navn: r.name, status: r.customer_type, ix: indeks.get(r.id)!, row: r }));
+    return stavefejlsforslag(tolkSoegning(soegQ), kandidater, hits).map((k) => k.row);
+  }, [loading, soegQ, lokationerKlar, antalKonti, items, rows, indeks]);
   const pageRows = pageItems.flatMap(matchendeKonti);
 
   const clearRecent = () => {
@@ -316,27 +335,21 @@ function VirksomhederListe() {
     return id ? saelgerMap.get(id) ?? null : null;
   };
 
+  // "Afdeling: …" vises, når kontoens egne felter ikke forklarer hittet – efter samme matchregler som søgningen.
   const lokHitLinje = (r: (typeof displayed)[number]) => {
-    const rawQuery = q.trim();
+    const rawQuery = soegQ.trim();
     if (!rawQuery) return null;
-    const qq = rawQuery.toLowerCase();
-    if (
-      r.name.toLowerCase().includes(qq) ||
-      (r.cvr ?? "").includes(rawQuery) ||
-      (r.address ?? "").toLowerCase().includes(qq) ||
-      (r.city ?? "").toLowerCase().includes(qq) ||
-      (r.zip ?? "").includes(rawQuery)
-    )
-      return null;
-    const match = (locationMap.get(r.id) ?? []).find((l) => lokationMatcher(l, rawQuery));
-    if (!match) return null;
+    const ix = indeks.get(r.id);
+    if (ix && matchKonto({ ...ix, lok: [] }, tolkSoegning(rawQuery)) !== null) return null;
+    const hit = lokationHit(locationMap.get(r.id) ?? [], rawQuery);
+    if (!hit) return null;
+    const match = hit.lokation;
     const parts = [firstFilled(match.address), [firstFilled(match.zip), paenBy(match.city)].filter(Boolean).join(" ")]
       .filter((x) => x && x.trim())
       .join(", ");
-    const penhed = (match.penhed_navne ?? []).find((n) => n.toLowerCase().includes(qq));
     return (
       <div className="text-xs text-primary truncate">
-        Afdeling: {penhed ? `${penhed}, ` : ""}
+        Afdeling: {hit.penhed ? `${hit.penhed}, ` : ""}
         {parts || "uden adresse"}
       </div>
     );
@@ -412,8 +425,8 @@ function VirksomhederListe() {
             <SheetTitle>Filtre</SheetTitle>
           </SheetHeader>
           <div className="flex-1 overflow-y-auto px-4 py-2 space-y-3">
-            <FilterLinje filters={filters} setFilters={setFilters} sellers={sellers} defaultSaelger={defaultSaelger} hideStatus />
-            <FlereFiltre filters={filters} setFilters={setFilters} isAdmin={isAdmin} />
+            <FilterLinje filters={visteFiltre} setFilters={setVisteFiltre} sellers={sellers} defaultSaelger={defaultSaelger} hideStatus />
+            <FlereFiltre filters={visteFiltre} setFilters={setVisteFiltre} isAdmin={isAdmin} />
           </div>
           <SheetFooter className="flex-row gap-2 border-t px-4 py-3" style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
             <Button variant="outline" className="h-11 flex-1" onClick={() => setFilters(baseFilters)}>Nulstil</Button>
@@ -449,7 +462,7 @@ function VirksomhederListe() {
           showFilterButton={false}
         />
         <div className="mt-2 space-y-2">
-          <FilterLinje filters={filters} setFilters={setFilters} sellers={sellers} defaultSaelger={defaultSaelger} hideStatus />
+          <FilterLinje filters={visteFiltre} setFilters={setVisteFiltre} sellers={sellers} defaultSaelger={defaultSaelger} hideStatus />
           {templates.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <span className="text-muted-foreground mr-1">Skabeloner:</span>
@@ -463,12 +476,12 @@ function VirksomhederListe() {
               ))}
             </div>
           )}
-          <FlereFiltre filters={filters} setFilters={setFilters} isAdmin={isAdmin} />
+          <FlereFiltre filters={visteFiltre} setFilters={setVisteFiltre} isAdmin={isAdmin} />
         </div>
       </div>
 
       <div className="mb-2 hidden md:flex flex-wrap items-center gap-2">
-        <FilterChips filters={filters} setFilters={setFilters} sellers={sellers} defaultSaelger={defaultSaelger} onReset={() => setFilters(baseFilters)} />
+        <FilterChips filters={visteFiltre} setFilters={setVisteFiltre} sellers={sellers} defaultSaelger={defaultSaelger} onReset={() => setFilters(baseFilters)} />
         {isFilterActive && (
           <Button size="sm" variant="outline" className="h-7 text-xs hidden sm:inline-flex" onClick={() => setSaveTemplateOpen(true)}>
             Gem som skabelon
@@ -478,9 +491,9 @@ function VirksomhederListe() {
 
       <div className="flex flex-wrap gap-2 mb-4 border-b pb-3" role="group" aria-label="Kundestatus i søgeresultatet">
         {[...SOEGE_STATUSSER, { value: "alle", label: "Alle" }].map(({ value, label }) => {
-          const valgt = value === "alle" ? filters.customerTypes.length === 0 : filters.customerTypes.length === 1 && filters.customerTypes[0] === value;
+          const valgt = value === "alle" ? aktivStatus.length === 0 : aktivStatus.length === 1 && aktivStatus[0] === value;
           return <Button key={value} variant={valgt ? "default" : "outline"} size="sm" aria-pressed={valgt}
-            onClick={() => setFilters((f) => ({ ...f, customerTypes: value === "alle" ? [] : [value] }))}>
+            onClick={() => setStatus(value === "alle" ? [] : [value])}>
             {label} <span className="ml-2 tabular-nums">{loading ? "…" : (statusCounts[value] ?? 0).toLocaleString("da-DK")}</span>
           </Button>;
         })}
@@ -497,8 +510,12 @@ function VirksomhederListe() {
         {loading ? (
           <p className="p-4 text-sm text-muted-foreground">Indlæser…</p>
         ) : displayed.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            Ingen virksomheder med den valgte status.
+          <p className="p-4 text-sm text-muted-foreground" role="status">
+            {soegerStadig
+              ? "Søger stadig – afdelingerne er ved at blive hentet …"
+              : soegQ.trim()
+                ? "Ingen virksomheder matcher søgningen."
+                : "Ingen virksomheder med den valgte status."}
           </p>
         ) : (
           <>
@@ -522,7 +539,7 @@ function VirksomhederListe() {
               </div>
             )}
             <VirksomhedListe
-              key={q.trim()}
+              key={soegQ.trim()}
               items={pageItems}
               isAdmin={isAdmin && !isMobile}
               selected={selected}
@@ -547,6 +564,32 @@ function VirksomhederListe() {
           </>
         )}
       </Card>
+
+      {!loading && soegerStadig && displayed.length > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground" role="status">Søger stadig – afdelingerne er ved at blive hentet …</p>
+      )}
+
+      {forslag.length > 0 && (
+        <section aria-label="Forslag ved stavefejl" className="mt-4 rounded-lg border border-dashed p-3">
+          <h2 className="text-sm font-medium">Mente du …</h2>
+          <p className="text-xs text-muted-foreground mb-2">Forslag, der ligner det, du skrev. De er ikke en del af søgeresultatet.</p>
+          <ul className="divide-y">
+            {forslag.map((r) => (
+              <li key={r.id}>
+                <Link to="/virksomheder/$id" params={{ id: r.id }} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 min-h-11 py-1.5 text-sm hover:bg-muted/50 rounded-sm px-1">
+                  <span className="min-w-0">
+                    <span className="block truncate font-medium">{r.name}</span>
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {[[r.zip, paenBy(r.city)].filter(Boolean).join(" "), r.visma_id ? `Kundenr. ${r.visma_id}` : null].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <CustomerStatusBadge type={r.customer_type as any} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {isMobile && items.length > mobilAntal && (
         <Button variant="outline" className="w-full h-11 mt-3" onClick={() => setMobilAntal((n) => n + PAGE_SIZE)}>

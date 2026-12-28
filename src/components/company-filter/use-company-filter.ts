@@ -1,13 +1,13 @@
 import { toast } from "sonner";
 import { hentAlle } from "@/lib/hent-alle";
 import { hentRingelisteMap, udledRingelisteMaerke, type RingelisteInfo } from "@/lib/ringeliste-maerke";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cvrGrupperQuery, cvrNorm } from "@/components/cvr-gruppe";
 import { supabase } from "@/integrations/supabase/client";
 import { useAfdeling } from "@/contexts/afdeling-context";
-import { companyMatcher, soegeord } from "./company-search";
-import { matcherKundestatus, statusAntal } from "./status-oversigt";
+import { indekserKonto, matchKonto, tolkSoegning, type KontoIndeks } from "./company-search";
+import { gaeldendeStatus, matcherKundestatus, soegeValgEfterTekst, statusAntal } from "./status-oversigt";
 export { lokationMatcher } from "./company-search";
 import {
   AssignmentRow,
@@ -79,6 +79,11 @@ export type UseCompanyFilterOptions = {
   initialFilters?: FilterState;
   userId?: string | null;
   initialQ?: string;
+  /**
+   * /virksomheder: med tekst i søgefeltet søges der i alle statusser, og et fanevalg under søgningen
+   * gemmes ikke i filtrene. Andre sider lader status følge filtrene som hidtil.
+   */
+  soegAlleStatusser?: boolean;
 };
 
 export function useCompanyFilter({
@@ -87,12 +92,17 @@ export function useCompanyFilter({
   initialFilters,
   userId,
   initialQ,
+  soegAlleStatusser = false,
 }: UseCompanyFilterOptions) {
   // Kosmetisk afdelingsfilter fra afdelingsvælgeren i topbaren.
   const { afdelingFilter } = useAfdeling();
   const [rows, setRows] = useState<CompanyRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState(initialQ ?? "");
+  // Filtreringen følger en udskudt kopi af søgeteksten, så indtastningen forbliver flydende – også på mobil.
+  const soegQ = useDeferredValue(q);
+  const [soegeValg, setSoegeValg] = useState<string[] | null>(null);
+  const [lokationerKlar, setLokationerKlar] = useState(false);
   const [filters, setFilters] = useState<FilterState>(
     initialFilters ?? DEFAULT_FILTERS,
   );
@@ -197,6 +207,8 @@ export function useCompanyFilter({
   // Locations
   useEffect(() => {
     if (!rows.length) return;
+    let afbrudt = false;
+    setLokationerKlar(false);
     (async () => {
       const ids = rows.map((r) => r.id);
       const m = new Map<string, LocationLite[]>();
@@ -254,7 +266,12 @@ export function useCompanyFilter({
         if (n) (lite.penhed_navne ??= []).push(n);
       }
       setLocationMap(new Map(m));
-    })();
+    })()
+      .catch(() => {})
+      .finally(() => !afbrudt && setLokationerKlar(true));
+    return () => {
+      afbrudt = true;
+    };
   }, [rows]);
 
   // Equipment
@@ -325,20 +342,27 @@ export function useCompanyFilter({
 
   // CVR-navne (juridisk navn) for grupper, så fritekst også rammer fx "Region Hovedstaden".
   const cvrGrupperQ = useQuery(cvrGrupperQuery);
-  const statusCandidates = useMemo(() => {
+  // Søgeindeks: felterne normaliseres én gang, når data er hentet – ikke ved hvert tastetryk.
+  const indeks = useMemo(() => {
     const grupper = cvrGrupperQ.data;
-    const words = soegeord(q);
-    return rows.filter((r) => {
+    const m = new Map<string, KontoIndeks>();
+    for (const r of rows) {
+      m.set(r.id, indekserKonto(r as CompanyRow & { phone?: string | null }, locationMap.get(r.id) ?? [], grupper?.get(cvrNorm(r.cvr) ?? "")?.cvr_navn));
+    }
+    return m;
+  }, [rows, locationMap, cvrGrupperQ.data]);
+
+  const { statusCandidates, rang } = useMemo(() => {
+    const soegning = soegQ.trim() ? tolkSoegning(soegQ) : null;
+    const rang = new Map<string, number>();
+    const statusCandidates = rows.filter((r) => {
       // Afløste debitorposter er som standard skjult (kun synlige via "Vis afløste").
       if (!filters.visAfloeste && (r as any).afloest_af_company_id) return false;
-      if (q) {
-        const rawQuery = q.trim();
-        if (rawQuery) {
-          const locs = locationMap.get(r.id) ?? [];
-          const hit = companyMatcher(r as CompanyRow & { phone?: string | null }, locs,
-            grupper?.get(cvrNorm(r.cvr) ?? "")?.cvr_navn, rawQuery, words);
-          if (!hit) return false;
-        }
+      if (soegning) {
+        const ix = indeks.get(r.id);
+        const hit = ix ? matchKonto(ix, soegning) : null;
+        if (hit === null) return false;
+        rang.set(r.id, hit);
       }
       if (filters.sources.length) {
         const src = r.sources ?? [];
@@ -358,7 +382,7 @@ export function useCompanyFilter({
           return false;
       }
       // Ved fritekstsøgning søges i hele basen — sælgervalget ignoreres.
-      if (filters.saelger !== "alle" && !q.trim()) {
+      if (filters.saelger !== "alle" && !soegQ.trim()) {
         const assigns = new Set<string>(assignmentMap.get(r.id) ?? []);
         const own = (r as any).assigned_to as string | null;
         if (own) assigns.add(own);
@@ -414,9 +438,36 @@ export function useCompanyFilter({
       }
       return true;
     });
-  }, [rows, q, filters, assignmentMap, locationMap, equipmentMap, userId, cvrGrupperQ.data, ringelisteMap]);
+    return { statusCandidates, rang };
+  }, [rows, soegQ, filters, assignmentMap, locationMap, equipmentMap, userId, indeks, ringelisteMap]);
 
-  const filtered = useMemo(() => statusCandidates.filter((r) => matcherKundestatus(r, filters.customerTypes)), [statusCandidates, filters.customerTypes]);
+  // Fanevalget under søgning gælder kun, til søgefeltet ryddes.
+  useEffect(() => setSoegeValg((v) => soegeValgEfterTekst(q, v)), [q]);
+  const soegerIStatus = soegAlleStatusser && q.trim().length > 0;
+  /** Den status, listen faktisk viser. Under søgning på /virksomheder er det "Alle", til brugeren vælger en fane. */
+  const aktivStatus = useMemo(
+    () => (soegAlleStatusser ? gaeldendeStatus(q, filters.customerTypes, soegeValg) : filters.customerTypes),
+    [soegAlleStatusser, q, filters.customerTypes, soegeValg],
+  );
+  /** Vælger status: under søgning kun for søgningen, ellers i de gemte filtre. */
+  const setStatus = useCallback(
+    (types: string[]) => (soegerIStatus ? setSoegeValg(types) : setFilters((f) => ({ ...f, customerTypes: types }))),
+    [soegerIStatus],
+  );
+  /** Filtrene, som de ser ud lige nu (status under søgning er søgningens egen). */
+  const visteFiltre = useMemo(() => (soegerIStatus ? { ...filters, customerTypes: aktivStatus } : filters), [soegerIStatus, filters, aktivStatus]);
+  /** Som setFilters, men en statusændring under søgning overskriver aldrig den gemte status. */
+  const setVisteFiltre = useCallback(
+    (a: SetStateAction<FilterState>) => {
+      if (!soegerIStatus) return setFilters(a);
+      const naeste = typeof a === "function" ? a(visteFiltre) : a;
+      if (naeste.customerTypes !== visteFiltre.customerTypes) setSoegeValg(naeste.customerTypes);
+      setFilters((f) => ({ ...naeste, customerTypes: f.customerTypes }));
+    },
+    [soegerIStatus, visteFiltre],
+  );
+
+  const filtered = useMemo(() => statusCandidates.filter((r) => matcherKundestatus(r, aktivStatus)), [statusCandidates, aktivStatus]);
   const statusCounts = useMemo(() => statusAntal(statusCandidates), [statusCandidates]);
 
   const isActive = useMemo(() => computeIsFilterActive(filters), [filters]);
@@ -428,6 +479,16 @@ export function useCompanyFilter({
     loading,
     q,
     setQ,
+    /** Den søgetekst, resultatet er beregnet for (kan være et øjeblik bagud i forhold til q). */
+    soegQ,
+    /** Rang pr. matchende konto under søgning (1 = bedst). */
+    rang,
+    indeks,
+    lokationerKlar,
+    aktivStatus,
+    setStatus,
+    visteFiltre,
+    setVisteFiltre,
     filters,
     setFilters,
     assignmentMap,

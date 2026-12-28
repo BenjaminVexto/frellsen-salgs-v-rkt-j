@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matcherKundestatus, statusAntal } from "./status-oversigt";
+import { gaeldendeStatus, matcherKundestatus, soegeValgEfterTekst, statusAntal } from "./status-oversigt";
 
 const rows = [
   { customer_type: "aktiv_kunde" },
@@ -17,5 +17,27 @@ describe("statusoversigt", () => {
   });
   it("sovende vises uden konti, der køber via søsterkonto", () => {
     expect(rows.filter((r) => matcherKundestatus(r, ["sovende_kunde"]))).toEqual([rows[1]]);
+  });
+});
+
+describe("status under søgning på /virksomheder", () => {
+  const gemt = ["aktiv_kunde"];
+  it("med tekst i søgefeltet søges der i alle statusser; forvalget gælder kun et tomt felt", () => {
+    expect(gaeldendeStatus("", gemt, null)).toEqual(["aktiv_kunde"]);
+    expect(gaeldendeStatus("   ", gemt, null)).toEqual(["aktiv_kunde"]);
+    expect(gaeldendeStatus("dsv", gemt, null)).toEqual([]); // "Alle"
+  });
+  it("et fanevalg under søgning gælder, til feltet ryddes – så vender listen tilbage til det tidligere valg", () => {
+    let valg: string[] | null = null;
+    valg = soegeValgEfterTekst("dsv", valg);
+    expect(gaeldendeStatus("dsv", gemt, valg)).toEqual([]);
+    valg = ["sovende_kunde"]; // brugeren klikker på en fane under søgningen
+    valg = soegeValgEfterTekst("dsv road", valg);
+    expect(gaeldendeStatus("dsv road", gemt, valg)).toEqual(["sovende_kunde"]);
+    valg = soegeValgEfterTekst("", valg); // feltet ryddes
+    expect(valg).toBeNull();
+    expect(gaeldendeStatus("", gemt, valg)).toEqual(["aktiv_kunde"]);
+    expect(gemt).toEqual(["aktiv_kunde"]); // det gemte filter er aldrig blevet ændret
+    expect(gaeldendeStatus("ny søgning", gemt, soegeValgEfterTekst("ny søgning", valg))).toEqual([]); // næste søgning starter igen på "Alle"
   });
 });
