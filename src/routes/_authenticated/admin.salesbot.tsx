@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -19,7 +19,7 @@ import { gemSalesbotAgent, gemSalesbotIndstillinger, gemSalesbotModelpris, gemSa
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MODEL_STATUS_TEKST, agentModelStatus, findModel, laesTal, modelOverskriftFra, prisFejl, prisTal, type ModelValg } from "@/lib/salesbot-modeller";
-import { JOB_STATUS_TEKST, type JobStatus } from "@/lib/salesbot/typer";
+import { INDGANG_TEKST, JOB_STATUS_TEKST, SIKKERHED_NAVN, type JobStatus } from "@/lib/salesbot/typer";
 
 export const Route = createFileRoute("/_authenticated/admin/salesbot")({
   component: SalesbotSide,
@@ -446,10 +446,14 @@ function ProfilKort({ d }: { d: Data }) {
   );
 }
 
+type Logjob = Data["log"][number];
+
 function Logkort({ d }: { d: Data }) {
+  const [aaben, setAaben] = useState<string | null>(null);
   return (
     <Card className="p-4">
-      <h2 className="font-semibold mb-3">Seneste 50 job</h2>
+      <h2 className="font-semibold mb-1">Seneste 50 job</h2>
+      <p className="text-sm text-muted-foreground mb-3">Klik på et job for at se hele resultatet.</p>
       {d.log.length === 0 ? (
         <p className="text-sm text-muted-foreground">Der er ikke kørt nogen job endnu.</p>
       ) : (
@@ -466,26 +470,121 @@ function Logkort({ d }: { d: Data }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {d.log.map((j) => (
-                <TableRow key={j.id}>
-                  <TableCell className="whitespace-nowrap text-sm">{new Date(j.oprettet_at).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" })}</TableCell>
-                  <TableCell className="text-sm">
-                    {j.company_id ? (
-                      <Link to="/virksomheder/$id" params={{ id: j.company_id }} className="text-primary hover:underline">{j.virksomhed ?? "Ukendt"}</Link>
-                    ) : (j.virksomhed ?? "—")}
-                  </TableCell>
-                  <TableCell className="text-sm">{j.agent_kode}</TableCell>
-                  <TableCell className="text-sm">{JOB_STATUS_TEKST[j.status as JobStatus] ?? j.status}</TableCell>
-                  <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">{usd(j.pris_usd)}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground max-w-[340px]">
-                    <span className="line-clamp-2 break-words">{j.fejltekst ?? j.resultat_tekst}</span>
-                  </TableCell>
-                </TableRow>
-              ))}
+              {d.log.map((j) => {
+                const erAaben = aaben === j.id;
+                return (
+                  <Fragment key={j.id}>
+                    <TableRow className="cursor-pointer" onClick={() => setAaben(erAaben ? null : j.id)}>
+                      <TableCell className="whitespace-nowrap text-sm">
+                        <button
+                          type="button"
+                          aria-expanded={erAaben}
+                          aria-label={`${erAaben ? "Skjul" : "Vis"} resultatet for ${j.virksomhed ?? "jobbet"}`}
+                          className="inline-flex items-center gap-1 rounded-sm text-left hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                          onClick={(e) => { e.stopPropagation(); setAaben(erAaben ? null : j.id); }}
+                        >
+                          <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${erAaben ? "rotate-180" : ""}`} />
+                          {new Date(j.oprettet_at).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" })}
+                        </button>
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        {j.company_id ? (
+                          <Link to="/virksomheder/$id" params={{ id: j.company_id }} className="text-primary hover:underline" onClick={(e) => e.stopPropagation()}>{j.virksomhed ?? "Ukendt"}</Link>
+                        ) : (j.virksomhed ?? "—")}
+                      </TableCell>
+                      <TableCell className="text-sm whitespace-nowrap">
+                        {j.agent_kode}
+                        {j.proeve && <Badge variant="outline" className="ml-2">Prøve</Badge>}
+                      </TableCell>
+                      <TableCell className="text-sm">{JOB_STATUS_TEKST[j.status as JobStatus] ?? j.status}</TableCell>
+                      <TableCell className="text-right text-sm tabular-nums whitespace-nowrap">{usd(j.pris_usd)}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground max-w-[340px]">
+                        <span className="line-clamp-2 break-words">{j.fejltekst ?? j.resultat_tekst}</span>
+                      </TableCell>
+                    </TableRow>
+                    {erAaben && (
+                      <TableRow className="hover:bg-transparent">
+                        <TableCell colSpan={6} className="bg-muted/40 whitespace-normal">
+                          <Jobdetaljer j={j} />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                );
+              })}
             </TableBody>
           </Table>
         </div>
       )}
     </Card>
+  );
+}
+
+function Felt({ navn, children }: { navn: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-xs text-muted-foreground">{navn}</div>
+      <div className="text-sm break-words">{children || "—"}</div>
+    </div>
+  );
+}
+
+const Kilde = ({ url }: { url: string | null }) =>
+  url ? <a href={url} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline break-all">{url}</a> : null;
+
+/** Hele det gemte resultat for ét job. */
+function Jobdetaljer({ j }: { j: Logjob }) {
+  const r = j.detaljer;
+  const tal = (v: number) => v.toLocaleString("da-DK");
+  const fundet = r?.navn ? [r.navn, r.titel].filter(Boolean).join(", ") : null;
+  return (
+    <div className="space-y-3 py-1">
+      {j.fejltekst && <p className="text-sm text-destructive">{j.fejltekst}</p>}
+      {j.agent_kode === "2" && r && (
+        <>
+          {r.proeve && (
+            <div className="grid gap-3 sm:grid-cols-2 rounded-md border bg-background p-3">
+              <Felt navn="Prøve: fundet af SalesBot">{fundet ?? "Ingen kontaktperson fundet"}</Felt>
+              <Felt navn="Kendt primær kontakt">
+                {r.kendt?.navn ? [r.kendt.navn, r.kendt.titel, r.kendt.telefon, r.kendt.mail].filter(Boolean).join(" · ") : "Ingen primær kontakt"}
+              </Felt>
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Felt navn="Kontakt">{r.navn}</Felt>
+            <Felt navn="Titel">{r.titel}</Felt>
+            <Felt navn="Telefon">{r.telefon}</Felt>
+            <Felt navn="Mail">{r.mail}</Felt>
+            <Felt navn="Sikkerhed">
+              {r.sikkerhed ? `${SIKKERHED_NAVN[r.sikkerhed] ?? r.sikkerhed}${r.indgang && r.navn ? ` · ${INDGANG_TEKST}` : ""}` : null}
+            </Felt>
+            <Felt navn="Kilde">
+              {r.kilde_url ? <><Kilde url={r.kilde_url} />{r.kilde_dato ? ` (${r.kilde_dato})` : ""}</> : null}
+            </Felt>
+            <Felt navn="Oplysning">
+              {r.oplysning ? (
+                <>
+                  {r.oplysning}
+                  {r.oplysning_dato ? ` (${r.oplysning_dato})` : ""}
+                  {r.oplysning_url && <span className="block"><Kilde url={r.oplysning_url} /></span>}
+                </>
+              ) : null}
+            </Felt>
+            <Felt navn="Advarsel">{r.advarsel}</Felt>
+            <Felt navn="Hjemmeside">
+              {r.hjemmeside ? `${r.hjemmeside}${r.hjemmeside_gemt ? " · gemt på virksomheden" : r.hjemmeside_bekraeftet ? " · bekræftet" : " · ikke bekræftet"}` : null}
+            </Felt>
+          </div>
+          {r.bemaerkning && <p className="text-sm text-muted-foreground">{r.bemaerkning}</p>}
+        </>
+      )}
+      {j.agent_kode === "3" && r?.oplaeg && <pre className="whitespace-pre-wrap break-words font-sans text-sm">{r.oplaeg}</pre>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 border-t pt-3">
+        <Felt navn="Model">{j.model}</Felt>
+        <Felt navn="Tokens (ind / ud)">{`${tal(j.input_tokens)} / ${tal(j.output_tokens)}`}</Felt>
+        <Felt navn="Søgninger">{`${tal(j.soegninger)}${r?.runder ? ` · ${r.runder} ${r.runder === 1 ? "runde" : "runder"}` : ""}`}</Felt>
+        <Felt navn="Pris">{usd(j.pris_usd)}</Felt>
+      </div>
+    </div>
   );
 }

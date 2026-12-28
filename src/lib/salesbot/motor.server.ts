@@ -1,11 +1,14 @@
 import { beregnPris, forbrugFraUsage, laegSammen, overPrisgraense, reservation, TOMT_FORBRUG, type Forbrug, type Modelpris } from "./pris";
-import { bygBruger, bygEmneData, bygSystem, bygVaerktoejer } from "./prompt";
-import { erBygget, formatOplaeg, kontaktSvarSchema, oplaegSvarSchema, type Agent, type Profil } from "./typer";
+import { bygBruger, bygEmneData, bygRunde1Vaerktoejer, bygRunde2Vaerktoejer, bygRundeBruger, bygSoegeData, bygSystem, bygVaerktoejer } from "./prompt";
+import { erGodKontakt, justerSikkerhed, runde1Graense, runde2Graense, TOM_KONTAKT, vaelgKontakt } from "./runder";
+import { erBygget, formatOplaeg, kontaktSvarSchema, oplaegSvarSchema, sideSvarSchema, type Agent, type KontaktSvar, type Profil, type SideSvar } from "./typer";
 
 /**
  * SalesBot-motoren. Kører ét job ad gangen og kender hverken databasen eller firmaet:
  * alt kommer ind gennem MotorDb (se db.server.ts) og agentens instruks/profil.
  * Motoren sender aldrig mail/SMS og kontakter ingen; den kalder kun Messages API.
+ * Agent 2 arbejder i to runder (find siden, find personen), hver som et nyt kald, så konteksten holdes lille;
+ * grænserne for søgninger og hentninger gælder samlet, og forbruget summeres på samme job.
  */
 
 export const API_URL = "https://api.anthropic.com/v1/messages";
@@ -15,7 +18,7 @@ const MAX_VENT = 2; // 429/529 pr. job-kørsel
 const MAX_VENT_MS = 90_000;
 const KALD_TIMEOUT_MS = 240_000;
 
-export type Job = { id: string; agent_kode: string; assignment_id: string; nyt_oplaeg: boolean; forsoeg: number };
+export type Job = { id: string; agent_kode: string; assignment_id: string; nyt_oplaeg: boolean; forsoeg: number; proeve?: boolean };
 
 export type Kontekst = {
   agent: Agent | null;
@@ -36,6 +39,8 @@ export type MotorDb = {
   fejl(jobId: string, tekst: string, proevIgen: boolean): Promise<string | null>;
   noegleAfvist(jobId: string): Promise<void>;
   gemKontakt(jobId: string, resultat: Record<string, unknown>): Promise<string | null>;
+  /** Prøvekørsel: skriver kun i jobloggen. */
+  gemProeve(jobId: string, resultat: Record<string, unknown>): Promise<void>;
   gemOplaeg(jobId: string, oplaeg: string, resultat: Record<string, unknown>): Promise<boolean>;
 };
 
@@ -107,97 +112,153 @@ export async function koerJob(jobId: string, deps: MotorDeps): Promise<JobResult
     if (!k.virksomhed || !k.emne) throw new JobFejl("Emnet findes ikke længere", false);
 
     const system = bygSystem(agent, k.profil);
-    const bruger = bygBruger(bygEmneData({ virksomhed: k.virksomhed, emne: k.emne, kontakter: k.kontakter }));
-    const v = bygVaerktoejer(agent);
-    const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: bruger }];
-    // Ukendt modelpris = intet kald: uden pris reserveres 0, og databasen stopper jobbet i foerKald.
-    const reserver = k.pris
-      ? reservation({ promptTegn: system.length + bruger.length, maxTokens: agent.max_tokens, maxSoegninger: agent.max_soegninger, maxHentninger: agent.max_hentninger }, k.pris)
-      : 0;
 
-    let fortsat = 0;
-    let ventet = 0;
-    let aflevering: unknown;
-    for (;;) {
-      const grund = await db.foerKald(job.id, reserver);
-      if (grund) throw new Stoppet(grund);
-      const pris = k.pris;
-      if (!pris) throw new JobFejl(`Ukendt modelpris for ${agent.model}`, false);
-      if (!deps.apiKey) throw new JobFejl("API-nøglen mangler", false);
+    /** Ét selvstændigt forløb mod Messages API (med fortsættelser og ventetid). Loft og kvote tjekkes før hvert kald. */
+    const spoerg = async (bruger: string, v: ReturnType<typeof bygVaerktoejer>, g: { soegninger: number; hentninger: number }): Promise<unknown> => {
+      const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: bruger }];
+      // Ukendt modelpris = intet kald: uden pris reserveres 0, og databasen stopper jobbet i foerKald.
+      const reserver = k.pris
+        ? reservation({ promptTegn: system.length + bruger.length, maxTokens: agent.max_tokens, maxSoegninger: g.soegninger, maxHentninger: g.hentninger }, k.pris)
+        : 0;
+      let fortsat = 0;
+      let ventet = 0;
+      for (;;) {
+        const grund = await db.foerKald(job.id, reserver);
+        if (grund) throw new Stoppet(grund);
+        const pris = k.pris;
+        if (!pris) throw new JobFejl(`Ukendt modelpris for ${agent.model}`, false);
+        if (!deps.apiKey) throw new JobFejl("API-nøglen mangler", false);
 
-      let res: Response;
-      try {
-        res = await deps.fetch(API_URL, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-api-key": deps.apiKey,
-            "anthropic-version": API_VERSION,
-            ...(v.beta ? { "anthropic-beta": v.beta } : {}),
-          },
-          body: JSON.stringify({
-            model: agent.model,
-            max_tokens: agent.max_tokens,
-            system,
-            messages,
-            tools: v.tools,
-            ...(v.tool_choice ? { tool_choice: v.tool_choice } : {}),
-          }),
-          signal: AbortSignal.timeout(KALD_TIMEOUT_MS),
-        });
-      } catch (e) {
-        await db.efterKald(job.id, TOMT_FORBRUG, 0);
-        throw new JobFejl(`Ingen forbindelse til API'et (${e instanceof Error ? e.name : "fejl"})`, true);
-      }
+        let res: Response;
+        try {
+          res = await deps.fetch(API_URL, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-api-key": deps.apiKey,
+              "anthropic-version": API_VERSION,
+              ...(v.beta ? { "anthropic-beta": v.beta } : {}),
+            },
+            body: JSON.stringify({
+              model: agent.model,
+              max_tokens: agent.max_tokens,
+              system,
+              messages,
+              tools: v.tools,
+              ...(v.tool_choice ? { tool_choice: v.tool_choice } : {}),
+            }),
+            signal: AbortSignal.timeout(KALD_TIMEOUT_MS),
+          });
+        } catch (e) {
+          await db.efterKald(job.id, TOMT_FORBRUG, 0);
+          throw new JobFejl(`Ingen forbindelse til API'et (${e instanceof Error ? e.name : "fejl"})`, true);
+        }
 
-      if (!res.ok) {
-        await db.efterKald(job.id, TOMT_FORBRUG, 0);
-        if (res.status === 401 || res.status === 403) throw new NoegleAfvist();
-        if (res.status === 429 || res.status === 529) {
-          if (ventet >= MAX_VENT) throw new JobFejl(`API'et er optaget (${res.status})`, true);
-          ventet++;
-          await deps.vent(ventetid(res));
+        if (!res.ok) {
+          await db.efterKald(job.id, TOMT_FORBRUG, 0);
+          if (res.status === 401 || res.status === 403) throw new NoegleAfvist();
+          if (res.status === 429 || res.status === 529) {
+            if (ventet >= MAX_VENT) throw new JobFejl(`API'et er optaget (${res.status})`, true);
+            ventet++;
+            await deps.vent(ventetid(res));
+            continue;
+          }
+          throw new JobFejl(await apiFejltekst(res), res.status >= 500);
+        }
+
+        let svar: { stop_reason?: unknown; content?: unknown; usage?: unknown };
+        try {
+          svar = (await res.json()) as typeof svar;
+        } catch {
+          await db.efterKald(job.id, TOMT_FORBRUG, 0);
+          throw new JobFejl("Ulæseligt svar fra API'et", true);
+        }
+
+        // Forbruget tælles altid med – også når svaret bagefter viser sig ubrugeligt.
+        const f = forbrugFraUsage(svar.usage);
+        const p = beregnPris(f, pris);
+        forbrug = laegSammen(forbrug, f);
+        prisUsd += p;
+        await db.efterKald(job.id, f, p);
+        if (overPrisgraense(f, pris)) throw new JobFejl("Prompten er større end det, modelprisen gælder for", false);
+
+        const indhold = Array.isArray(svar.content) ? (svar.content as Record<string, unknown>[]) : [];
+        if (svar.stop_reason === "pause_turn") {
+          if (fortsat >= MAX_FORTSAET) throw new JobFejl("Agenten blev ikke færdig (for mange fortsættelser)", false);
+          fortsat++;
+          messages.push({ role: "assistant", content: indhold });
           continue;
         }
-        throw new JobFejl(await apiFejltekst(res), res.status >= 500);
+        if (svar.stop_reason === "max_tokens") throw new JobFejl("Svaret blev afkortet (max_tokens)", false);
+        const blok = indhold.find((b) => b["type"] === "tool_use" && b["name"] === v.aflever);
+        if (!blok) throw new JobFejl("Ugyldigt svar: agenten afleverede ikke med værktøjet", false);
+        return blok["input"];
       }
-
-      let svar: { stop_reason?: unknown; content?: unknown; usage?: unknown };
-      try {
-        svar = (await res.json()) as typeof svar;
-      } catch {
-        await db.efterKald(job.id, TOMT_FORBRUG, 0);
-        throw new JobFejl("Ulæseligt svar fra API'et", true);
-      }
-
-      // Forbruget tælles altid med – også når svaret bagefter viser sig ubrugeligt.
-      const f = forbrugFraUsage(svar.usage);
-      const p = beregnPris(f, pris);
-      forbrug = laegSammen(forbrug, f);
-      prisUsd += p;
-      await db.efterKald(job.id, f, p);
-      if (overPrisgraense(f, pris)) throw new JobFejl("Prompten er større end det, modelprisen gælder for", false);
-
-      const indhold = Array.isArray(svar.content) ? (svar.content as Record<string, unknown>[]) : [];
-      if (svar.stop_reason === "pause_turn") {
-        if (fortsat >= MAX_FORTSAET) throw new JobFejl("Agenten blev ikke færdig (for mange fortsættelser)", false);
-        fortsat++;
-        messages.push({ role: "assistant", content: indhold });
-        continue;
-      }
-      if (svar.stop_reason === "max_tokens") throw new JobFejl("Svaret blev afkortet (max_tokens)", false);
-      const blok = indhold.find((b) => b["type"] === "tool_use" && b["name"] === v.aflever);
-      if (!blok) throw new JobFejl("Ugyldigt svar: agenten afleverede ikke med værktøjet", false);
-      aflevering = blok["input"];
-      break;
-    }
+    };
 
     if (agent.kode === "2") {
-      const r = kontaktSvarSchema.safeParse(aflevering);
-      if (!r.success) throw new JobFejl("Ugyldigt svar fra agenten", false);
-      const naeste = await db.gemKontakt(job.id, r.data);
+      const proeve = job.proeve === true;
+      const raa = { virksomhed: k.virksomhed, emne: k.emne, kontakter: k.kontakter };
+      const data = bygSoegeData(raa, proeve);
+      let side: SideSvar | null = null;
+      let k1: KontaktSvar | null = null;
+      let brugt = 0;
+      let runder = 0;
+      let bemaerkning: string | null = null;
+
+      // Runde 1: find siden. Springes over, når agenten slet ikke må søge.
+      const g1 = runde1Graense(agent);
+      if (g1.soegninger > 0) {
+        const foer = forbrug.soegninger;
+        const r = sideSvarSchema.safeParse(await spoerg(bygRundeBruger(1, data), bygRunde1Vaerktoejer(g1), g1));
+        if (!r.success) throw new JobFejl("Ugyldigt svar fra agenten", false);
+        side = r.data;
+        runder = 1;
+        brugt = forbrug.soegninger - foer;
+      }
+      // Egen side = den bekræftede hjemmeside; ellers de mulige domæner fra CRM'et.
+      const bekraeftet = !!side?.hjemmeside && side.bekraeftet_af !== "ingen";
+      const egne = bekraeftet && side?.hjemmeside ? [side.hjemmeside] : data.mulige_domaener_skal_bekraeftes;
+      if (side?.kontakt) k1 = justerSikkerhed(side.kontakt, egne);
+
+      // Runde 2: kun når runde 1 ikke gav en person med høj/middel sikkerhed. Et nyt, selvstændigt kald.
+      let endelig = k1;
+      if (!erGodKontakt(k1)) {
+        const g2 = runde2Graense(agent, brugt);
+        if (!side || g2.soegninger + g2.hentninger > 0) {
+          try {
+            const r = kontaktSvarSchema.safeParse(await spoerg(bygRundeBruger(2, data, { side, kontakt: k1 }), bygRunde2Vaerktoejer(g2), g2));
+            if (!r.success) throw new JobFejl("Ugyldigt svar fra agenten", false);
+            endelig = vaelgKontakt(k1, justerSikkerhed(r.data, egne));
+            runder++;
+          } catch (e) {
+            // Fejler runde 2 (fx over tokengrænsen), afleveres resultatet fra runde 1 i stedet for en fejl.
+            if (!(e instanceof JobFejl) || !side) throw e;
+            bemaerkning = `Runde 2 blev ikke gennemført: ${e.message}`;
+          }
+        }
+      }
+
+      const resultat = {
+        ...(endelig ?? TOM_KONTAKT),
+        hjemmeside: side?.hjemmeside ?? null,
+        hjemmeside_bekraeftet: bekraeftet,
+        hjemmeside_bekraeftet_af: side?.bekraeftet_af ?? null,
+        hjemmeside_begrundelse: side?.begrundelse ?? null,
+        links: side?.links ?? [],
+        runder,
+        bemaerkning,
+      };
+      // Prøvekørsel: resultatet gemmes kun i jobloggen – ingen kontakt, hjemmeside, anledning eller oplæg bagefter.
+      if (proeve) {
+        await db.gemProeve(job.id, resultat);
+        return ud("faerdig", "Prøvekørsel: resultatet ligger kun i loggen", null);
+      }
+      const naeste = await db.gemKontakt(job.id, resultat);
       return ud("faerdig", undefined, naeste);
     }
+
+    const aflevering = await spoerg(bygBruger(bygEmneData({ virksomhed: k.virksomhed, emne: k.emne, kontakter: k.kontakter })), bygVaerktoejer(agent), { soegninger: agent.max_soegninger, hentninger: agent.max_hentninger });
     const r = oplaegSvarSchema.safeParse(aflevering);
     if (!r.success) throw new JobFejl("Ugyldigt svar fra agenten", false);
     const gemt = await db.gemOplaeg(job.id, formatOplaeg(r.data), { grundlag: r.data.grundlag });

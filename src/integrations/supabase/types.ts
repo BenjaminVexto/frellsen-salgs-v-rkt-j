@@ -5231,6 +5231,7 @@ export type Database = {
           oprettet_at: string
           output_tokens: number
           pris_usd: number
+          proeve: boolean
           reserveret_usd: number
           resultat: Json | null
           soegninger: number
@@ -5255,6 +5256,7 @@ export type Database = {
           oprettet_at?: string
           output_tokens?: number
           pris_usd?: number
+          proeve?: boolean
           reserveret_usd?: number
           resultat?: Json | null
           soegninger?: number
@@ -5278,6 +5280,7 @@ export type Database = {
           oprettet_at?: string
           output_tokens?: number
           pris_usd?: number
+          proeve?: boolean
           reserveret_usd?: number
           resultat?: Json | null
           soegninger?: number
@@ -6285,6 +6288,18 @@ export type Database = {
       }
       _map_kategori_from_pg2: { Args: { _pg2: string }; Returns: string }
       _remap_omraade: { Args: { m: Json; o: Json }; Returns: Json }
+      _salesbot_bestil: {
+        Args: {
+          _agent: string
+          _assignment_ids: string[]
+          _nyt_oplaeg: boolean
+          _proeve: boolean
+        }
+        Returns: {
+          assignment_id: string
+          job_id: string
+        }[]
+      }
       _salesbot_koe: {
         Args: {
           _agent: string
@@ -6295,6 +6310,7 @@ export type Database = {
         Returns: string
       }
       _salesbot_ryd: { Args: { _undtagen: string }; Returns: undefined }
+      _salesbot_ryd_koe: { Args: Record<PropertyKey, never>; Returns: number }
       _samme_virksomhed: { Args: { _company: string }; Returns: string[] }
       _skm_refresh_keys: {
         Args: Record<PropertyKey, never>
@@ -7723,6 +7739,13 @@ export type Database = {
           job_id: string
         }[]
       }
+      salesbot_bestil_proeve: {
+        Args: { _assignment_ids: string[] }
+        Returns: {
+          assignment_id: string
+          job_id: string
+        }[]
+      }
       salesbot_claim: {
         Args: { _job: string }
         Returns: {
@@ -7742,6 +7765,7 @@ export type Database = {
           oprettet_at: string
           output_tokens: number
           pris_usd: number
+          proeve: boolean
           reserveret_usd: number
           resultat: Json | null
           soegninger: number
@@ -7783,8 +7807,13 @@ export type Database = {
         Args: { _job: string; _oplaeg: string; _r: Json }
         Returns: boolean
       }
+      salesbot_gem_proeve: {
+        Args: { _job: string; _r: Json }
+        Returns: undefined
+      }
       salesbot_noegle_afvist: { Args: { _job: string }; Returns: undefined }
       salesbot_oversigt: { Args: Record<PropertyKey, never>; Returns: Json }
+      salesbot_ryd_koe: { Args: Record<PropertyKey, never>; Returns: number }
       salg_uden_kunde: {
         Args: { _afd?: number }
         Returns: {

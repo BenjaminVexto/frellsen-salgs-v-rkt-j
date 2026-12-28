@@ -46,6 +46,7 @@ export function SalesbotHandlinger({
   const bestil = useServerFn(bestilSalesbot);
   const [dialog, setDialog] = useState<"2" | "3" | null>(null);
   const [nyt, setNyt] = useState(false);
+  const [proeve, setProeve] = useState(false);
   const [arbejder, setArbejder] = useState(false);
 
   const slukket = !status?.aktiv;
@@ -63,16 +64,24 @@ export function SalesbotHandlinger({
     setArbejder(true);
     try {
       const ids = (dialog === "3" ? tilOplaeg : valgte).map((v) => v.id);
-      const r = await bestil({ data: { agent: dialog, assignment_ids: ids, ...(dialog === "3" ? { nyt_oplaeg: nyt } : {}) } });
-      const dele = [`${r.bestilt} sat i kø`];
+      // Serveren starter jobbene inden for 20 sekunder; denne frist sikrer, at dialogen aldrig hænger på "Bestiller …".
+      let ur: ReturnType<typeof setTimeout> | undefined;
+      const frist = new Promise<never>((_, afvis) => { ur = setTimeout(() => afvis(new Error("Bestillingen tog for lang tid. Se status på listen, og prøv igen.")), 30_000); });
+      const r = await Promise.race([
+        bestil({ data: { agent: dialog, assignment_ids: ids, ...(dialog === "3" ? { nyt_oplaeg: nyt } : proeve ? { proeve: true } : {}) } }),
+        frist,
+      ]).finally(() => clearTimeout(ur));
+      const dele = [`${r.bestilt} sat i kø${dialog === "2" && proeve ? " som prøve" : ""}`];
       if (r.sprunget_over) dele.push(`${r.sprunget_over} sprunget over (allerede i kø eller har oplæg)`);
       if (r.startfejl) dele.push(`${r.startfejl} kunne ikke startes${r.fejl ? `: ${r.fejl}` : ""}`);
       (r.startfejl ? toast.error : toast.success)(dele.join(" · "));
       setDialog(null);
       setNyt(false);
+      setProeve(false);
       onBestilt();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Bestillingen fejlede");
+      onBestilt();
     } finally {
       setArbejder(false);
     }
@@ -86,7 +95,7 @@ export function SalesbotHandlinger({
         variant="outline"
         disabled={slukket || !status?.agent2 || valgte.length === 0}
         title={forklaring ?? (!status?.agent2 ? "Agenten, der finder kontaktpersoner, er slukket" : valgte.length === 0 ? "Sæt kryds ved de emner, det gælder" : undefined)}
-        onClick={() => setDialog("2")}
+        onClick={() => { setProeve(false); setDialog("2"); }}
       >
         Find kontaktperson{valgte.length ? ` (${valgte.length})` : ""}
       </Button>
@@ -115,7 +124,18 @@ export function SalesbotHandlinger({
             <AlertDialogDescription asChild>
               <div className="space-y-3 text-sm text-muted-foreground">
                 {dialog === "2" ? (
-                  <p>SalesBot søger på nettet efter en kontaktperson for hvert emne. Det tæller med i månedsloftet og døgnkvoten. SalesBot kontakter ingen.</p>
+                  <>
+                    <p>SalesBot søger på nettet efter en kontaktperson for hvert emne. Det tæller med i månedsloftet og døgnkvoten. SalesBot kontakter ingen.</p>
+                    <label className="flex items-start gap-2 text-foreground">
+                      <Checkbox checked={proeve} onCheckedChange={(v) => setProeve(v === true)} className="mt-0.5" />
+                      <span>
+                        Prøvekørsel
+                        <span className="block text-muted-foreground">
+                          Kendte kontaktpersoner sendes ikke med, og resultatet gemmes kun i SalesBots log: ingen kontakt, hjemmeside, anledning eller oplæg.
+                        </span>
+                      </span>
+                    </label>
+                  </>
                 ) : (
                   <>
                     <p>SalesBot skriver et oplæg ud fra emnets anledning og kontaktperson. Det tæller med i månedsloftet og døgnkvoten. Intet bliver sendt.</p>

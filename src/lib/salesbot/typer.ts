@@ -71,7 +71,50 @@ const mail = z.unknown().transform((v) => {
   return s && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(s) ? s : null;
 });
 
+/** Gratis maildomæner siger intet om virksomhedens hjemmeside og sendes aldrig med som muligt domæne. */
+export const FRIE_MAILDOMAENER: readonly string[] = [
+  "gmail.com", "googlemail.com", "hotmail.com", "hotmail.dk", "outlook.com", "outlook.dk", "live.com", "live.dk", "msn.com", "yahoo.com", "yahoo.dk",
+  "icloud.com", "me.com", "mac.com", "mail.dk", "mail.com", "jubii.dk", "ofir.dk", "sol.dk", "post.tele.dk", "tdcadsl.dk", "tdc.dk", "youmail.dk",
+  "stofanet.dk", "webspeed.dk", "c.dk", "live.se", "proton.me", "protonmail.com", "gmx.com", "gmx.de", "aol.com",
+];
+/** Kontaktregistre: oplysninger herfra er ubekræftede og giver aldrig mere end lav sikkerhed. */
+export const KONTAKTREGISTRE: readonly string[] = [
+  "rocketreach.co", "signalhire.com", "zoominfo.com", "lusha.com", "apollo.io", "contactout.com", "leadiq.com", "hunter.io", "kaspr.io", "cognism.com",
+  "seamless.ai", "uplead.com", "snov.io", "datanyze.com", "adapt.io", "salesql.com", "getprospect.com", "anymailfinder.com", "voilanorbert.com", "swordfish.ai",
+];
+/** Sider, der aldrig er virksomhedens egen hjemmeside. */
+const IKKE_HJEMMESIDE: readonly string[] = ["linkedin.com", "facebook.com", "instagram.com", "proff.dk", "krak.dk", "virk.dk", "cvr.dk", "cvrapi.dk", "google.com"];
+
+const DOMAENE_RE = /^[a-z0-9æøå-]+(\.[a-z0-9æøå-]+)+$/;
+/** Rent domæne (uden www) ud fra et domæne, et link eller en mailadresse. Null, hvis det ikke ligner et domæne. */
+export function domaene(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  let s = v.trim().toLowerCase();
+  if (!s || s.length > 300) return null;
+  if (s.includes("@") && !s.includes("/")) s = s.slice(s.lastIndexOf("@") + 1);
+  s = s.replace(/^[a-z]+:\/\//, "").replace(/[/?#:].*$/, "").replace(/^www\./, "").replace(/\.$/, "");
+  return s.length <= 200 && DOMAENE_RE.test(s) ? s : null;
+}
+/** Hører værten til et af domænerne (eller et underdomæne)? */
+export const hoererTil = (vaert: string | null, liste: readonly string[]): boolean => !!vaert && liste.some((d) => vaert === d || vaert.endsWith(`.${d}`));
+export const erKontaktregister = (url: unknown): boolean => hoererTil(domaene(url), KONTAKTREGISTRE);
+const erLinkedin = (url: unknown): boolean => hoererTil(domaene(url), ["linkedin.com"]);
+
+/**
+ * Domæner fra companies.website og mailadressen. De sendes kun med som "muligt domæne, skal bekræftes":
+ * en CVR-mail kan ligge på et helt andet domæne end hjemmesiden.
+ */
+export function muligeDomaener(v: { website?: unknown; email?: unknown }): string[] {
+  const ud: string[] = [];
+  for (const raa of [v.website, v.email]) {
+    const d = domaene(raa);
+    if (d && !ud.includes(d) && !hoererTil(d, FRIE_MAILDOMAENER) && !hoererTil(d, KONTAKTREGISTRE) && !hoererTil(d, IKKE_HJEMMESIDE)) ud.push(d);
+  }
+  return ud;
+}
+
 export const SIKKERHED = ["hoej", "middel", "lav", "ikke_fundet"] as const;
+export const INDGANG_TEKST = "Indgang, ikke nødvendigvis ansvarlig";
 
 /** Agent 2's aflevering (værktøjet aflever_kontakt). */
 export const kontaktSvarSchema = z
@@ -87,6 +130,8 @@ export const kontaktSvarSchema = z
     oplysning_dato: dato.optional().default(null),
     oplysning_url: url.optional().default(null),
     advarsel: tekst(400).optional().default(null),
+    /** Ingen af profilens roller fandtes; personen er en anden navngiven leder på stedet. */
+    indgang: z.unknown().optional().transform((v) => v === true),
   })
   .superRefine((v, ctx) => {
     if ((v.sikkerhed === "hoej" || v.sikkerhed === "middel") && !v.navn) {
@@ -94,6 +139,39 @@ export const kontaktSvarSchema = z
     }
   });
 export type KontaktSvar = z.infer<typeof kontaktSvarSchema>;
+
+export const LINK_TYPER = ["kontakt", "medarbejdere", "ledelse", "forening", "andet"] as const;
+export type SideLink = { url: string; type: (typeof LINK_TYPER)[number] };
+const links = z.unknown().optional().transform((v): SideLink[] => {
+  const ud: SideLink[] = [];
+  for (const x of Array.isArray(v) ? v : []) {
+    const r = (x ?? {}) as Record<string, unknown>;
+    const url = sikkerUrl(typeof x === "string" ? x : r["url"]);
+    // LinkedIn hentes aldrig, og kontaktregistre er ikke en kilde, der er værd at hente.
+    if (!url || erLinkedin(url) || erKontaktregister(url) || ud.some((l) => l.url === url)) continue;
+    const type = (LINK_TYPER as readonly string[]).includes(r["type"] as string) ? (r["type"] as SideLink["type"]) : "andet";
+    ud.push({ url, type });
+    if (ud.length >= 5) break;
+  }
+  return ud;
+});
+
+/** Agent 2, runde 1 (værktøjet aflever_side): hjemmesiden, hvorfor den er rigtig, og de bedste links. */
+export const sideSvarSchema = z.object({
+  hjemmeside: z.unknown().optional().transform((v) => {
+    const d = domaene(v);
+    return d && !hoererTil(d, FRIE_MAILDOMAENER) && !hoererTil(d, KONTAKTREGISTRE) && !hoererTil(d, IKKE_HJEMMESIDE) ? d : null;
+  }),
+  bekraeftet_af: z.unknown().optional().transform((v) => (v === "adresse" || v === "telefon" || v === "cvr" ? v : ("ingen" as const))),
+  begrundelse: tekst(300).optional().default(null),
+  links,
+  kontakt: z.unknown().optional().transform((v): KontaktSvar | null => {
+    if (!v || typeof v !== "object") return null;
+    const r = kontaktSvarSchema.safeParse(v);
+    return r.success && r.data.navn ? r.data : null;
+  }),
+});
+export type SideSvar = z.infer<typeof sideSvarSchema>;
 
 const kraevet = (max: number) =>
   z.unknown().transform((v, ctx) => {
@@ -140,6 +218,9 @@ export function resultatTekst(agent: string, r: Record<string, unknown> | null):
     const dele: string[] = [];
     if (r["sikkerhed"] === "ikke_fundet" || !t("navn")) dele.push("Ingen kontaktperson fundet");
     else dele.push(`${t("navn")}${t("titel") ? `, ${t("titel")}` : ""} (${SIKKERHED_TEKST[t("sikkerhed")] ?? t("sikkerhed")})`);
+    if (r["proeve"] === true) dele.unshift("Prøve");
+    if (r["indgang"] === true && t("navn")) dele.push(INDGANG_TEKST);
+    if (r["hjemmeside_gemt"] === true) dele.push("hjemmeside gemt");
     if (r["kontakt"] === "oprettet") dele.push(r["primaer"] === true ? "oprettet som primær kontakt" : "oprettet som kontakt");
     if (r["kontakt"] === "fandtes") dele.push("fandtes allerede");
     if (r["anledning_udfyldt"] === true) dele.push("anledning udfyldt");
@@ -147,4 +228,39 @@ export function resultatTekst(agent: string, r: Record<string, unknown> | null):
     return dele.join(" · ");
   }
   return r["gemt"] === false ? "Emnet havde allerede et oplæg; det nye er ikke gemt" : "Oplæg gemt";
+}
+
+export const SIKKERHED_NAVN: Record<string, string> = { hoej: "Høj", middel: "Middel", lav: "Lav", ikke_fundet: "Ikke fundet" };
+
+export type KendtKontakt = { navn: string | null; titel: string | null; telefon: string | null; mail: string | null };
+export type ResultatDetaljer = {
+  proeve: boolean;
+  navn: string | null; titel: string | null; telefon: string | null; mail: string | null;
+  sikkerhed: string | null; indgang: boolean;
+  kilde_url: string | null; kilde_dato: string | null;
+  oplysning: string | null; oplysning_dato: string | null; oplysning_url: string | null;
+  advarsel: string | null;
+  hjemmeside: string | null; hjemmeside_bekraeftet: boolean; hjemmeside_gemt: boolean;
+  runder: number | null; bemaerkning: string | null;
+  kendt: KendtKontakt | null;
+  oplaeg: string | null;
+};
+
+/** Hele det gemte resultat til logvisningen. Links er altid http/https eller null. */
+export function resultatDetaljer(r: Record<string, unknown> | null): ResultatDetaljer | null {
+  if (!r) return null;
+  const t = (k: string, kilde: Record<string, unknown> = r) => rens(kilde[k], 2000);
+  const kendt = r["kendt_kontakt"] && typeof r["kendt_kontakt"] === "object" ? (r["kendt_kontakt"] as Record<string, unknown>) : null;
+  return {
+    proeve: r["proeve"] === true,
+    navn: t("navn"), titel: t("titel"), telefon: t("telefon"), mail: t("mail"),
+    sikkerhed: t("sikkerhed"), indgang: r["indgang"] === true,
+    kilde_url: sikkerUrl(r["kilde_url"]), kilde_dato: t("kilde_dato"),
+    oplysning: t("oplysning"), oplysning_dato: t("oplysning_dato"), oplysning_url: sikkerUrl(r["oplysning_url"]),
+    advarsel: t("advarsel"),
+    hjemmeside: domaene(r["hjemmeside"]), hjemmeside_bekraeftet: r["hjemmeside_bekraeftet"] === true, hjemmeside_gemt: r["hjemmeside_gemt"] === true,
+    runder: typeof r["runder"] === "number" ? r["runder"] : null, bemaerkning: t("bemaerkning"),
+    kendt: kendt ? { navn: t("navn", kendt), titel: t("titel", kendt), telefon: t("telefon", kendt), mail: t("mail", kendt) } : null,
+    oplaeg: t("oplaeg"),
+  };
 }

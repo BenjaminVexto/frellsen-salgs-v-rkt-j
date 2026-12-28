@@ -32,7 +32,8 @@ export const motorDb: MotorDb = {
     const [{ data: pris }, { data: virksomhed }, { data: kontakter }] = await Promise.all([
       agent ? sb.from("salesbot_modelpriser").select("*").eq("model", agent.model).maybeSingle() : Promise.resolve({ data: null }),
       companyId
-        ? sb.from("companies").select("name, cvr, address, zip, city, industry, main_branch_text, employees, website, phone").eq("id", companyId).maybeSingle()
+        ? sb.from("companies")// email læses kun for at udlede domænet (muligeDomaener); selve adressen sendes aldrig videre.
+            .select("name, cvr, address, zip, city, industry, main_branch_text, employees, website, phone, email").eq("id", companyId).maybeSingle()
         : Promise.resolve({ data: null }),
       companyId
         ? sb.from("contacts").select("name, title, is_primary").eq("company_id", companyId).order("is_primary", { ascending: false }).limit(20)
@@ -70,6 +71,9 @@ export const motorDb: MotorDb = {
     await rpc("salesbot_noegle_afvist", { _job: jobId });
   },
   gemKontakt: (jobId, resultat) => rpc<string | null>("salesbot_gem_kontakt", { _job: jobId, _r: resultat }),
+  async gemProeve(jobId, resultat) {
+    await rpc("salesbot_gem_proeve", { _job: jobId, _r: resultat });
+  },
   gemOplaeg: (jobId, oplaeg, resultat) => rpc<boolean>("salesbot_gem_oplaeg", { _job: jobId, _oplaeg: oplaeg, _r: resultat }),
 };
 

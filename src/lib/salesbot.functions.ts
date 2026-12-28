@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
-import { AGENT_KODER, erBygget, resultatTekst } from "@/lib/salesbot/typer";
+import { AGENT_KODER, erBygget, resultatDetaljer, resultatTekst, type ResultatDetaljer } from "@/lib/salesbot/typer";
 import { agentModelStatus, maaFaaPris, prisFejl, MODEL_STATUS_TEKST, type ApiModel, type ModelprisRaekke } from "@/lib/salesbot-modeller";
 import { modeloversigt, type ModelDb } from "@/lib/salesbot/modeller.server";
 
@@ -16,6 +16,12 @@ async function kraevAdmin(sb: any, userId: string) {
 const fejl = (e: { message: string } | null) => {
   if (e) throw new Error(e.message);
 };
+
+/** Fastlåst kø: job, der ikke er startet efter 2 minutter, markeres som fejl. En fejl her må aldrig vælte siden. */
+async function rydKoe(sb: any) {
+  const { error } = await sb.rpc("salesbot_ryd_koe");
+  if (error) console.error("[salesbot] oprydning i køen fejlede", error.code ?? "fejl");
+}
 
 /** Databaseadgangen til modeloversigten – med brugerens egen adgang (RLS). */
 function modelDb(sb: any, userId: string): ModelDb {
@@ -63,6 +69,8 @@ export type SalesbotJobLinje = {
   soegninger: number;
   input_tokens: number;
   output_tokens: number;
+  proeve: boolean;
+  detaljer: ResultatDetaljer | null;
   oprettet_at: string;
   afsluttet_at: string | null;
   resultat_tekst: string;
@@ -73,6 +81,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     await kraevAdmin(sb, context.userId);
+    await rydKoe(sb);
     const [ind, profil, agenter, oversigt, job, modeller] = await Promise.all([
       sb.from("salesbot_indstillinger").select("aktiv, maanedsloft_usd, max_emner_pr_doegn, liste_id, stop_aarsag").maybeSingle(),
       sb.from("salesbot_profil").select("id, firma, maalgruppe, roller, budskaber, maa_ikke_loves, tone, naeste_skridt, afsender").eq("aktiv", true).maybeSingle(),
@@ -80,7 +89,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
       sb.rpc("salesbot_oversigt"),
       sb
         .from("salesbot_job")
-        .select("id, agent_kode, assignment_id, status, fejltekst, model, pris_usd, soegninger, input_tokens, output_tokens, oprettet_at, afsluttet_at, resultat")
+        .select("id, agent_kode, assignment_id, status, fejltekst, model, pris_usd, soegninger, input_tokens, output_tokens, oprettet_at, afsluttet_at, resultat, proeve")
         .order("oprettet_at", { ascending: false })
         .limit(50),
       modeloversigt(modelDep(sb, context.userId), "auto"),
@@ -147,6 +156,8 @@ export const hentSalesbot = createServerFn({ method: "GET" })
           soegninger: Number(j.soegninger ?? 0),
           input_tokens: Number(j.input_tokens ?? 0),
           output_tokens: Number(j.output_tokens ?? 0),
+          proeve: j.proeve === true,
+          detaljer: resultatDetaljer((j.resultat ?? null) as Record<string, unknown> | null),
           oprettet_at: j.oprettet_at,
           afsluttet_at: j.afsluttet_at ?? null,
           resultat_tekst: resultatTekst(j.agent_kode, (j.resultat ?? null) as Record<string, unknown> | null),
@@ -272,6 +283,7 @@ export const salesbotListeStatus = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     await kraevAdmin(sb, context.userId);
+    await rydKoe(sb);
     const [ind, agenter, job] = await Promise.all([
       sb.from("salesbot_indstillinger").select("aktiv, stop_aarsag").maybeSingle(),
       sb.from("salesbot_agenter").select("kode, aktiv").in("kode", ["2", "3"]),
@@ -309,6 +321,8 @@ export const bestilSalesbot = createServerFn({ method: "POST" })
         agent: z.enum(["2", "3"]),
         assignment_ids: z.array(z.string().uuid()).min(1).max(200),
         nyt_oplaeg: z.boolean().optional(),
+        /** Prøvekørsel (kun agent 2): resultatet gemmes kun i jobloggen. */
+        proeve: z.boolean().optional(),
       })
       .parse(i),
   )
@@ -316,11 +330,11 @@ export const bestilSalesbot = createServerFn({ method: "POST" })
     const sb = context.supabase as any;
     await kraevAdmin(sb, context.userId);
     // Databasen afviser, når SalesBot eller agenten er slukket, og opretter aldrig to åbne job for samme emne.
-    const { data: rows, error } = await sb.rpc("salesbot_bestil", {
-      _agent: data.agent,
-      _assignment_ids: data.assignment_ids,
-      _nyt_oplaeg: data.nyt_oplaeg ?? false,
-    });
+    // Fastlåste job ryddes i samme kald, før der bestilles nyt.
+    const { data: rows, error } =
+      data.proeve && data.agent === "2"
+        ? await sb.rpc("salesbot_bestil_proeve", { _assignment_ids: data.assignment_ids })
+        : await sb.rpc("salesbot_bestil", { _agent: data.agent, _assignment_ids: data.assignment_ids, _nyt_oplaeg: data.nyt_oplaeg ?? false });
     fejl(error);
     const jobIds = ((rows ?? []) as any[]).map((r) => r.job_id as string);
     const { startSalesbotJob } = await import("@/lib/salesbot/start.server");
