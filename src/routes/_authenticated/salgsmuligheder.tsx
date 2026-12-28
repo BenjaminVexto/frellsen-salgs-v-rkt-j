@@ -1,4 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { SideFaner } from "@/components/side-faner";
+import { KonkurrenterFane } from "@/components/konkurrenter/konkurrenter-fane";
+import { SALGSMULIGHEDER_FANER, valgtFane } from "@/lib/hovedmenu";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -43,7 +46,9 @@ import { PDFViewerDialog } from "@/components/pdf-viewer-dialog";
 import { hentTilbudPdf } from "@/lib/tilbud-pdf.functions";
 
 export const Route = createFileRoute("/_authenticated/salgsmuligheder")({
-  component: PipelinePage,
+  validateSearch: (s: Record<string, unknown>): { fane?: string } =>
+    typeof s["fane"] === "string" && s["fane"] ? { fane: s["fane"] } : {},
+  component: SalgsmulighederSide,
   head: () => ({
     meta: [
       { title: "Salgsmuligheder – Frellsen Kaffe" },
@@ -169,6 +174,24 @@ function erOverskredet(o: Opportunity): boolean {
     return true;
   }
   return false;
+}
+
+function SalgsmulighederSide() {
+  const { fane } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const aktiv = valgtFane(SALGSMULIGHEDER_FANER, fane);
+  return (
+    <>
+      <SideFaner
+        label="Salgsmuligheder"
+        className="max-w-[1400px]"
+        faner={SALGSMULIGHEDER_FANER}
+        aktiv={aktiv}
+        onSkift={(v) => navigate({ to: ".", search: v === "muligheder" ? {} : { fane: v } })}
+      />
+      {aktiv === "konkurrenter" ? <KonkurrenterFane /> : <PipelinePage />}
+    </>
+  );
 }
 
 function PipelinePage() {

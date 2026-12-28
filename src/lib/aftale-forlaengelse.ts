@@ -12,6 +12,11 @@ import { undertrykkelseForKunde, type AftaleRegel } from "./master-agreement";
 
 export type ForlaengelsePeriode = "udloebet" | "0-90" | "91-180";
 export const FORLAENGELSE_PERIODER: ForlaengelsePeriode[] = ["udloebet", "0-90", "91-180"];
+
+/** Startfiltre fra et link (?perioder=0-90,91-180); ukendte værdier ignoreres. */
+export function startPerioder(perioder: string | undefined): ForlaengelsePeriode[] {
+  return (perioder ?? "").split(",").filter((p): p is ForlaengelsePeriode => (FORLAENGELSE_PERIODER as string[]).includes(p));
+}
 export const FORLAENGELSE_PERIODE_LABEL: Record<ForlaengelsePeriode, string> = {
   udloebet: "Udløbet",
   "0-90": "0-90 dage",

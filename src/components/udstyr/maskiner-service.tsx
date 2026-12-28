@@ -16,6 +16,7 @@ import { useViewAs } from "@/contexts/view-as-context";
 import { SaelgerOverblik } from "./saelger-overblik";
 import { Datafejl } from "./datafejl";
 import { getSellerOptions } from "@/lib/portfolio.functions";
+import { maskinerSaelger } from "@/lib/hovedmenu";
 import { dekomprimerJson } from "@/lib/komprimer-json";
 import {
   hentUdstyr, hentUdstyrSatser, gemUdstyrSatser, hentUdstyrLinjer, hentLejeUdenBonusklasse, hentMaaSeDb,
@@ -48,7 +49,13 @@ function Tal({ v, rød = true, onClick }: { v: number; rød?: boolean; onClick?:
   );
 }
 
-export function MaskinerService() {
+/**
+ * `saelgerValg` sættes, når visningen ligger som fane i Min salgsstatistik:
+ * så følger den sidens sælgervalg ("all" = hele Frellsen) og viser hverken
+ * egen overskrift eller eget sælgervalg.
+ */
+export function MaskinerService({ saelgerValg }: { saelgerValg?: string } = {}) {
+  const indlejret = saelgerValg !== undefined;
   const auth = useAuth();
   const viewAs = useViewAs();
   const adminReelt = auth.role === "admin";
@@ -59,10 +66,13 @@ export function MaskinerService() {
   const maaneder = maanederIPeriode(p.fra, p.til);
 
   const sellerFn = useServerFn(getSellerOptions);
-  const sellers = useQuery({ queryKey: ["udstyr-saelgere"], queryFn: () => sellerFn(), enabled: erAdmin });
+  const sellers = useQuery({ queryKey: ["udstyr-saelgere"], queryFn: () => sellerFn(), enabled: erAdmin && !indlejret });
 
-  const sellerId = erAdmin ? (valgtSaelger === ALLE ? null : valgtSaelger) : viewAs.effectiveUserId;
-  const alle = erAdmin && valgtSaelger === ALLE;
+  const { saelgerId: sellerId, alle } = maskinerSaelger({
+    admin: erAdmin,
+    sideSaelger: indlejret ? saelgerValg : valgtSaelger === ALLE ? "all" : valgtSaelger,
+    egenId: viewAs.effectiveUserId,
+  });
 
   const hentFn = useServerFn(hentUdstyr);
   const satserFn = useServerFn(hentUdstyrSatser);
@@ -80,16 +90,16 @@ export function MaskinerService() {
 
   return (
     <TooltipProvider>
-      <div className="mx-auto max-w-[1600px] space-y-5 p-4 pb-28 md:p-6 md:pb-6">
+      <div className={indlejret ? "space-y-5" : "mx-auto max-w-[1600px] space-y-5 p-4 pb-28 md:p-6 md:pb-6"}>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-semibold">Maskiner & Service</h1>
+            {indlejret ? <h2 className="text-lg font-semibold">Maskiner & Service</h2> : <h1 className="text-2xl font-semibold">Maskiner & Service</h1>}
             <p className="text-sm text-muted-foreground">
               Frellsen-udstyr på {alle ? "alle afdelinger" : "lokationerne"} · {p.label} ({p.fra.slice(0, 7)} – {p.til.slice(0, 7)})
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {erAdmin && (
+            {erAdmin && !indlejret && (
               <Select value={valgtSaelger} onValueChange={setValgtSaelger}>
                 <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -665,7 +675,7 @@ export function UdstyrBoks({ companyId }: { companyId: string }) {
     <Card className="p-4">
       <div className="mb-2 flex items-center justify-between">
         <h3 className="font-semibold">Udstyr & service <span className="text-xs font-normal text-muted-foreground">· seneste 12 hele måneder</span></h3>
-        <Link to="/maskiner-service" className="text-sm text-primary hover:underline">Maskiner & Service →</Link>
+        <Link to="/min-portefoelje" search={{ fane: "maskiner" }} className="text-sm text-primary hover:underline">Maskiner & Service →</Link>
       </div>
       <div className="space-y-2">
         {lok.map((l) => (

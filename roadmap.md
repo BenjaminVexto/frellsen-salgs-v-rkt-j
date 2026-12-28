@@ -1,5 +1,9 @@
 # Roadmap — Tilbud del 1: modtagerlinks, offentlig side, åbningssporing
 
+## Aktuelt: Sælgernes hovedmenu i syv punkter
+- [x] Syv punkter i aftalt rækkefølge; Maskiner & Service, Konkurrenter og Skal forlænges er faner; gamle adresser sender videre med parametre; interne links peger på fanerne.
+- [x] 26 nye tests; browser som admin og "Se som" Jes Højgaard på computer og 390 px; tal på Maskiner & Service ens før og efter. Salgssupport kun kontrolleret med simuleret rollesvar.
+
 ## Aktuelt: Kundetjek og tilføj emner på ringelister
 - [x] Unik liste/virksomhed, ringer-tilføjet mærke, kundetjek-log, service-role-funktioner, ringerdialog, admin-knapper og statistik. Adgang testet i databasen som ringerkonto; ringerdialogen er ikke klikket igennem som ringer.
 

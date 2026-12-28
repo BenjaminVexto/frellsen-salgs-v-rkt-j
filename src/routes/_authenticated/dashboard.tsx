@@ -280,7 +280,7 @@ function DashboardPage() {
                     {ugensQuery.data.perioder["0-90"]} {ugensQuery.data.perioder["0-90"] === 1 ? "kunde" : "kunder"} udløber inden for 90 dage og{" "}
                     {ugensQuery.data.perioder["91-180"]} om 3-6 måneder.
                   </p>
-                  <Link to="/forlaengelser" search={{ perioder: "0-90,91-180" }} className="mt-1 inline-block text-sm font-medium text-primary underline underline-offset-4">
+                  <Link to="/aftaler" search={{ fane: "forlaenges", perioder: "0-90,91-180" }} className="mt-1 inline-block text-sm font-medium text-primary underline underline-offset-4">
                     Se dem på listen
                   </Link>
                 </section>
@@ -317,7 +317,7 @@ function NaesteIKoe({ data }: { data: UgensFemSvar }) {
     <section aria-labelledby="naeste-titel">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-b border-border pb-2">
         <h2 id="naeste-titel" className="font-display text-lg font-bold text-foreground">Næste i køen</h2>
-        <Link to="/forlaengelser" className="text-sm font-medium text-primary underline underline-offset-4">Se alle {data.listeAntal}</Link>
+        <Link to="/aftaler" search={{ fane: "forlaenges" }} className="text-sm font-medium text-primary underline underline-offset-4">Se alle {data.listeAntal}</Link>
       </div>
       {data.naeste.length === 0 ? (
         <p className="py-3 text-sm text-muted-foreground">Der står ingen i køen efter ugens kunder.</p>

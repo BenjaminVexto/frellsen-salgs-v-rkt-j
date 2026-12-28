@@ -18,7 +18,6 @@ import {
   Target,
   LogOut,
   Loader2,
-  ShieldAlert,
   Lightbulb,
   FileText,
   FileSignature,
@@ -28,7 +27,6 @@ import {
   Eye,
   MoreHorizontal,
   Leaf,
-  Wrench,
 } from "lucide-react";
 import {
   Sheet,
@@ -55,6 +53,19 @@ import { ViewAsBanner } from "@/components/view-as-banner";
 import { ViewAsPickerDialog } from "@/components/view-as-picker-dialog";
 import { AdminSideMenu } from "@/components/admin-side-menu";
 import { showAdminMenu } from "@/lib/admin-menu";
+import { hovedmenu, menuAktiv, type MenuPunkt } from "@/lib/hovedmenu";
+
+const MENU_IKONER: Record<MenuPunkt["to"], typeof LayoutDashboard> = {
+  "/dashboard": LayoutDashboard,
+  "/virksomheder": Building2,
+  "/aftaler": FileText,
+  "/salgsmuligheder": Target,
+  "/tilbud": FileSignature,
+  "/kontaktlister": ListChecks,
+  "/min-portefoelje": TrendingUp,
+  "/afdelingspotentiale": Lightbulb,
+  "/te-sortiment": Leaf,
+};
 
 
 export const Route = createFileRoute("/_authenticated")({
@@ -158,28 +169,13 @@ function AuthenticatedShell() {
 
 
 
-  // Salgssupport har ingen egen portefølje/budget — skjul "Min salgsstatistik".
-  const isSupport = auth.role === "salgssupport";
-  const navItems = [
-    { to: "/dashboard", label: "Mit overblik", shortLabel: "Overblik", icon: LayoutDashboard },
-    { to: "/virksomheder", label: "Virksomheder", shortLabel: "Firmaer", icon: Building2 },
-    { to: "/min-portefoelje", label: "Min salgsstatistik", shortLabel: "Statistik", icon: TrendingUp },
-    ...(isSupport ? [] : [{ to: "/maskiner-service", label: "Maskiner & Service", shortLabel: "Maskiner", icon: Wrench }]),
-    { to: "/aftaler", label: "Aftaler", shortLabel: "Aftaler", icon: FileText },
-    { to: "/tilbud", label: "Tilbud", shortLabel: "Tilbud", icon: FileSignature },
-    ...(isSupport
-      ? []
-      : [{ to: "/kontaktlister", label: "Kontaktlister", shortLabel: "Lister", icon: ListChecks }]),
-    { to: "/konkurrenter", label: "Konkurrenter", shortLabel: "Konkur.", icon: ShieldAlert },
-    { to: "/salgsmuligheder", label: "Salgsmuligheder", shortLabel: "Salg", icon: Target },
-    ...(auth.maaSeAfdelingspotentiale && !viewAs.isImpersonating
-      ? [{ to: "/afdelingspotentiale", label: "Afdelingspotentiale", shortLabel: "Potentiale", icon: Lightbulb }]
-      : []),
-    // Kun Java Brænderiet (afdeling 21) har te-sortimentslogik.
-    ...(auth.afdelinger.includes(21) && afd.afdelingFilter === 21
-      ? [{ to: "/te-sortiment", label: "Te-sortiment", shortLabel: "Te", icon: Leaf }]
-      : []),
-  ];
+  // Rækkefølge og roller afgøres i hovedmenu.ts; her tilføjes kun ikonerne.
+  // Afdelingspotentiale skjules under "Se som"; te-sortiment findes kun i Java Brænderiet (afdeling 21).
+  const navItems = hovedmenu({
+    role: auth.role,
+    visPotentiale: auth.maaSeAfdelingspotentiale && !viewAs.isImpersonating,
+    visTe: auth.afdelinger.includes(21) && afd.afdelingFilter === 21,
+  }).map((p) => ({ ...p, icon: MENU_IKONER[p.to] }));
 
 
   const handleLogout = async () => {
@@ -266,11 +262,12 @@ function AuthenticatedShell() {
         </div>
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
           {navItems.map((item) => {
-            const active = location.pathname.startsWith(item.to);
+            const active = menuAktiv(location.pathname, item.to);
             return (
               <Link
                 key={item.to}
                 to={item.to}
+                aria-current={active ? "page" : undefined}
                 className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
                   active
                     ? "bg-primary-foreground/15 text-primary-foreground"
@@ -318,7 +315,7 @@ function MobileBottomNav({
   navItems,
   pathname,
 }: {
-  navItems: { to: string; label: string; shortLabel: string; icon: any }[];
+  navItems: (MenuPunkt & { icon: typeof LayoutDashboard })[];
   pathname: string;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -327,7 +324,7 @@ function MobileBottomNav({
   const primaryTo = new Set(["/virksomheder", "/aftaler"]);
   const primary = ["/virksomheder", "/aftaler"].map((t) => navItems.find((i) => i.to === t)!).filter(Boolean);
   const secondary = navItems.filter((i) => !primaryTo.has(i.to));
-  const moreActive = secondary.some((i) => pathname.startsWith(i.to));
+  const moreActive = secondary.some((i) => menuAktiv(pathname, i.to));
 
   return (
     <nav
@@ -335,7 +332,7 @@ function MobileBottomNav({
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       {primary.map((item) => {
-        const active = pathname.startsWith(item.to);
+        const active = menuAktiv(pathname, item.to);
         return (
           <Link
             key={item.to}
@@ -367,7 +364,7 @@ function MobileBottomNav({
           </SheetHeader>
           <div className="grid grid-cols-3 gap-3 mt-4 pb-4">
             {secondary.map((item) => {
-              const active = pathname.startsWith(item.to);
+              const active = menuAktiv(pathname, item.to);
               return (
                 <Link
                   key={item.to}

@@ -43,6 +43,8 @@ import { MaalepunkterFane } from "@/components/maalepunkter/maalepunkter-fane";
 import { BonusFane } from "@/components/bonus/bonus-fane";
 import { SalgskortFane } from "@/components/salgskort/salgskort-fane";
 import { AfregningFane } from "@/components/bonus/afregning-fane";
+import { MaskinerService } from "@/components/udstyr/maskiner-service";
+import { statistikFaner, type StatistikFane } from "@/lib/hovedmenu";
 import { ChurningCustomersCard } from "@/components/sales/churning-customers-card";
 import { getPortfolioKontakter } from "@/lib/portfolio-kontakter.functions";
 import { Button } from "@/components/ui/button";
@@ -136,7 +138,7 @@ function PortfolioPage() {
   const [visibleCount, setVisibleCount] = useState(FOERSTE_VISNING);
   const [rankingsExpanded, setRankingsExpanded] = useState(false);
   const urlFane = Route.useSearch().fane;
-  const [tabState, setTabState] = useState<"portefoelje" | "fald" | "analyse" | "maalepunkter" | "bonus" | "salgskort" | "afregning">(() =>
+  const [tabState, setTabState] = useState<StatistikFane>(() =>
     auth.afdelinger.includes(11) && (afdelingFilter === 11 || afdelingFilter === null)
       ? "maalepunkter"
       : "portefoelje",
@@ -161,13 +163,17 @@ function PortfolioPage() {
   // Salgssupport har ikke bonusordning — skjul bonusfanen for dem.
   const visBonus = visMaalepunkter && auth.role !== "salgssupport";
   const visSalgskort = auth.role === "admin" && !isImpersonating;
-  const tilladte = new Set<string>(["portefoelje", "fald", ...(visAnalyse ? ["analyse"] : []), ...(visMaalepunkter ? ["maalepunkter"] : []), ...(visBonus ? ["bonus"] : []), ...(visSalgskort ? ["salgskort", "afregning"] : [])]);
+  // Fanerne og deres rækkefølge afgøres ét sted (hovedmenu.ts), så de kan testes pr. rolle.
+  const faner = statistikFaner({ role: auth.role, seSom: isImpersonating, visMaalepunkter, visAnalyse });
+  const tilladte = new Set<string>(faner.map((f) => f.value));
+  const visMaskiner = tilladte.has("maskiner");
   const tab = (urlFane && tilladte.has(urlFane) ? urlFane : tilladte.has(tabState) ? tabState : "bonus") as typeof tabState;
   const setTab = (v: typeof tabState) => {
     setTabState(v);
     navigate({ to: "/min-portefoelje", search: { fane: v }, replace: true });
   };
   const erSalgskort = tab === "salgskort";
+  const erMaskiner = tab === "maskiner";
   useEffect(() => {
     if (!tabValgt && visMaalepunkter) setTabState("maalepunkter");
   }, [tabValgt, visMaalepunkter]);
@@ -882,7 +888,7 @@ function PortfolioPage() {
 
   return (
     <SignalMapContext.Provider value={signalMap}>
-    <div className={erSalgskort ? "px-4 md:px-6 py-4 md:py-6" : "px-4 md:px-8 py-6 md:py-8 max-w-7xl mx-auto pb-24 md:pb-8"}>
+    <div className={erSalgskort ? "px-4 md:px-6 py-4 md:py-6" : erMaskiner ? "px-4 md:px-6 py-6 md:py-8 max-w-[1600px] mx-auto pb-28 md:pb-8" : "px-4 md:px-8 py-6 md:py-8 max-w-7xl mx-auto pb-24 md:pb-8"}>
 
       <div className="flex items-end justify-between gap-4 flex-wrap mb-5">
         <div>
@@ -922,14 +928,10 @@ function PortfolioPage() {
           }}
         >
 
-          <TabsList className="mb-4">
-            {visMaalepunkter && <TabsTrigger value="maalepunkter">Målepunkter</TabsTrigger>}
-            <TabsTrigger value="portefoelje">Portefølje</TabsTrigger>
-            <TabsTrigger value="fald">Kunder i fald</TabsTrigger>
-            {visAnalyse && <TabsTrigger value="analyse">Analyse</TabsTrigger>}
-            {visBonus && <TabsTrigger value="bonus">Bonus</TabsTrigger>}
-            {visSalgskort && <TabsTrigger value="salgskort">Salgskort</TabsTrigger>}
-            {visSalgskort && <TabsTrigger value="afregning">Afregning</TabsTrigger>}
+          <TabsList className="mb-4 h-auto max-w-full flex-wrap justify-start">
+            {faner.map((f) => (
+              <TabsTrigger key={f.value} value={f.value}>{f.label}</TabsTrigger>
+            ))}
           </TabsList>
 
           <TabsContent value="portefoelje">{portefoeljeIndhold}</TabsContent>
@@ -940,6 +942,12 @@ function PortfolioPage() {
                 teamScope={maaVaelgeSaelger && sellerId === "all"}
                 saelgerId={maaVaelgeSaelger && sellerId !== "all" ? sellerId : null}
               />
+            </TabsContent>
+          )}
+          {/* Hentes først, når fanen åbnes. Følger sidens sælgervalg; under "Se som" den viste sælger. */}
+          {visMaskiner && erMaskiner && (
+            <TabsContent value="maskiner">
+              <MaskinerService saelgerValg={sellerId} />
             </TabsContent>
           )}
           {visAnalyse && (

@@ -3,6 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
+import { useViewAs } from "@/contexts/view-as-context";
+import { useAfdeling } from "@/contexts/afdeling-context";
+import { SideFaner } from "@/components/side-faner";
+import { AftalerTilForlaengelse } from "@/components/forlaengelse/aftaler-til-forlaengelse";
+import { startPerioder } from "@/lib/aftale-forlaengelse";
+import { AFTALER_FANER, valgtFane } from "@/lib/hovedmenu";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -64,8 +70,52 @@ import {
 } from "@/components/ui/select";
 
 export const Route = createFileRoute("/_authenticated/aftaler/")({
-  component: AftalerPage,
+  validateSearch: (s: Record<string, unknown>): { fane?: string; perioder?: string } => ({
+    ...(typeof s["fane"] === "string" && s["fane"] ? { fane: s["fane"] } : {}),
+    ...(typeof s["perioder"] === "string" && s["perioder"] ? { perioder: s["perioder"] } : {}),
+  }),
+  component: AftalerSide,
 });
+
+function AftalerSide() {
+  const { fane } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const aktiv = valgtFane(AFTALER_FANER, fane);
+  return (
+    <>
+      <SideFaner
+        label="Aftaler"
+        className="max-w-7xl"
+        faner={AFTALER_FANER}
+        aktiv={aktiv}
+        onSkift={(v) => navigate({ to: ".", search: v === "aftaler" ? {} : { fane: v } })}
+      />
+      {aktiv === "forlaenges" ? <SkalForlaenges /> : <AftalerPage />}
+    </>
+  );
+}
+
+/** Indholdet fra den tidligere side /forlaengelser, med startfiltre fra forsidens links. */
+function SkalForlaenges() {
+  const auth = useAuth();
+  const { afdelingFilter } = useAfdeling();
+  const { effectiveUserId } = useViewAs();
+  const { perioder } = Route.useSearch();
+  const userId = effectiveUserId ?? auth.user?.id;
+  const valgte = startPerioder(perioder);
+  return (
+    <div className="px-3 sm:px-4 md:px-8 py-4 sm:py-6 max-w-5xl mx-auto pb-24 md:pb-8">
+      {userId && (
+        <AftalerTilForlaengelse
+          key={perioder ?? ""}
+          userId={userId}
+          afdelingNr={afdelingFilter}
+          {...(valgte.length ? { startPerioder: valgte } : {})}
+        />
+      )}
+    </div>
+  );
+}
 
 type Agreement = {
   id: string;
