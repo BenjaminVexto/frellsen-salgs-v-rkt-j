@@ -54,6 +54,7 @@ type ListRow = {
   name: string;
   description: string | null;
   is_active: boolean;
+  liste_type: string;
   created_at: string;
   total: number;
   kontaktet: number;
@@ -80,7 +81,7 @@ function KontaktlisterOversigt() {
     setLoading(true);
     const { data: lists } = await supabase
       .from("contact_lists")
-      .select("id, name, description, is_active, created_at")
+      .select("id, name, description, is_active, liste_type, created_at")
       .order("created_at", { ascending: false });
 
     if (!lists) {
@@ -254,7 +255,10 @@ function KontaktlisterOversigt() {
                   >
                     <div className="flex items-start justify-between gap-2 mb-1.5">
                       <div className="min-w-0 flex-1">
-                        <div className="font-medium text-sm truncate">{r.name}</div>
+                        <div className="font-medium text-sm truncate">
+                          {r.name}
+                          {r.liste_type === "intern" && <Badge variant="outline" className="ml-1.5 text-[10px] px-1.5 py-0 align-middle font-normal text-muted-foreground">Egen liste</Badge>}
+                        </div>
                         {r.description && (
                           <div className="text-xs text-muted-foreground line-clamp-1">
                             {r.description}
@@ -343,7 +347,10 @@ function KontaktlisterOversigt() {
                           })
                         }
                       >
-                        <TableCell className="font-medium">{r.name}</TableCell>
+                        <TableCell className="font-medium">
+                          {r.name}
+                          {r.liste_type === "intern" && <Badge variant="outline" className="ml-2 text-[10px] px-1.5 py-0 align-middle font-normal text-muted-foreground">Egen liste</Badge>}
+                        </TableCell>
                         <TableCell className="text-muted-foreground max-w-xs truncate">
                           {r.description || "—"}
                         </TableCell>
@@ -480,7 +487,10 @@ function OpretListeDialog({
 }) {
   const [name, setName] = useState(navnForslag ?? "");
   const [purpose, setPurpose] = useState("");
-  const [ringere, setRingere] = useState<string[]>([]);
+  const [listeType, setListeType] = useState<"ringeliste" | "intern">("ringeliste");
+  const [valgteRingere, setRingere] = useState<string[]>([]);
+  // En egen liste har aldrig ringere – heller ikke hvis de blev valgt, før typen blev skiftet.
+  const ringere = listeType === "intern" ? [] : valgteRingere;
   const [sellers, setSellers] = useState<Seller[]>([]);
   const [responsibleSeller, setResponsibleSeller] = useState<string>("");
   const [step, setStep] = useState<1 | 2>(1);
@@ -629,6 +639,7 @@ function OpretListeDialog({
         description: purpose.trim() || null,
         purpose: purpose.trim() || null,
         created_by: userRes.user?.id,
+        liste_type: listeType,
         moede_modtager: moedeModtager,
         moede_saelger_user_id: (moedeModtager === "fast" ? fastSaelger : responsibleSeller) || null,
       } as any)
@@ -724,7 +735,21 @@ function OpretListeDialog({
               <Input value={name} onChange={(e) => setName(e.target.value)} />
             </div>
 
-            <RingerVaelger value={ringere} onChange={setRingere} />
+            <div className="space-y-2">
+              <Label>Listetype</Label>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="liste_type" checked={listeType === "ringeliste"} onChange={() => setListeType("ringeliste")} />
+                  Ringeliste
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="liste_type" checked={listeType === "intern"} onChange={() => setListeType("intern")} />
+                  Egen liste
+                </label>
+              </div>
+            </div>
+
+            {listeType === "ringeliste" && <RingerVaelger value={ringere} onChange={setRingere} />}
             {ringere.length > 0 && (
               <div className="space-y-2 rounded-md border p-3">
                 <Label>Møder går til</Label>

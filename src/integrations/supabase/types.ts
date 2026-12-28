@@ -1564,6 +1564,9 @@ export type Database = {
       }
       contact_list_assignments: {
         Row: {
+          anledning: string | null
+          anledning_dato: string | null
+          anledning_url: string | null
           antal_forsoeg: number
           assigned_to: string | null
           company_id: string
@@ -1573,6 +1576,7 @@ export type Database = {
           location_id: string | null
           next_action_note: string | null
           next_followup_date: string | null
+          oplaeg: string | null
           priority: Database["public"]["Enums"]["priority_level"]
           status: Database["public"]["Enums"]["assignment_status"]
           status_aarsag: string | null
@@ -1582,6 +1586,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          anledning?: string | null
+          anledning_dato?: string | null
+          anledning_url?: string | null
           antal_forsoeg?: number
           assigned_to?: string | null
           company_id: string
@@ -1591,6 +1598,7 @@ export type Database = {
           location_id?: string | null
           next_action_note?: string | null
           next_followup_date?: string | null
+          oplaeg?: string | null
           priority?: Database["public"]["Enums"]["priority_level"]
           status?: Database["public"]["Enums"]["assignment_status"]
           status_aarsag?: string | null
@@ -1599,6 +1607,9 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          anledning?: string | null
+          anledning_dato?: string | null
+          anledning_url?: string | null
           antal_forsoeg?: number
           assigned_to?: string | null
           company_id?: string
@@ -1608,6 +1619,7 @@ export type Database = {
           location_id?: string | null
           next_action_note?: string | null
           next_followup_date?: string | null
+          oplaeg?: string | null
           priority?: Database["public"]["Enums"]["priority_level"]
           status?: Database["public"]["Enums"]["assignment_status"]
           status_aarsag?: string | null
@@ -1653,6 +1665,7 @@ export type Database = {
           description: string | null
           id: string
           is_active: boolean
+          liste_type: string
           moede_modtager: string
           moede_saelger_user_id: string | null
           name: string
@@ -1665,6 +1678,7 @@ export type Database = {
           description?: string | null
           id?: string
           is_active?: boolean
+          liste_type?: string
           moede_modtager?: string
           moede_saelger_user_id?: string | null
           name: string
@@ -1676,6 +1690,7 @@ export type Database = {
           description?: string | null
           id?: string
           is_active?: boolean
+          liste_type?: string
           moede_modtager?: string
           moede_saelger_user_id?: string | null
           name?: string
@@ -6472,6 +6487,14 @@ export type Database = {
         }[]
       }
       import_visma_product_master: { Args: { _data: Json }; Returns: Json }
+      interne_emner_overlap: {
+        Args: { _list: string }
+        Returns: {
+          company_id: string
+          liste_navn: string
+          status: string
+        }[]
+      }
       is_admin: { Args: { _user_id: string }; Returns: boolean }
       is_consumable_group: { Args: { _group: string }; Returns: boolean }
       is_offentlig_kunde: {

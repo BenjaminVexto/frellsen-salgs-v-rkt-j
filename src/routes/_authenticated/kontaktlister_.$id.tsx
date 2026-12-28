@@ -53,6 +53,7 @@ import { AgentFilter } from "@/components/kontaktliste/agent-filter";
 import { TilfoejEmner } from "@/components/kontaktliste/tilfoej-emner";
 import { KundetjekStatistik } from "@/components/kontaktliste/kundetjek-statistik";
 import { matcherAgent, type AgentFilter as AgentValg } from "@/lib/agent-code";
+import { OplaegDialog, sikkerKildeUrl } from "@/components/kontaktliste/oplaeg-dialog";
 
 export const Route = createFileRoute("/_authenticated/kontaktlister_/$id")({
   head: () => ({ meta: [
@@ -104,6 +105,10 @@ type Row = {
   agent_code: string | null;
   tilfoejet_af_ringer: boolean;
   tilfoejet_agent_code: string | null;
+  anledning: string | null;
+  anledning_url: string | null;
+  anledning_dato: string | null;
+  oplaeg: string | null;
   kontakter: { id: string; navn: string; titel: string | null; telefon: string | null; email: string | null }[];
   priority: PriorityLevel;
   next_followup_date: string | null;
@@ -142,7 +147,10 @@ function KontaktlisteDetalje() {
     name: string;
     description: string | null;
     purpose: string | null;
+    liste_type: string | null;
   } | null>(null);
+  const [overlap, setOverlap] = useState<Map<string, string>>(new Map());
+  const [oplaegRow, setOplaegRow] = useState<Row | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -170,14 +178,14 @@ function KontaktlisteDetalje() {
     const [{ data: listData }, assigns] = await Promise.all([
       supabase
         .from("contact_lists")
-        .select("name, description, purpose")
+        .select("name, description, purpose, liste_type")
         .eq("id", id)
         .maybeSingle(),
       hentAlle<any>((f, t) =>
         supabase
           .from("contact_list_assignments")
           .select(
-            "id, company_id, status, status_aarsag, antal_forsoeg, priority, next_followup_date, next_action_note, assigned_to, location_id, tilfoejet_af_ringer, tilfoejet_agent_code, companies(name, city, employees, customer_type, phone, email, website, address, zip)",
+            "id, company_id, status, status_aarsag, antal_forsoeg, priority, next_followup_date, next_action_note, assigned_to, location_id, tilfoejet_af_ringer, tilfoejet_agent_code, anledning, anledning_url, anledning_dato, oplaeg, companies(name, city, employees, customer_type, phone, email, website, address, zip)",
           )
           .eq("contact_list_id", id)
           .order("id")
@@ -185,6 +193,11 @@ function KontaktlisteDetalje() {
       ).catch((e) => { toast.error("Kunne ikke hente listen: " + (e?.message ?? e)); return [] as any[]; }),
     ]);
     setList(listData as any);
+    // Egne lister: vis om emnet også står på en af bureauets aktive ringelister
+    if ((listData as any)?.liste_type === "intern") {
+      const { data: ov } = await (supabase as any).rpc("interne_emner_overlap", { _list: id });
+      setOverlap(new Map(((ov ?? []) as any[]).map((o) => [o.company_id as string, o.liste_navn as string])));
+    } else setOverlap(new Map());
     // Seneste aktivitet pr. virksomhed uanset kilde (samme kilde for alle roller)
     const { data: senesteData } = await (supabase as any).rpc("tm_seneste_aktivitet", { _list: id });
     const noteMap = new Map<string, { note: string | null; at: string; bruger: string | null; agent_code: string | null }>(
@@ -273,6 +286,10 @@ function KontaktlisteDetalje() {
       agent_code: noteMap.get(a.company_id)?.agent_code ?? null,
       tilfoejet_af_ringer: !!a.tilfoejet_af_ringer,
       tilfoejet_agent_code: a.tilfoejet_agent_code ?? null,
+      anledning: a.anledning ?? null,
+      anledning_url: a.anledning_url ?? null,
+      anledning_dato: a.anledning_dato ?? null,
+      oplaeg: a.oplaeg ?? null,
       kontakter: alleKontakter.get(a.company_id) ?? [],
       priority: a.priority,
       next_followup_date: a.next_followup_date,
@@ -333,6 +350,7 @@ function KontaktlisteDetalje() {
   const ensSaelgerNavn = skjulSaelgerKolonne && ensSaelgerId ? rows[0].seller_name : null;
 
   const today = new Date().toISOString().slice(0, 10);
+  const erIntern = list?.liste_type === "intern";
 
   const filtered = useMemo(() => {
     let arr = rows;
@@ -480,7 +498,7 @@ function KontaktlisteDetalje() {
         <ArrowLeft className="h-4 w-4 mr-1" /> Tilbage til kontaktlister
       </Button>
 
-      {isAdmin && list && <BureauPanel listId={id} refreshKey={statRefresh} />}
+      {isAdmin && list && <BureauPanel listId={id} refreshKey={statRefresh} intern={erIntern} />}
 
       {loading ? (
         <div className="p-12 flex justify-center">
@@ -617,10 +635,11 @@ function KontaktlisteDetalje() {
           <Card className="overflow-auto max-h-[calc(100vh-260px)] [&>div]:overflow-visible">
               <Table
                 className="table-fixed"
-                style={{ minWidth: skjulSaelgerKolonne ? 980 : 1090 }}
+                style={{ minWidth: (skjulSaelgerKolonne ? 980 : 1090) + (erIntern ? 230 : 0) }}
               >
                 <colgroup>
                   <col className="w-[240px]" />
+                  {erIntern && <col className="w-[230px]" />}
                   <col className="w-[170px]" />
                   <col className="w-[170px]" />
                   <col className="w-[80px]" />
@@ -638,6 +657,7 @@ function KontaktlisteDetalje() {
                       sortDir={sortDir}
                       onSort={toggleSort}
                     />
+                    {erIntern && <TableHead>Anledning</TableHead>}
                     <TableHead>Telefon / e-mail</TableHead>
                     <TableHead>Kontaktperson</TableHead>
                     <SortableHead
@@ -671,7 +691,7 @@ function KontaktlisteDetalje() {
                   {filtered.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={skjulSaelgerKolonne ? 8 : 9}
+                        colSpan={(skjulSaelgerKolonne ? 8 : 9) + (erIntern ? 1 : 0)}
                         className="text-center text-sm text-muted-foreground py-12"
                       >
                         Ingen virksomheder matcher filtrene.
@@ -718,7 +738,34 @@ function KontaktlisteDetalje() {
                                 className="text-[10px] px-1.5 py-0 whitespace-nowrap shrink-0"
                               />
                             </div>
+                            {erIntern && overlap.has(r.company_id) && (
+                              <div className="mt-0.5 text-xs font-normal text-muted-foreground truncate" title={overlap.get(r.company_id)}>
+                                Også på ringeliste: {overlap.get(r.company_id)}
+                              </div>
+                            )}
                           </TableCell>
+                          {erIntern && (
+                            <TableCell className="text-xs align-top">
+                              {r.anledning ? (
+                                <div className="line-clamp-2 text-sm" title={r.anledning}>{r.anledning}</div>
+                              ) : !r.oplaeg ? (
+                                <span className="text-muted-foreground">—</span>
+                              ) : null}
+                              {(r.anledning_dato || sikkerKildeUrl(r.anledning_url)) && (
+                                <div className="mt-0.5 flex items-center gap-2 text-muted-foreground">
+                                  {r.anledning_dato && <span>{new Date(r.anledning_dato).toLocaleDateString("da-DK")}</span>}
+                                  {sikkerKildeUrl(r.anledning_url) && (
+                                    <a href={sikkerKildeUrl(r.anledning_url)!} target="_blank" rel="noreferrer" className="text-primary hover:underline">Kilde</a>
+                                  )}
+                                </div>
+                              )}
+                              {(r.oplaeg || r.anledning) && (
+                                <Button size="sm" variant="outline" className="mt-1.5 h-7 px-2.5 text-xs" onClick={() => setOplaegRow(r)}>
+                                  Oplæg
+                                </Button>
+                              )}
+                            </TableCell>
+                          )}
                           <TableCell className="text-sm align-top">
                             {(() => {
                               const n = telefonNumre(r.location_phone, r.company.phone);
@@ -823,6 +870,18 @@ function KontaktlisteDetalje() {
           }}
           onClose={() => setUdfaldRow(null)}
           onDone={() => { setUdfaldRow(null); setStatRefresh((n) => n + 1); void load(); }}
+        />
+      )}
+
+      {oplaegRow && (
+        <OplaegDialog
+          virksomhed={oplaegRow.company.name}
+          anledning={oplaegRow.anledning}
+          anledningUrl={oplaegRow.anledning_url}
+          anledningDato={oplaegRow.anledning_dato}
+          oplaeg={oplaegRow.oplaeg}
+          kontakt={oplaegRow.kontakt}
+          onClose={() => setOplaegRow(null)}
         />
       )}
 

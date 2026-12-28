@@ -15,7 +15,7 @@ const sb = supabase as any;
 const ROLLE: Record<string, string> = { telemarketing: "Bureau", saelger: "Sælger", admin: "Admin" };
 
 /** Admin: bureau-opsætning og opkaldsoverblik på en kontaktliste. */
-export function BureauPanel({ listId, refreshKey = 0 }: { listId: string; refreshKey?: number }) {
+export function BureauPanel({ listId, refreshKey = 0, intern = false }: { listId: string; refreshKey?: number; intern?: boolean }) {
   const tm = useTmBrugere();
   const [ringere, setRingere] = useState<string[]>([]);
   const [modtager, setModtager] = useState<"distrikt" | "fast">("distrikt");
@@ -95,9 +95,9 @@ export function BureauPanel({ listId, refreshKey = 0 }: { listId: string; refres
 
   return (
     <Card className="p-4 mb-4 space-y-4">
-      <div className="flex items-center gap-2"><Phone className="h-4 w-4" /><h2 className="font-semibold">Telemarketing</h2></div>
+      <div className="flex items-center gap-2"><Phone className="h-4 w-4" /><h2 className="font-semibold">{intern ? "Opkald og møder" : "Telemarketing"}</h2></div>
       <div className="grid gap-4 md:grid-cols-2">
-        <RingerVaelger value={ringere} onChange={gemRingere} />
+        {!intern && <RingerVaelger value={ringere} onChange={gemRingere} />}
         <div className="space-y-2">
           <Label>Møder går til</Label>
           <Select value={modtager} onValueChange={(v) => gemModtager(v as any, saelger)}>

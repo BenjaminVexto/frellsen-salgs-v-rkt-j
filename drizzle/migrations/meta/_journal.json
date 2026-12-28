@@ -1191,6 +1191,13 @@
       "when": 1795446427966,
       "tag": "0169_bonus_laast_maaned_endelig",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798472589170,
+      "tag": "0170_kontaktlister_interne_emner",
+      "breakpoints": true
     }
   ]
 }

@@ -12,7 +12,11 @@ export type RingelisteInfo = {
   dato: string | null;
   listeNavn: string | null;
   ringere: string[];
+  /** 'intern' = egen liste (ikke bureauets ringeliste). Mangler = ringeliste. */
+  listeType?: ListeType;
 };
+
+export type ListeType = "ringeliste" | "intern";
 
 export type RingelisteMaerke = {
   tekst: string;
@@ -27,6 +31,24 @@ export type RingelisteMaerke = {
 
 export function udledRingelisteMaerke(info: RingelisteInfo): RingelisteMaerke | null {
   const dato = info.dato ? format(new Date(info.dato), "d. MMM", { locale: da }) : null;
+  if (info.listeType === "intern") {
+    // Egne emner: tæller aldrig som "På ringeliste" og aldrig som booket via ringeliste.
+    const egen = (tekst: string, graa = false): RingelisteMaerke => ({ tekst, graa, booket: false, aktiv: false, tooltip: info.listeNavn ?? "" });
+    switch (info.status) {
+      case "ny":
+      case "skal_kontaktes":
+        return egen("Eget emne · Ikke kontaktet");
+      case "ring_igen":
+        return egen(`Eget emne · Kontakt igen${dato ? ` ${dato}` : ""}`);
+      case "ikke_interesseret":
+        return egen(`Eget emne · Ikke interesseret${dato ? ` ${dato}` : ""}`, true);
+      case "moede_booket":
+      case "møde_booket":
+        return egen("Eget emne · Møde booket");
+      default:
+        return null;
+    }
+  }
   const tooltip = [info.listeNavn, info.ringere.join(", ")].filter(Boolean).join(" · ");
   switch (info.status) {
     case "ny":
@@ -37,6 +59,7 @@ export function udledRingelisteMaerke(info: RingelisteInfo): RingelisteMaerke | 
     case "ikke_interesseret":
       return { tekst: `Ringeliste · Ikke interesseret${dato ? ` ${dato}` : ""}`, graa: true, booket: false, aktiv: false, tooltip };
     case "moede_booket":
+    case "møde_booket":
       return { tekst: "Booket via ringeliste", graa: false, booket: true, aktiv: false, tooltip };
     default:
       return null;
@@ -50,17 +73,28 @@ type AssignmentRow = {
   contact_list_id: string;
 };
 
-/** Vælger nyeste tildeling pr. virksomhed og slår listenavn + ringere op. */
+/**
+ * Vælger én tildeling pr. virksomhed og slår listenavn + ringere op.
+ * Står virksomheden både på en ringeliste og en egen liste, vinder ringelisten; ellers nyeste.
+ */
 export function bygRingelisteMap(
   assignments: AssignmentRow[],
   listeNavne: Map<string, string>,
   ringerePrListe: Map<string, string[]>,
+  listeTyper: Map<string, ListeType> = new Map(),
 ): Map<string, RingelisteInfo> {
   const map = new Map<string, RingelisteInfo>();
   for (const a of assignments) {
+    const listeType: ListeType = listeTyper.get(a.contact_list_id) === "intern" ? "intern" : "ringeliste";
     const cur = map.get(a.company_id);
-    if (cur && cur.dato && a.updated_at <= cur.dato) continue;
+    if (cur) {
+      const curType = cur.listeType ?? "ringeliste";
+      if (curType !== listeType) {
+        if (listeType === "intern") continue;
+      } else if (cur.dato && a.updated_at <= cur.dato) continue;
+    }
     map.set(a.company_id, {
+      listeType,
       status: a.status,
       dato: a.updated_at,
       listeNavn: listeNavne.get(a.contact_list_id) ?? null,
@@ -104,12 +138,16 @@ export async function hentRingelisteMap(
   // Listenavne
   const listeIds = [...new Set(assignments.map((a) => a.contact_list_id))];
   const listeNavne = new Map<string, string>();
+  const listeTyper = new Map<string, ListeType>();
   for (let i = 0; i < listeIds.length; i += 200) {
     const { data } = await supabase
       .from("contact_lists")
-      .select("id, name")
+      .select("id, name, liste_type")
       .in("id", listeIds.slice(i, i + 200));
-    (data ?? []).forEach((l: any) => listeNavne.set(l.id, l.name));
+    (data ?? []).forEach((l: any) => {
+      listeNavne.set(l.id, l.name);
+      listeTyper.set(l.id, l.liste_type === "intern" ? "intern" : "ringeliste");
+    });
   }
 
   // Ringere pr. liste → navne fra profiles
@@ -139,5 +177,5 @@ export async function hentRingelisteMap(
     ringerePrListe.set(r.contact_list_id, arr);
   }
 
-  return bygRingelisteMap(assignments, listeNavne, ringerePrListe);
+  return bygRingelisteMap(assignments, listeNavne, ringerePrListe, listeTyper);
 }
