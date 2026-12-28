@@ -47,6 +47,7 @@ import { Route as AuthenticatedAdminSalesbotRouteImport } from './routes/_authen
 import { Route as AuthenticatedAdminSalgskortRouteImport } from './routes/_authenticated/admin.salgskort'
 import { Route as AuthenticatedAdminSoesterkontiRouteImport } from './routes/_authenticated/admin.soesterkonti'
 import { Route as AuthenticatedAdminTilbudskatalogRouteImport } from './routes/_authenticated/admin.tilbudskatalog'
+import { Route as AuthenticatedAdminUgensEmnerRouteImport } from './routes/_authenticated/admin.ugens-emner'
 import { Route as AuthenticatedAftalerIndexRouteImport } from './routes/_authenticated/aftaler.index'
 import { Route as AuthenticatedAftalerIdRouteImport } from './routes/_authenticated/aftaler.$id'
 import { Route as AuthenticatedKontaktlisterIdRouteImport } from './routes/_authenticated/kontaktlister_.$id'
@@ -290,6 +291,12 @@ const AuthenticatedAdminTilbudskatalogRoute =
     path: '/admin/tilbudskatalog',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAdminUgensEmnerRoute =
+  AuthenticatedAdminUgensEmnerRouteImport.update({
+    id: '/admin/ugens-emner',
+    path: '/admin/ugens-emner',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAftalerIndexRoute =
   AuthenticatedAftalerIndexRouteImport.update({
     id: '/aftaler/',
@@ -474,6 +481,7 @@ export interface FileRoutesByFullPath {
   '/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
+  '/admin/ugens-emner': typeof AuthenticatedAdminUgensEmnerRoute
   '/aftaler/$id': typeof AuthenticatedAftalerIdRoute
   '/kontaktlister/$id': typeof AuthenticatedKontaktlisterIdRoute
   '/profil/password': typeof AuthenticatedProfilPasswordRoute
@@ -537,6 +545,7 @@ export interface FileRoutesByTo {
   '/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
+  '/admin/ugens-emner': typeof AuthenticatedAdminUgensEmnerRoute
   '/aftaler/$id': typeof AuthenticatedAftalerIdRoute
   '/kontaktlister/$id': typeof AuthenticatedKontaktlisterIdRoute
   '/profil/password': typeof AuthenticatedProfilPasswordRoute
@@ -603,6 +612,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/_authenticated/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/_authenticated/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
+  '/_authenticated/admin/ugens-emner': typeof AuthenticatedAdminUgensEmnerRoute
   '/_authenticated/aftaler/$id': typeof AuthenticatedAftalerIdRoute
   '/_authenticated/kontaktlister_/$id': typeof AuthenticatedKontaktlisterIdRoute
   '/_authenticated/profil/password': typeof AuthenticatedProfilPasswordRoute
@@ -669,6 +679,7 @@ export interface FileRouteTypes {
     | '/admin/salgskort'
     | '/admin/soesterkonti'
     | '/admin/tilbudskatalog'
+    | '/admin/ugens-emner'
     | '/aftaler/$id'
     | '/kontaktlister/$id'
     | '/profil/password'
@@ -732,6 +743,7 @@ export interface FileRouteTypes {
     | '/admin/salgskort'
     | '/admin/soesterkonti'
     | '/admin/tilbudskatalog'
+    | '/admin/ugens-emner'
     | '/aftaler/$id'
     | '/kontaktlister/$id'
     | '/profil/password'
@@ -797,6 +809,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/salgskort'
     | '/_authenticated/admin/soesterkonti'
     | '/_authenticated/admin/tilbudskatalog'
+    | '/_authenticated/admin/ugens-emner'
     | '/_authenticated/aftaler/$id'
     | '/_authenticated/kontaktlister_/$id'
     | '/_authenticated/profil/password'
@@ -1113,6 +1126,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminTilbudskatalogRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/admin/ugens-emner': {
+      id: '/_authenticated/admin/ugens-emner'
+      path: '/admin/ugens-emner'
+      fullPath: '/admin/ugens-emner'
+      preLoaderRoute: typeof AuthenticatedAdminUgensEmnerRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/aftaler/': {
       id: '/_authenticated/aftaler/'
       path: '/aftaler'
@@ -1349,6 +1369,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAdminSalgskortRoute: typeof AuthenticatedAdminSalgskortRoute
   AuthenticatedAdminSoesterkontiRoute: typeof AuthenticatedAdminSoesterkontiRoute
   AuthenticatedAdminTilbudskatalogRoute: typeof AuthenticatedAdminTilbudskatalogRoute
+  AuthenticatedAdminUgensEmnerRoute: typeof AuthenticatedAdminUgensEmnerRoute
   AuthenticatedAftalerIdRoute: typeof AuthenticatedAftalerIdRoute
   AuthenticatedKontaktlisterIdRoute: typeof AuthenticatedKontaktlisterIdRoute
   AuthenticatedProfilPasswordRoute: typeof AuthenticatedProfilPasswordRoute
@@ -1392,6 +1413,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminSalgskortRoute: AuthenticatedAdminSalgskortRoute,
   AuthenticatedAdminSoesterkontiRoute: AuthenticatedAdminSoesterkontiRoute,
   AuthenticatedAdminTilbudskatalogRoute: AuthenticatedAdminTilbudskatalogRoute,
+  AuthenticatedAdminUgensEmnerRoute: AuthenticatedAdminUgensEmnerRoute,
   AuthenticatedAftalerIdRoute: AuthenticatedAftalerIdRoute,
   AuthenticatedKontaktlisterIdRoute: AuthenticatedKontaktlisterIdRoute,
   AuthenticatedProfilPasswordRoute: AuthenticatedProfilPasswordRoute,

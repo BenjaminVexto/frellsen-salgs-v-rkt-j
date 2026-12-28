@@ -1275,6 +1275,41 @@
       "when": 1798491664900,
       "tag": "0181_salesbot_agent_1a_ugens_emner",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1798492209096,
+      "tag": "0182_ugens_emner_grundlag_hurtigere",
+      "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1798492378303,
+      "tag": "0183_ugens_emner_grundlag_adresseindeks",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1798492446512,
+      "tag": "0184_ugens_emner_grundlag_dialog_samlet",
+      "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1798492524345,
+      "tag": "0185_ugens_emner_grundlag_uden_jit",
+      "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1798492669094,
+      "tag": "0186_ugens_emner_grundlag_ringeliste_hurtig",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER FUNCTION public.ugens_emner_grundlag() SET jit TO off;
