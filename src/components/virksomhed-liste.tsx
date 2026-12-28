@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CustomerStatusBadge } from "@/components/customer-status-info";
 import { SegmentBadge } from "@/components/binding-status-badge";
+import { KamBadge } from "@/components/kam-badge";
+import { gruppeFaellesKam } from "@/lib/kam";
 import { adresseNoegle } from "@/lib/adresse-grupper";
 import { kr, CvrStatusMaerke, type CvrGruppeInfo, type ListeItem } from "@/components/cvr-gruppe";
 import { parseSegment3 } from "@/lib/customer-segment-mapping";
@@ -29,9 +31,9 @@ export type SortKey = "navn" | "oms" | "status";
 export type Sort = { key: SortKey; dir: 1 | -1 } | null;
 
 const COLS_ADMIN =
-  "grid-cols-[1.25rem_minmax(0,1fr)_auto] md:grid-cols-[1.25rem_minmax(0,2.2fr)_minmax(0,1.6fr)_5.5rem_minmax(0,1fr)_7.5rem_13rem]";
+  "grid-cols-[1.25rem_minmax(0,1fr)_auto] md:grid-cols-[1.25rem_minmax(0,2.2fr)_minmax(0,1.6fr)_5.5rem_minmax(0,1fr)_7.5rem_15rem]";
 const COLS =
-  "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_5.5rem_minmax(0,1fr)_7.5rem_13rem]";
+  "grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_5.5rem_minmax(0,1fr)_7.5rem_15rem]";
 
 const VIS_ANTAL = 25;
 
@@ -46,6 +48,8 @@ type Props = {
   ekstraLinje: (r: CompanyRow) => ReactNode;
   grupper: Map<string, CvrGruppeInfo> | undefined;
   ringelisteMap?: Map<string, RingelisteInfo>;
+  /** KAM-navnet for kontoen (samme regel som kortet); null for udbudskunder og konti uden KAM. */
+  kamNavn?: (r: CompanyRow) => string | null;
   aabne: Set<string>;
   toggleGruppe: (cvr: string) => void;
   sort: Sort;
@@ -95,7 +99,8 @@ export function VirksomhedListe(p: Props) {
     );
   };
 
-  const kontoRaekke = (r: CompanyRow, opts: { under?: boolean; skjulSegment?: boolean; hit?: boolean } = {}) => {
+  const kontoRaekke = (r: CompanyRow, opts: { under?: boolean; skjulSegment?: boolean; skjulKam?: boolean; hit?: boolean } = {}) => {
+    const kam = opts.skjulKam ? null : (p.kamNavn?.(r) ?? null);
     const checked = p.selected.has(r.id);
     const oms = kontoOms(r, p.omsMap);
     const nyt = r.customer_type === "nyt_emne";
@@ -153,6 +158,7 @@ export function VirksomhedListe(p: Props) {
           )}
           <RingelisteBadge info={p.ringelisteMap?.get(r.id)} className="text-[10px]" />
           {!opts.skjulSegment && <SegmentBadge segment3={r.customer_segment_3} size="sm" kompakt />}
+          {kam && <KamBadge navn={kam} size="sm" />}
           <CustomerStatusBadge type={r.customer_type as any} />
         </div>
       </div>
@@ -199,7 +205,7 @@ function GruppeRaekke({
   p: Props;
   cols: string;
   udfoldet: boolean;
-  kontoRaekke: (r: CompanyRow, o?: { under?: boolean; skjulSegment?: boolean; hit?: boolean }) => ReactNode;
+  kontoRaekke: (r: CompanyRow, o?: { under?: boolean; skjulSegment?: boolean; skjulKam?: boolean; hit?: boolean }) => ReactNode;
 }) {
   const [vis, setVis] = useState(VIS_ANTAL);
   const [visAlle, setVisAlle] = useState(false);
@@ -217,6 +223,8 @@ function GruppeRaekke({
   const fællesSeg = ["40", "45"].includes(segKode(bedste.customer_segment_3) ?? "") && konti.every((k) => segKode(k.customer_segment_3) === segKode(bedste.customer_segment_3))
     ? bedste.customer_segment_3
     : null;
+  // KAM: vises én gang på gruppen, når alle konti har samme KAM; ellers på de enkelte konti.
+  const fællesKam = p.kamNavn ? gruppeFaellesKam(konti.map((k) => p.kamNavn!(k))) : null;
   const antal = info?.antal_konti ?? konti.length;
   const aktive = info?.aktive ?? konti.filter((k) => k.customer_type === "aktiv_kunde").length;
   const adresser = new Set(konti.map((k) => `${k.zip ?? ""}|${adresseNoegle(k.address) ?? k.id}`)).size;
@@ -269,12 +277,13 @@ function GruppeRaekke({
         <div className="hidden md:block text-right tabular-nums">{kr(oms)}</div>
         <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap [&>*]:shrink-0">
           {fællesSeg && <SegmentBadge segment3={fællesSeg} size="sm" kompakt />}
+          {fællesKam && <KamBadge navn={fællesKam} size="sm" />}
           <CustomerStatusBadge type={(info?.bedste_status ?? bedste.customer_type) as any} />
         </div>
       </div>
       {udfoldet && (
         <div className="divide-y divide-border/60">
-          {visteKonti.slice(0, vis).map((k) => kontoRaekke(k, { under: true, skjulSegment: !!fællesSeg, hit: it.hits.has(k.id) && it.hits.size < konti.length }))}
+          {visteKonti.slice(0, vis).map((k) => kontoRaekke(k, { under: true, skjulSegment: !!fællesSeg, skjulKam: !!fællesKam, hit: it.hits.has(k.id) && it.hits.size < konti.length }))}
           {visteKonti.length > vis && (
             <div className="pl-10 py-1.5">
               <Button size="sm" variant="ghost" onClick={() => setVis((v) => v + VIS_ANTAL * 2)}>

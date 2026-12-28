@@ -1,6 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { hentKamListe } from "@/lib/kam.functions";
+import { kamOpslag } from "@/lib/kam";
+import { useServerFn } from "@tanstack/react-start";
 import { cvrNorm, cvrGrupperQuery, type CvrGruppeInfo, type ListeItem } from "@/components/cvr-gruppe";
 import { VirksomhedListe, paenBy, statusRang, type Sort } from "@/components/virksomhed-liste";
 import { supabase } from "@/integrations/supabase/client";
@@ -194,6 +197,15 @@ function VirksomhederListe() {
 
   // CVR-grupper: konti med samme (normaliserede) CVR vises som én række.
   const grupperQ = useQuery(cvrGrupperQuery);
+  // KAM-mærket: ét samlet kald til hele listen; hentes på ny, hver gang listen åbnes.
+  const hentKam = useServerFn(hentKamListe);
+  const kamQ = useQuery({ queryKey: ["kam-liste"], queryFn: () => hentKam(), staleTime: 0, refetchOnMount: "always" });
+  const kamNavn = useMemo(() => {
+    if (!kamQ.data) return undefined;
+    const slaaOp = kamOpslag(kamQ.data.aftaler, kamQ.data.rows, kamQ.data.navne);
+    return (r: (typeof rows)[number]) =>
+      slaaOp({ id: r.id, cvr: r.cvr, segment1: r.customer_segment_1 ?? null, segment2: r.customer_segment_2, segment3: r.customer_segment_3 ?? null });
+  }, [kamQ.data]);
   const [aabneGrupper, setAabneGrupper] = useState<Set<string>>(new Set());
   const grundItems = useMemo(() => {
     const alleIGruppe = new Map<string, typeof rows>();
@@ -550,6 +562,7 @@ function VirksomhederListe() {
               ekstraLinje={lokHitLinje}
               grupper={grupperQ.data}
               ringelisteMap={ringelisteMap}
+              kamNavn={kamNavn}
               aabne={aabneGrupper}
               toggleGruppe={(cvr) =>
                 setAabneGrupper((prev) => {

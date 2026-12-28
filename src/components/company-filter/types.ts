@@ -9,6 +9,7 @@ export type CompanyRow = {
   municipality: string | null;
   customer_type: string;
   sources: string[] | null;
+  customer_segment_1?: string | null;
   customer_segment_2: string | null;
   customer_segment_3?: string | null;
   afdeling_nr?: number | null;

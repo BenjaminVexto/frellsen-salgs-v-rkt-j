@@ -109,3 +109,32 @@ export function unikkeKandidater(profiler: KamKandidat[]): { liste: { id: string
   liste.sort((a, b) => a.full_name.localeCompare(b.full_name, "da"));
   return { liste, alias };
 }
+
+export type KamListeKonto = KamKonto & { segment3: string | null };
+
+/**
+ * KAM-navnet pr. konto til virksomhedslisten, med præcis samme regel og prioritet som kortet (findKam).
+ * Udbudskunder (kundesegment 3 = 40) får aldrig "KAM". Svaret huskes pr. nøgle, så store lister ikke bliver langsomme.
+ */
+export function kamOpslag(aftaler: AftaleKam[], rows: KamRaekke[], navne: Record<string, string>): (konto: KamListeKonto) => string | null {
+  const husk = new Map<string, string | null>();
+  return (konto) => {
+    if (erUdbudskunde(konto.segment3)) return null;
+    const n = virksomhedNoegle(konto);
+    const noegle = `${n.niveau}:${n.noegle}|${kpKode(konto.segment1) ?? ""}|${kpKode(konto.segment2) ?? ""}`;
+    if (husk.has(noegle)) return husk.get(noegle)!;
+    const f = findKam(konto, aftaler, rows);
+    const navn = f ? (navne[f.userId]?.trim() || "Uden navn") : null;
+    husk.set(noegle, navn);
+    return navn;
+  };
+}
+
+/**
+ * CVR-gruppen viser ét KAM-mærke, når ALLE gruppens konti har samme KAM; så gentages det ikke på kontiene under.
+ * Har kun nogle en KAM, eller er der forskellige, vises mærket på de enkelte konti (svaret er null).
+ */
+export function gruppeFaellesKam(navne: (string | null)[]): string | null {
+  const foerste = navne[0] ?? null;
+  return foerste && navne.every((n) => n === foerste) ? foerste : null;
+}

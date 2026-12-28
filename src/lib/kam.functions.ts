@@ -48,6 +48,23 @@ export const hentKamOversigt = createServerFn({ method: "GET" })
     return { grupper, navne: await navne(sb, [...grupper.map((r) => r.kam_user_id), ...aftaler.map((a) => a.ansvarlig_id)]) };
   });
 
+/**
+ * Alt, virksomhedslisten skal bruge for at vise KAM-mærket på hver række – hentet i ét kald og regnet ud i browseren
+ * med samme regel som kortet (kamOpslag). Læses med brugerens egen adgang; bureauet får intet.
+ */
+export const hentKamListe = createServerFn({ method: "GET" })
+  .middleware([kraevIntern])
+  .handler(async ({ context }) => {
+    const sb = context.supabase as any;
+    const { hentAlle } = await import("@/lib/hent-alle");
+    const [rows, aftaler] = await Promise.all([
+      hentAlle<KamRaekke>((fra, til) => sb.from("kam_tildeling").select("niveau, noegle, kam_user_id").order("niveau").order("noegle").range(fra, til)),
+      hentAftaler(sb),
+    ]);
+    const medKam = aftaler.filter((a) => a.ansvarlig_id);
+    return { rows, aftaler: medKam, navne: await navne(sb, [...rows.map((r) => r.kam_user_id), ...medKam.map((a) => a.ansvarlig_id)]) };
+  });
+
 /** Hvem der kan vælges som KAM (kun administrator). Samme navn vises én gang; se unikkeKandidater. */
 export const listKamKandidater = createServerFn({ method: "GET" })
   .middleware([kraevIntern])

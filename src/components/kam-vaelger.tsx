@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { listKamKandidater } from "@/lib/kam.functions";
 import { cn } from "@/lib/utils";
+import { KamBadge } from "@/components/kam-badge";
 
 const INGEN = "__ingen";
 
@@ -34,7 +35,7 @@ export function KamVaelger({
     queryFn: () => hent() as Promise<{ liste: { id: string; full_name: string }[]; alias: Record<string, string> }>,
     staleTime: 5 * 60 * 1000,
   });
-  if (!kanRette) return navn ? <span className={cn("text-xs text-muted-foreground whitespace-nowrap", className)}>KAM: {navn}</span> : null;
+  if (!kanRette) return navn ? <KamBadge navn={navn} visNavn /> : null;
   const liste = q.data?.liste ?? [];
   const valgt = vaerdi ? (q.data?.alias[vaerdi] ?? vaerdi) : INGEN;
   // Er den gemte person ikke længere på listen (fx deaktiveret), vises navnet stadig.

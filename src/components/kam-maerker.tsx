@@ -8,7 +8,8 @@ import { SegmentBadge } from "@/components/binding-status-badge";
 import { KamVaelger } from "@/components/kam-vaelger";
 import { getVirksomhedKam, saetKam, type VirksomhedKam } from "@/lib/kam.functions";
 import { aftaleMaerke } from "@/lib/aftale-visma";
-import { erUdbudskunde, kamMaerke } from "@/lib/kam";
+import { erUdbudskunde } from "@/lib/kam";
+import { KamBadge } from "@/components/kam-badge";
 import { cn } from "@/lib/utils";
 
 function useVirksomhedKam(companyId: string) {
@@ -21,9 +22,17 @@ function useVirksomhedKam(companyId: string) {
 }
 
 /**
- * Mærkerne øverst på virksomhedskortet: "KAM: navn" (udbudskunder: "Udbud: navn", aldrig begge) og aftalens navn
- * fra Visma. KAM er kun et mærke – den tildelte sælger står uændret.
+ * De grå mærker på virksomhedskortet: "Udbud: navn" og aftalens navn fra Visma. "KAM: navn" står kun ét sted:
+ * øverst ved kundestatus (KamTopMaerke). KAM er kun et mærke – den tildelte sælger står uændret.
  */
+export function KamTopMaerke({ companyId, segment3 }: { companyId: string; segment3: string | null | undefined }) {
+  const q = useVirksomhedKam(companyId);
+  const navn = q.data?.kam?.navn ?? null;
+  // Udbudskunder får aldrig teksten "KAM"; personen står i mærket "Udbud: navn".
+  if (!navn || erUdbudskunde(segment3)) return null;
+  return <KamBadge navn={navn} visNavn data-testid="kam-maerke" />;
+}
+
 export function KamMaerker({
   companyId,
   segment1,
@@ -42,16 +51,10 @@ export function KamMaerker({
   const navn = q.data?.kam?.navn ?? null;
   const udbud = erUdbudskunde(segment3);
   const aftale = aftaleMaerke(segment1, segment2);
-  const tekst = kamMaerke(navn, segment3);
   const segment = <SegmentBadge segment3={segment3} person={udbud ? navn : null} />;
   const indhold = (
     <>
       {segment}
-      {!udbud && tekst && (
-        <Badge variant="outline" className="bg-primary/10 text-foreground border-primary/30 font-medium" data-testid="kam-maerke">
-          {tekst}
-        </Badge>
-      )}
       {aftale && (
         <Link
           to={aftale.niveau === "kp2" ? "/aftaler/kp2/$code" : "/aftaler/kp1/$code"}
@@ -68,7 +71,7 @@ export function KamMaerker({
   );
   if (className === undefined) return indhold;
   const harSegment = udbud || /^\s*45\s*\[/.test(String(segment3 ?? ""));
-  if (!harSegment && !tekst && !aftale) return null;
+  if (!harSegment && !aftale) return null;
   return <div className={cn("flex flex-wrap gap-1.5", className)}>{indhold}</div>;
 }
 
@@ -93,6 +96,7 @@ export function VirksomhedKamVaelger({ companyId }: { companyId: string }) {
           await gem({ data: { maal: { type: "virksomhed", company_id: companyId }, kam_user_id: id } });
           // Valget gælder hele CVR-nummeret: opfrisk alle åbne virksomhedskort.
           await qc.invalidateQueries({ queryKey: ["virksomhed-kam"] });
+          await qc.invalidateQueries({ queryKey: ["kam-liste"] });
           toast.success(id ? "KAM er gemt" : "KAM er fjernet");
         } catch (e) {
           toast.error(e instanceof Error ? e.message : "Kunne ikke gemme KAM");

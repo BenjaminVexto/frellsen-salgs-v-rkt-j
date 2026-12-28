@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cvrNorm, findKam, gruppeKam, kamGemMaal, kamMaerke, unikkeKandidater, virksomhedNoegle, type AftaleKam, type KamKonto, type KamRaekke } from "./kam";
+import { cvrNorm, findKam, gruppeFaellesKam, kamOpslag, gruppeKam, kamGemMaal, kamMaerke, unikkeKandidater, virksomhedNoegle, type AftaleKam, type KamKonto, type KamRaekke } from "./kam";
 import { aftaleAntal, aftaleMaerke, aftaleVismaNavn, erGenerelKode, gruppeNavn, kodeTekst, vismaIndeks, type GruppePar } from "./aftale-visma";
 import { undertrykkelseForKunde, type AftaleRegel } from "./master-agreement";
 
@@ -154,5 +154,48 @@ describe("valglisten", () => {
     ]);
     expect(ud.liste).toEqual([{ id: "ny", full_name: "Benjamin Eriksson" }, { id: "c", full_name: "Claus Wolsing" }]);
     expect(ud.alias).toEqual({ gammel: "ny" });
+  });
+});
+
+describe("KAM-mærket på virksomhedslisten", () => {
+  const navne = { u1: "Claus Wolsing", u2: "Benjamin Eriksson" };
+  const rows: KamRaekke[] = [{ niveau: "cvr", noegle: "12345678", kam_user_id: "u1" }];
+  const aftaler: AftaleKam[] = [{ id: "a1", kp1_code: null, kp2_code: "43", ansvarlig_id: "u2" }];
+  const slaaOp = kamOpslag(aftaler, rows, navne);
+  const konto = (o: Partial<{ id: string; cvr: string | null; segment1: string | null; segment2: string | null; segment3: string | null }>) => ({
+    id: "k1", cvr: null, segment1: null, segment2: null, segment3: null, ...o,
+  });
+
+  it("kunde med KAM på CVR (som FUJIFILM) får KAM-navnet på alle konti med samme CVR", () => {
+    expect(slaaOp(konto({ id: "k1", cvr: "12345678" }))).toBe("Claus Wolsing");
+    expect(slaaOp(konto({ id: "k2", cvr: "DK 12 34 56 78" }))).toBe("Claus Wolsing");
+  });
+
+  it("kunde med KAM via aftalen (som Meyers, KP2 43)", () => {
+    expect(slaaOp(konto({ cvr: "87654321", segment2: "43 [Meyers]" }))).toBe("Benjamin Eriksson");
+  });
+
+  it("KAM på virksomheden går forud for aftalens KAM, som på kortet", () => {
+    expect(slaaOp(konto({ cvr: "12345678", segment2: "43 [Meyers]" }))).toBe("Claus Wolsing");
+  });
+
+  it("udbudskunde (kundesegment 3 = 40) får aldrig KAM-mærke, heller ikke med KAM på CVR", () => {
+    expect(slaaOp(konto({ cvr: "12345678", segment3: "40 [Offentlige udbud]" }))).toBeNull();
+    expect(slaaOp(konto({ cvr: "12345678", segment3: "45 [Offentlige aftale kunder]" }))).toBe("Claus Wolsing");
+  });
+
+  it("kunde uden KAM får intet mærke", () => {
+    expect(slaaOp(konto({ cvr: "11111111", segment2: "197 [X]" }))).toBeNull();
+  });
+
+  it("CVR-gruppe: samme KAM på alle konti vises én gang på gruppen", () => {
+    expect(gruppeFaellesKam(["Claus Wolsing", "Claus Wolsing"])).toBe("Claus Wolsing");
+  });
+
+  it("CVR-gruppe: forskellige KAM, eller kun nogle med KAM, vises på de enkelte konti", () => {
+    expect(gruppeFaellesKam(["Claus Wolsing", "Benjamin Eriksson"])).toBeNull();
+    expect(gruppeFaellesKam(["Claus Wolsing", null])).toBeNull();
+    expect(gruppeFaellesKam([null, null])).toBeNull();
+    expect(gruppeFaellesKam([])).toBeNull();
   });
 });

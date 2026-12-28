@@ -89,7 +89,7 @@ import { cn } from "@/lib/utils";
 import type { Database } from "@/integrations/supabase/types";
 import { SourceBadges } from "@/components/source-badges";
 import { AfdelingBadge } from "@/components/afdeling-badge";
-import { KamMaerker, VirksomhedKamVaelger } from "@/components/kam-maerker";
+import { KamMaerker, KamTopMaerke, VirksomhedKamVaelger } from "@/components/kam-maerker";
 import { gruppeNavn } from "@/lib/aftale-visma";
 import { CustomerCategoryBadge } from "@/components/customer-category-badge";
 import { paenBy } from "@/components/virksomhed-liste";
@@ -482,11 +482,14 @@ function VirksomhedsKort() {
             <div className="bg-muted rounded-md p-2">
               <Building2 className="h-5 w-5" />
             </div>
-            <div className="flex flex-col items-end gap-1">
-              <CustomerStatusBadge
-                type={company.customer_type}
-                variant={(customerTypeVariant[company.customer_type] as any) ?? "outline"}
-              />
+            <div className="flex flex-col items-end gap-1 min-w-0">
+              <div className="flex flex-wrap items-center justify-end gap-1">
+                <CustomerStatusBadge
+                  type={company.customer_type}
+                  variant={(customerTypeVariant[company.customer_type] as any) ?? "outline"}
+                />
+                <KamTopMaerke companyId={company.id} segment3={(company as any).customer_segment_3} />
+              </div>
               <RingelisteBadge info={ringelisteInfo} />
             </div>
             {(company as any).kreditspaerret && <Badge variant="destructive">Spærret</Badge>}
@@ -807,10 +810,13 @@ function VirksomhedsKort() {
 
       <div className="md:hidden mb-4" data-testid="company-mobile-header">
         <div className="space-y-3">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_fit-content(60%)] items-start gap-2">
             <h1 className="min-w-0 break-words text-lg font-semibold leading-tight">{company.name}</h1>
-            <div className="flex flex-col items-end gap-1 shrink-0">
-              <CustomerStatusBadge type={company.customer_type} variant={(customerTypeVariant[company.customer_type] as any) ?? "outline"} />
+            <div className="flex flex-col items-end gap-1 min-w-0">
+              <div className="flex flex-wrap items-center justify-end gap-1">
+                <CustomerStatusBadge type={company.customer_type} variant={(customerTypeVariant[company.customer_type] as any) ?? "outline"} />
+                <KamTopMaerke companyId={company.id} segment3={(company as any).customer_segment_3} />
+              </div>
               <RingelisteBadge info={ringelisteInfo} />
             </div>
           </div>
@@ -858,11 +864,14 @@ function VirksomhedsKort() {
                 </span>
               )}
             </h1>
-            <div className="flex flex-col items-end gap-1 shrink-0">
-              <CustomerStatusBadge
-                type={company.customer_type}
-                variant={(customerTypeVariant[company.customer_type] as any) ?? "outline"}
-              />
+            <div className="flex flex-col items-end gap-1 shrink-0 max-w-[60%]">
+              <div className="flex flex-wrap items-center justify-end gap-1">
+                <CustomerStatusBadge
+                  type={company.customer_type}
+                  variant={(customerTypeVariant[company.customer_type] as any) ?? "outline"}
+                />
+                <KamTopMaerke companyId={company.id} segment3={(company as any).customer_segment_3} />
+              </div>
               <RingelisteBadge info={ringelisteInfo} />
               <AfdelingBadge afdelingNr={(company as any).afdeling_nr} />
             </div>
