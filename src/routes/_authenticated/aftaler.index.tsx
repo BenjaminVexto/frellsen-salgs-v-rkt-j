@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ import { format, parseISO, differenceInDays } from "date-fns";
 import { da } from "date-fns/locale";
 import {
   listAgreements,
+  listAnsvarligKandidater,
   createAgreement,
   updateAgreement,
   deleteAgreement,
@@ -74,6 +76,7 @@ type Agreement = {
   valid_to: string | null;
   is_public_sector: boolean;
   maskiner_folger_hovedaftale: boolean;
+  ansvarlig_id?: string | null;
   governing_party_name: string | null;
   governing_party_company_id: string | null;
   notes: string | null;
@@ -458,6 +461,15 @@ function AftalerPage() {
                             ? format(parseISO(r.til), "d/M yy", { locale: da })
                             : "∞"}
                         </span>
+                        {r.agreement?.maskiner_folger_hovedaftale && (
+                          <Badge
+                            variant="secondary"
+                            className="text-[10px] font-normal text-muted-foreground shrink-0 hidden sm:inline-flex"
+                            title="Maskinerne kører videre under hovedaftalen og vises ikke på sælgernes udløbslister."
+                          >
+                            Ingen kontakt ved maskinudløb
+                          </Badge>
+                        )}
                         {r.kp_label && (
                           <Badge
                             variant="outline"
@@ -614,6 +626,14 @@ export function EditDialog({
   const [validTo, setValidTo] = useState("");
   const [isPublic, setIsPublic] = useState(false);
   const [maskinerFolger, setMaskinerFolger] = useState(false);
+  const [ansvarligId, setAnsvarligId] = useState<string | null>(null);
+  const kandidaterFn = useServerFn(listAnsvarligKandidater);
+  const kandidaterQ = useQuery({
+    enabled: open,
+    queryKey: ["aftale-ansvarlig-kandidater"],
+    queryFn: () => kandidaterFn() as Promise<{ id: string; full_name: string }[]>,
+    staleTime: 5 * 60 * 1000,
+  });
   const [governingName, setGoverningName] = useState("");
   const [governingId, setGoverningId] = useState<string | null>(null);
   const [companySearch, setCompanySearch] = useState("");
@@ -633,6 +653,7 @@ export function EditDialog({
       setValidTo(agreement.valid_to ?? "");
       setIsPublic(agreement.is_public_sector);
       setMaskinerFolger(agreement.maskiner_folger_hovedaftale ?? false);
+      setAnsvarligId(agreement.ansvarlig_id ?? null);
       setGoverningName(agreement.governing_party_name ?? "");
       setGoverningId(agreement.governing_party_company_id ?? null);
       setNotes(agreement.notes ?? "");
@@ -644,6 +665,7 @@ export function EditDialog({
       setValidTo(initialValues?.valid_to ?? "");
       setIsPublic(initialValues?.is_public_sector ?? false);
       setMaskinerFolger(initialValues?.maskiner_folger_hovedaftale ?? false);
+      setAnsvarligId(null);
       setGoverningName(initialValues?.governing_party_name ?? "");
       setGoverningId(initialValues?.governing_party_company_id ?? null);
       setNotes(initialValues?.notes ?? "");
@@ -684,6 +706,7 @@ export function EditDialog({
       valid_to: validTo || null,
       is_public_sector: isPublic,
       maskiner_folger_hovedaftale: maskinerFolger,
+      ansvarlig_id: ansvarligId,
       governing_party_name: governingName.trim() || null,
       governing_party_company_id: governingId,
       notes: notes.trim() || null,
@@ -771,13 +794,37 @@ export function EditDialog({
                 htmlFor="maskiner-folger-hovedaftale"
                 className="cursor-pointer"
               >
-                Maskiner følger hovedaftalens udløb
+                Kontakt ikke kunden ved maskinudløb
               </Label>
               <p className="text-xs text-muted-foreground">
-                Maskiner hos kunder på denne aftale markeres først som
-                'udløber snart', når hovedaftalens slutdato nærmer sig.
+                Maskinerne kører videre under hovedaftalen og vises ikke på
+                sælgernes udløbslister.
               </p>
             </div>
+          </div>
+          <div>
+            <Label>Ansvarlig (valgfri)</Label>
+            <Select
+              value={ansvarligId ?? "ingen"}
+              onValueChange={(v) => setAnsvarligId(v === "ingen" ? null : v)}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Ingen ansvarlig" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ingen">Ingen ansvarlig</SelectItem>
+                {(kandidaterQ.data ?? []).map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.full_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {kandidaterQ.isError && (
+              <p className="text-xs text-destructive mt-1">
+                Kunne ikke hente brugerlisten.
+              </p>
+            )}
           </div>
           <div className="flex items-start gap-2 pt-1">
             <Checkbox

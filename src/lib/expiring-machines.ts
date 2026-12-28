@@ -109,16 +109,13 @@ export async function fetchExpiringMachines(
   );
   if (compById.size === 0) return [];
 
-  // 4b. Hovedaftale-undertrykkelse: maskiner hos kunder på en hovedaftale
-  //     tæller ikke som "udløber snart", før hovedaftalen selv nærmer sig udløb.
-  let suppression: SuppressionMap = {};
-  try {
-    suppression = (await getMasterAgreementSuppression({
-      data: { companyIds: Array.from(compById.keys()) },
-    })) as SuppressionMap;
-  } catch {
-    suppression = {};
-  }
+  // 4b. Hovedaftale-undertrykkelse: maskiner hos kunder, hvis aftale har
+  //     "Kontakt ikke kunden ved maskinudløb", vises aldrig her.
+  //     Fejler opslaget, kastes fejlen videre – ellers ville alle maskiner
+  //     stille blive vist som udløbende.
+  const suppression = (await getMasterAgreementSuppression({
+    data: { companyIds: Array.from(compById.keys()) },
+  })) as SuppressionMap;
 
   // 5. Byg detalje-rækker pr. maskine — bedste (nærmeste) udløbsdato i vinduet
   const details: ExpiringMachineDetail[] = [];
@@ -127,7 +124,7 @@ export async function fetchExpiringMachines(
     if (!loc) continue;
     const comp = compById.get(loc.company_id);
     if (!comp) continue;
-    if (isMachineWarningSuppressed(suppression[comp.id], in90S)) continue;
+    if (isMachineWarningSuppressed(suppression[comp.id])) continue;
     const e = enrBySerial.get(String(u.serial_no));
     if (!e) continue;
 

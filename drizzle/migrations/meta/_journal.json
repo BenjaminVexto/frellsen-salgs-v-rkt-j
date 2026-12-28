@@ -1205,6 +1205,13 @@
       "when": 1798473517129,
       "tag": "0171_en_aktiv_kontaktliste_pr_virksomhed",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1798474087527,
+      "tag": "0172_aftale_ansvarlig_og_lejemaskiner",
+      "breakpoints": true
     }
   ]
 }

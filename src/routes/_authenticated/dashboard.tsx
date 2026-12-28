@@ -37,6 +37,7 @@ import { PersonalGreeting } from "@/components/sales/personal-greeting";
 import { MyMonthZone } from "@/components/sales/my-month-zone";
 import { ChurningCustomersCard } from "@/components/sales/churning-customers-card";
 import { PasseretRytmeCard } from "@/components/sales/passeret-rytme-card";
+import { getMasterAgreementLines } from "@/lib/agreements.functions";
 import { fetchExpiringMachines, type ExpiringCustomerGroup, type ExpiringMachineDetail } from "@/lib/expiring-machines";
 import {
   getMachineAgreementStatuses,
@@ -315,6 +316,17 @@ function DashboardPage() {
     queryFn: () => fetchExpiringMachines(userId!, isAdmin),
   });
 
+  // Én linje pr. hovedaftale med "Kontakt ikke kunden ved maskinudløb", når
+  // aftalen selv er udløbet eller udløber inden for 180 dage. "Se som sælger"
+  // følger den valgte sælger; adgangen afgøres på serveren.
+  const aftaleLinjerFn = useServerFn(getMasterAgreementLines);
+  const seSomUserId = isImpersonating ? (effectiveUserId ?? null) : null;
+  const aftaleLinjerQuery = useQuery({
+    enabled: !!userId,
+    queryKey: ["dashboard-aftalelinjer", userId, seSomUserId],
+    queryFn: () => aftaleLinjerFn({ data: { seSomUserId } }),
+  });
+
 
 
 
@@ -395,7 +407,9 @@ function DashboardPage() {
       <div className="grid grid-cols-1 [&>*]:min-w-0 gap-4 md:gap-6 md:grid-cols-2 mb-6 md:mb-8 items-start">
         <ExpiringCustomersCard
           customers={expiringMachines}
-          loading={expiringMachinesQuery.isLoading}
+          loading={expiringMachinesQuery.isLoading || aftaleLinjerQuery.isLoading}
+          error={expiringMachinesQuery.isError || aftaleLinjerQuery.isError}
+          agreementLines={aftaleLinjerQuery.data ?? []}
           initialVisible={2}
         />
         {userId && <MineEmnerCard userId={userId} />}
@@ -750,13 +764,25 @@ function ExpiringCustomerRow({
   );
 }
 
+type AftaleLinje = {
+  agreementId: string;
+  agreementName: string;
+  validTo: string;
+  overskredet: boolean;
+  lejemaskiner: number;
+};
+
 function ExpiringCustomersCard({
   customers,
   loading,
+  error = false,
+  agreementLines = [],
   initialVisible = 2,
 }: {
   customers: ExpiringCustomerGroup[];
   loading: boolean;
+  error?: boolean;
+  agreementLines?: AftaleLinje[];
   initialVisible?: number;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -834,7 +860,18 @@ function ExpiringCustomersCard({
               Nuværende kunder – maskinaftale udløber
             </h2>
             <p className="text-xs text-muted-foreground">
-              {loading ? "Henter…" : `${count} ${count === 1 ? "kunde" : "kunder"}`}
+              {loading
+                ? "Henter…"
+                : error
+                  ? "Kunne ikke hentes"
+                  : [
+                      `${count} ${count === 1 ? "kunde" : "kunder"}`,
+                      agreementLines.length > 0
+                        ? `${agreementLines.length} ${agreementLines.length === 1 ? "hovedaftale" : "hovedaftaler"}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
             </p>
           </div>
         </div>
@@ -846,12 +883,48 @@ function ExpiringCustomersCard({
             <div className="h-10 bg-muted/60 rounded animate-pulse" />
             <div className="h-10 bg-muted/60 rounded animate-pulse" />
           </div>
-        ) : count === 0 ? (
+        ) : error ? (
+          <p className="text-sm text-destructive py-2" role="alert">
+            Udløbslisten kunne ikke hentes, så den vises ikke. Prøv at
+            genindlæse siden.
+          </p>
+        ) : count === 0 && agreementLines.length === 0 ? (
           <p className="text-sm text-muted-foreground py-2">
             Ingen maskinaftaler udløber inden for 90 dage.
           </p>
         ) : (
           <div>
+            {agreementLines.map((l) => (
+              <Link
+                key={l.agreementId}
+                to="/aftaler/$id"
+                params={{ id: l.agreementId }}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2.5 border-b last:border-b-0 hover:bg-muted/40 -mx-2 px-2 rounded"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-medium truncate">{l.agreementName}</div>
+                  <div className="text-xs text-muted-foreground">
+                    Hovedaftale · {l.lejemaskiner.toLocaleString("da-DK")}{" "}
+                    {l.lejemaskiner === 1 ? "lejemaskine" : "lejemaskiner"}
+                  </div>
+                </div>
+                <span
+                  className={`text-xs font-medium px-2 py-1 rounded shrink-0 ${
+                    l.overskredet
+                      ? "bg-destructive/10 text-destructive"
+                      : "bg-warning/15 text-warning-foreground"
+                  }`}
+                >
+                  {l.overskredet ? "Udløb" : "Udløber"}{" "}
+                  {format(parseISO(l.validTo), "d. MMM yyyy", { locale: da })}
+                </span>
+              </Link>
+            ))}
+            {count === 0 && (
+              <p className="text-xs text-muted-foreground pt-2">
+                Ingen maskinaftaler hos kunder udløber inden for 90 dage.
+              </p>
+            )}
             {visible.map((g) => (
               <ExpiringCustomerRow
                 key={g.companyId}

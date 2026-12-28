@@ -300,6 +300,7 @@ export type Database = {
         Row: {
           aftale_type: Database["public"]["Enums"]["agreement_type"]
           aftale_type_manuel: boolean
+          ansvarlig_id: string | null
           created_at: string
           created_by: string | null
           document_filename: string | null
@@ -321,6 +322,7 @@ export type Database = {
         Insert: {
           aftale_type?: Database["public"]["Enums"]["agreement_type"]
           aftale_type_manuel?: boolean
+          ansvarlig_id?: string | null
           created_at?: string
           created_by?: string | null
           document_filename?: string | null
@@ -341,6 +343,7 @@ export type Database = {
         Update: {
           aftale_type?: Database["public"]["Enums"]["agreement_type"]
           aftale_type_manuel?: boolean
+          ansvarlig_id?: string | null
           created_at?: string
           created_by?: string | null
           document_filename?: string | null
@@ -359,6 +362,13 @@ export type Database = {
           valid_to?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "agreements_ansvarlig_id_fkey"
+            columns: ["ansvarlig_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "agreements_created_by_fkey"
             columns: ["created_by"]
@@ -5965,6 +5975,13 @@ export type Database = {
           salesperson_no: string
           virksomhedsnavn: string
           zip_norm: string
+        }[]
+      }
+      aftale_lejemaskiner: {
+        Args: { _ids: string[] }
+        Returns: {
+          agreement_id: string
+          antal: number
         }[]
       }
       aktive_saelgere: {

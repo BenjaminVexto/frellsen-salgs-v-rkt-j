@@ -3,6 +3,13 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  aftaleLinjeSynlig,
+  aftaleLinjeVises,
+  undertrykkelseForKunde,
+  type AftaleRegel,
+  type SuppressionMap,
+} from "@/lib/master-agreement";
 
 async function ensureAdmin(userId: string) {
   const { data, error } = await supabaseAdmin
@@ -28,6 +35,7 @@ const baseInput = {
   valid_to: z.string().nullable().optional(),
   is_public_sector: z.boolean(),
   maskiner_folger_hovedaftale: z.boolean().optional(),
+  ansvarlig_id: z.string().uuid().nullable().optional(),
   governing_party_name: z.string().trim().max(255).nullable().optional(),
   governing_party_company_id: z.string().uuid().nullable().optional(),
   notes: z.string().max(5000).nullable().optional(),
@@ -89,6 +97,7 @@ export const createAgreement = createServerFn({ method: "POST" })
         valid_to: data.valid_to ?? null,
         is_public_sector: data.is_public_sector,
         maskiner_folger_hovedaftale: data.maskiner_folger_hovedaftale ?? false,
+        ansvarlig_id: data.ansvarlig_id ?? null,
         governing_party_name: data.governing_party_name ?? null,
         governing_party_company_id: data.governing_party_company_id ?? null,
         notes: data.notes ?? null,
@@ -129,6 +138,7 @@ export const updateAgreement = createServerFn({ method: "POST" })
         valid_to: rest.valid_to ?? null,
         is_public_sector: rest.is_public_sector,
         maskiner_folger_hovedaftale: rest.maskiner_folger_hovedaftale ?? false,
+        ansvarlig_id: rest.ansvarlig_id ?? null,
         governing_party_name: rest.governing_party_name ?? null,
         governing_party_company_id: rest.governing_party_company_id ?? null,
         notes: rest.notes ?? null,
@@ -274,7 +284,38 @@ export const getAgreement = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!row) throw new Error("Aftale ikke fundet");
-    return row;
+    let ansvarlig_navn: string | null = null;
+    if (row.ansvarlig_id) {
+      const { data: p } = await supabaseAdmin
+        .from("profiles")
+        .select("full_name")
+        .eq("id", row.ansvarlig_id)
+        .maybeSingle();
+      ansvarlig_navn = p?.full_name ?? null;
+    }
+    return { ...row, ansvarlig_navn };
+  });
+
+// Brugere, der kan vælges som ansvarlig for en aftale (kun admin).
+export const listAnsvarligKandidater = createServerFn({ method: "GET" })
+  .middleware([kraevIntern])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context.userId);
+    const { data: roller, error: rErr } = await supabaseAdmin
+      .from("user_roles")
+      .select("user_id")
+      .in("role", ["admin", "saelger", "salgssupport"]);
+    if (rErr) throw new Error(rErr.message);
+    const ids = Array.from(new Set((roller ?? []).map((r) => r.user_id)));
+    if (!ids.length) return [];
+    const { data, error } = await supabaseAdmin
+      .from("profiles")
+      .select("id, full_name")
+      .eq("is_active", true)
+      .in("id", ids)
+      .order("full_name", { ascending: true });
+    if (error) throw new Error(error.message);
+    return (data ?? []).map((p) => ({ id: p.id, full_name: p.full_name ?? "Uden navn" }));
   });
 
 export const listAgreementCompanies = createServerFn({ method: "POST" })
@@ -330,9 +371,10 @@ export const listAgreementCompanies = createServerFn({ method: "POST" })
   });
 
 // ============================================================
-// Hovedaftale-undertrykkelse: virksomheder på en aftale med
-// maskiner_folger_hovedaftale = true skal ikke give "udløber snart"-støj
-// på maskineniveau.
+// Hovedaftale-undertrykkelse: har kundens afgørende aftale hakket
+// "Kontakt ikke kunden ved maskinudløb" (maskiner_folger_hovedaftale),
+// holdes kundens maskiner altid ude af udløbslister og -advarsler.
+// Reglen (KP2 før KP1) ligger i src/lib/master-agreement.ts.
 // ============================================================
 export const getMasterAgreementSuppression = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
@@ -340,46 +382,94 @@ export const getMasterAgreementSuppression = createServerFn({ method: "POST" })
     z.object({ companyIds: z.array(z.string().uuid()).max(5000) }).parse(input),
   )
   .handler(async ({ data }) => {
-    const result: Record<
-      string,
-      { agreementId: string; agreementName: string; validTo: string | null }
-    > = {};
+    const result: SuppressionMap = {};
     if (!data.companyIds.length) return result;
 
+    // Også aftaler uden hak: en KP2-aftale uden hak slår en KP1-aftale med hak.
     const { data: agreements, error: aErr } = await supabaseAdmin
       .from("agreements")
-      .select("id, name, kp1_code, valid_to")
-      .eq("maskiner_folger_hovedaftale", true);
+      .select("id, name, kp1_code, kp2_code, valid_to, maskiner_folger_hovedaftale");
     if (aErr) throw new Error(aErr.message);
-    const byKp1 = new Map<string, { id: string; name: string; valid_to: string | null }>();
-    for (const a of (agreements ?? []) as any[]) {
-      const code = a.kp1_code ? String(a.kp1_code).trim() : "";
-      if (!code) continue;
-      byKp1.set(code, { id: a.id, name: a.name, valid_to: a.valid_to ?? null });
-    }
-    if (byKp1.size === 0) return result;
+    const aftaler = (agreements ?? []) as AftaleRegel[];
+    if (!aftaler.some((a) => a.maskiner_folger_hovedaftale)) return result;
 
     const CHUNK = 200;
     for (let i = 0; i < data.companyIds.length; i += CHUNK) {
       const slice = data.companyIds.slice(i, i + CHUNK);
       const { data: companies, error: cErr } = await supabaseAdmin
         .from("companies")
-        .select("id, customer_segment_1")
+        .select("id, customer_segment_1, customer_segment_2")
         .in("id", slice);
       if (cErr) throw new Error(cErr.message);
       for (const c of (companies ?? []) as any[]) {
-        const kp1 = String(c.customer_segment_1 ?? "").match(/^(\d+)/)?.[1];
-        if (!kp1) continue;
-        const agr = byKp1.get(kp1);
-        if (!agr) continue;
-        result[c.id] = {
-          agreementId: agr.id,
-          agreementName: agr.name,
-          validTo: agr.valid_to,
-        };
+        const sup = undertrykkelseForKunde(
+          aftaler,
+          c.customer_segment_1,
+          c.customer_segment_2,
+        );
+        if (sup) result[c.id] = sup;
       }
     }
     return result;
+  });
+
+// Én linje pr. hovedaftale til forsidens udløbskort: aftaler med hakket sat
+// og en slutdato, der er overskredet eller ligger inden for 180 dage.
+// Ses af den ansvarlige og af admin; uden ansvarlig kun af admin.
+// seSomUserId bruges kun, når en admin "ser som" en sælger.
+export const getMasterAgreementLines = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((input: unknown) =>
+    z.object({ seSomUserId: z.string().uuid().nullable().optional() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { data: adminRow, error: rErr } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", context.userId)
+      .eq("role", "admin")
+      .maybeSingle();
+    if (rErr) throw new Error(rErr.message);
+    const callerErAdmin = !!adminRow;
+    const seSom =
+      callerErAdmin && data.seSomUserId && data.seSomUserId !== context.userId
+        ? data.seSomUserId
+        : null;
+    const viewerId = seSom ?? context.userId;
+    const viewerErAdmin = callerErAdmin && !seSom;
+
+    const { data: rows, error } = await supabaseAdmin
+      .from("agreements")
+      .select("id, name, valid_to, maskiner_folger_hovedaftale, ansvarlig_id")
+      .eq("maskiner_folger_hovedaftale", true)
+      .not("valid_to", "is", null)
+      .order("valid_to", { ascending: true });
+    if (error) throw new Error(error.message);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const synlige = ((rows ?? []) as any[]).filter(
+      (a) =>
+        aftaleLinjeVises(a, today) &&
+        aftaleLinjeSynlig(a.ansvarlig_id, viewerId, viewerErAdmin),
+    );
+    if (!synlige.length) return [];
+
+    const { data: antal, error: nErr } = await (supabaseAdmin as any).rpc(
+      "aftale_lejemaskiner",
+      { _ids: synlige.map((a) => a.id) },
+    );
+    if (nErr) throw new Error(nErr.message);
+    const antalPrAftale = new Map<string, number>(
+      ((antal ?? []) as any[]).map((r) => [r.agreement_id, Number(r.antal)]),
+    );
+
+    return synlige.map((a) => ({
+      agreementId: a.id as string,
+      agreementName: a.name as string,
+      validTo: a.valid_to as string,
+      overskredet: (a.valid_to as string) < today,
+      lejemaskiner: antalPrAftale.get(a.id) ?? 0,
+    }));
   });
 
 export const getAgreementByKp1 = createServerFn({ method: "POST" })

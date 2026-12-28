@@ -59,6 +59,8 @@ type Agreement = {
   valid_to: string | null;
   is_public_sector: boolean;
   maskiner_folger_hovedaftale: boolean;
+  ansvarlig_id?: string | null;
+  ansvarlig_navn?: string | null;
   governing_party_name: string | null;
   governing_party_company_id: string | null;
   notes: string | null;
@@ -171,6 +173,18 @@ function AgreementDetail() {
               ? format(parseISO(a.valid_to), "d. MMM yyyy", { locale: da })
               : "(ingen udløb)"}
           </div>
+          {a.ansvarlig_navn && (
+            <div>
+              <strong className="text-foreground">Ansvarlig:</strong> {a.ansvarlig_navn}
+            </div>
+          )}
+          {a.maskiner_folger_hovedaftale && (
+            <div>
+              <Badge variant="secondary" className="font-normal text-muted-foreground">
+                Ingen kontakt ved maskinudløb
+              </Badge>
+            </div>
+          )}
           {a.governing_party_name && (
             <div className="flex items-center gap-1.5">
               <Building2 className="h-3.5 w-3.5" />

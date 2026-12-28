@@ -38,6 +38,7 @@ import { getLocationSalesSummary } from "@/lib/sales.functions";
 import { getMasterAgreementSuppression } from "@/lib/agreements.functions";
 import {
   isMachineWarningSuppressed,
+  masterAgreementTekst,
   masterAgreementTooltip,
   type MasterAgreementSuppression,
   type SuppressionMap,
@@ -278,17 +279,14 @@ export function LokationerSektion({
       in90D.setDate(in90D.getDate() + 90);
       const in90S = in90D.toISOString().slice(0, 10);
 
-      // Hovedaftale-undertrykkelse: er virksomheden dækket, tælles maskinerne
-      // ikke som "udløber snart" før hovedaftalen selv nærmer sig udløb.
-      try {
-        const sup = (await getMasterAgreementSuppression({
-          data: { companyIds: [companyId] },
-        })) as SuppressionMap;
-        if (isMachineWarningSuppressed(sup[companyId], in90S)) {
-          return new Map<string, number>();
-        }
-      } catch {
-        // Ignorer — falder tilbage til normal advarsel
+      // Hovedaftale: har kundens aftale "Kontakt ikke kunden ved maskinudløb",
+      // tælles maskinerne aldrig som "udløber snart". Fejler opslaget, kastes
+      // fejlen videre, så kortet viser en fejl i stedet for falske advarsler.
+      const sup = (await getMasterAgreementSuppression({
+        data: { companyIds: [companyId] },
+      })) as SuppressionMap;
+      if (isMachineWarningSuppressed(sup[companyId])) {
+        return new Map<string, number>();
       }
 
       const locationIds = locations.map((l) => l.id);
@@ -1185,6 +1183,12 @@ export function LokationerSektion({
       )}
 
 
+      {expiringQ.isError && (
+        <div className="mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>Kunne ikke hente maskinudløb – prøv at genindlæse siden.</span>
+        </div>
+      )}
       {expiringTotal > 0 && (
         <div className="mb-3 rounded-md border border-amber-300 bg-amber-50">
           <button
@@ -1873,20 +1877,12 @@ function EquipmentBox({
   })();
   const masterAgreement: MasterAgreementSuppression | null =
     suppressionQ.data?.[location.company_id] ?? null;
-  const warningSuppressed = isMachineWarningSuppressed(masterAgreement, in90ISO);
+  const warningSuppressed = isMachineWarningSuppressed(masterAgreement);
+  // Uden svar på aftaleopslaget vises ingen udløbsadvarsler – ellers ville
+  // maskiner under en hovedaftale fejlagtigt blive markeret.
+  const suppressionKlar = suppressionQ.isSuccess;
   const isExpiringSoon = (enr?: EnrichmentInfo | null) => {
-    if (warningSuppressed) return false;
-    if (!enr) return false;
-    const b = enr.binding_ophor;
-    const h = enr.handlingsdato;
-    return (
-      (!!b && b >= todayISO && b <= in90ISO) ||
-      (!!h && h >= todayISO && h <= in90ISO)
-    );
-  };
-
-  /** Ville maskinen have udløst "udløber snart", hvis hovedaftalen ikke dækkede den? */
-  const isExpiringRaw = (enr?: EnrichmentInfo | null) => {
+    if (warningSuppressed || !suppressionKlar) return false;
     if (!enr) return false;
     const b = enr.binding_ophor;
     const h = enr.handlingsdato;
@@ -1953,12 +1949,6 @@ function EquipmentBox({
       ? 0
       : list.filter((u) => isExpiringSoon(u.serial_no ? enrichBySerial.get(u.serial_no.trim()) : null))
           .length;
-    const suppressedCount =
-      opts.isFilter || !warningSuppressed || !masterAgreement
-        ? 0
-        : list.filter((u) =>
-            isExpiringRaw(u.serial_no ? enrichBySerial.get(u.serial_no.trim()) : null),
-          ).length;
     // Unikke ejerskabs-mærkater i gruppen
     const ownerships = Array.from(
       new Map(
@@ -2003,16 +1993,6 @@ function EquipmentBox({
                       Udløber snart{expiringCount > 1 ? ` (${expiringCount})` : ""}
                     </Badge>
                   )}
-                  {suppressedCount > 0 && masterAgreement && (
-                    <Badge
-                      variant="secondary"
-                      className="text-xs"
-                      title={masterAgreementTooltip(masterAgreement)}
-                    >
-                      Følger hovedaftale
-                      {suppressedCount > 1 ? ` (${suppressedCount})` : ""}
-                    </Badge>
-                  )}
                 </>
               )}
             </div>
@@ -2048,8 +2028,6 @@ null
               const bindingPassed =
                 enr?.binding_ophor && enr.binding_ophor < today ? true : false;
               const expiringSoon = !opts.isFilter && isExpiringSoon(enr);
-              const followsMaster =
-                !opts.isFilter && warningSuppressed && !!masterAgreement && isExpiringRaw(enr);
               return (
                 <li key={u.id} className="px-2 py-1.5 text-muted-foreground">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -2058,15 +2036,6 @@ null
                     {expiringSoon && (
                       <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border-amber-300 text-[10px] px-1.5 py-0">
                         Udløber snart
-                      </Badge>
-                    )}
-                    {followsMaster && masterAgreement && (
-                      <Badge
-                        variant="secondary"
-                        className="text-[10px] px-1.5 py-0"
-                        title={masterAgreementTooltip(masterAgreement)}
-                      >
-                        Følger hovedaftale
                       </Badge>
                     )}
                     <span>
@@ -2105,7 +2074,15 @@ null
                           </div>
                         );
                       })()}
-                      {enr.binding_ophor &&
+                      {enr.binding_ophor && masterAgreement ? (
+                        <div
+                          className="text-muted-foreground"
+                          title={masterAgreementTooltip(masterAgreement)}
+                        >
+                          {bindingPassed ? "Binding udløb" : "Binding til"}{" "}
+                          {fmtDa(enr.binding_ophor)} · {masterAgreementTekst(masterAgreement)}
+                        </div>
+                      ) : enr.binding_ophor &&
                         (bindingPassed ? (
                           <div className="text-amber-700 font-medium">
                             Fri opsigelse (binding udløb {fmtDa(enr.binding_ophor)})
@@ -2166,6 +2143,11 @@ null
           </div>
         )}
       </div>
+      {suppressionQ.isError && (
+        <p className="text-xs text-destructive">
+          Kunne ikke hente aftaleoplysninger – udløbsadvarsler vises ikke.
+        </p>
+      )}
 
       {machines.length > 0 ? (
         <>
