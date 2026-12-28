@@ -37,6 +37,7 @@ export const Route = createFileRoute("/_authenticated/admin/salesbot")({
 
 const usd = (v: number) => `${v.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
 const KEY = ["salesbot-admin"];
+const MODELLER_ID = "modeller-og-priser";
 type Data = Awaited<ReturnType<typeof hentSalesbot>>;
 type AgentRaekke = Data["agenter"][number];
 
@@ -61,6 +62,16 @@ function SalesbotSide() {
     enabled: erAdmin,
     refetchInterval: (s) => ((s.state.data?.i_koe ?? 0) > 0 ? 5000 : false),
   });
+  const [modellerAabne, setModellerAabne] = useState(false);
+  // Fra advarslen på en agent: fold "Modeller og priser" ud, rul derned og flyt fokus dertil.
+  const visModeller = () => {
+    setModellerAabne(true);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(MODELLER_ID);
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+      el?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    });
+  };
 
   if (auth.loading) return null;
   if (!erAdmin) return <div className="p-6 text-sm text-muted-foreground">Kun administratorer har adgang til SalesBot.</div>;
@@ -81,12 +92,12 @@ function SalesbotSide() {
           <Card className="p-4">
             <h2 className="font-semibold mb-3">Agenter</h2>
             <div className="space-y-3">
-              {q.data.agenter.map((a) => <AgentKort key={a.kode} a={a} modeller={q.data.modeller} />)}
+              {q.data.agenter.map((a) => <AgentKort key={a.kode} a={a} modeller={q.data.modeller} visModeller={visModeller} />)}
             </div>
           </Card>
-          <ModelKort m={q.data.modeller} />
-          <ProfilKort d={q.data} />
           <Logkort d={q.data} />
+          <ProfilKort d={q.data} />
+          <ModelKort m={q.data.modeller} aaben={modellerAabne} setAaben={setModellerAabne} />
         </>
       )}
     </div>
@@ -176,7 +187,7 @@ function Hovedkort({ d }: { d: Data }) {
   );
 }
 
-function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: Data["modeller"] }) {
+function AgentKort({ a, modeller, visModeller }: { a: AgentRaekke; modeller: Data["modeller"]; visModeller: () => void }) {
   const { gem, gemmer } = useGem(useServerFn(gemSalesbotAgent));
   const [f, setF] = useState({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
   useEffect(() => {
@@ -197,18 +208,23 @@ function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: Data["modeller"]
   return (
     <Collapsible className="rounded-md border">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 p-3">
-        <CollapsibleTrigger className="group flex min-w-0 items-center gap-2 text-left">
-          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
-          <span className="min-w-0">
-            <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {a.bygget ? `${modelOverskriftFra(modeller, a.model)} · ${a.max_soegninger} søgninger · ${a.max_hentninger} hentninger` : "Ikke bygget endnu"}
+        <div className="min-w-0">
+          <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-2 text-left">
+            <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {a.bygget ? `${modelOverskriftFra(modeller, a.model)} · ${a.max_soegninger} søgninger · ${a.max_hentninger} hentninger` : "Ikke bygget endnu"}
+              </span>
             </span>
-            {a.bygget && gemtStatus !== "ok" && (
-              <span role="alert" className="block text-xs font-medium text-destructive">{MODEL_STATUS_TEKST[gemtStatus]}</span>
-            )}
-          </span>
-        </CollapsibleTrigger>
+          </CollapsibleTrigger>
+          {a.bygget && gemtStatus !== "ok" && (
+            <p role="alert" className="ml-6 mt-1 text-xs font-medium text-destructive">
+              {MODEL_STATUS_TEKST[gemtStatus]}{" "}
+              <button type="button" className="underline underline-offset-2 font-normal" onClick={visModeller}>Se modeller og priser</button>
+            </p>
+          )}
+        </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-xs text-muted-foreground">{a.bygget ? (a.aktiv ? "Tændt" : "Slukket") : "Ikke bygget endnu"}</span>
           <Switch
@@ -285,7 +301,7 @@ const PRISSIDE = "https://platform.claude.com/docs/en/about-claude/pricing";
 
 type PrisMaal = { id: string; navn: string; priser: ModelValg["priser"] | null };
 
-function ModelKort({ m }: { m: Data["modeller"] }) {
+function ModelKort({ m, aaben, setAaben }: { m: Data["modeller"]; aaben: boolean; setAaben: (v: boolean) => void }) {
   const hentIgen = useServerFn(opdaterSalesbotModeller);
   const qc = useQueryClient();
   const [gemmer, setGemmer] = useState(false);
@@ -316,10 +332,15 @@ function ModelKort({ m }: { m: Data["modeller"] }) {
     </li>
   );
   return (
-    <Card className="p-4">
+    <Card id={MODELLER_ID} className="p-4 scroll-mt-4">
+     <Collapsible open={aaben} onOpenChange={setAaben}>
+      <Foldehoved
+        titel="Modeller og priser"
+        kort={`${m.klar.length} klar til brug · ${m.manglerPris.length} mangler pris${m.udgaaede.length ? ` · ${m.udgaaede.length} findes ikke længere` : ""}`}
+      />
+      <CollapsibleContent className="pt-3">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
         <div className="min-w-0">
-          <h2 className="font-semibold">Modeller og priser</h2>
           <p className="text-sm text-muted-foreground">
             {m.kendt ? `Modellerne er hentet fra Claude ${tid(m.hentet) ?? ""}.` : "Viser modellerne med pris."} Priserne indtaster du selv – de hentes ikke fra Claude.
           </p>
@@ -336,9 +357,13 @@ function ModelKort({ m }: { m: Data["modeller"] }) {
         {m.klar.length + m.udgaaede.length === 0 && <li className="py-2 border-t text-sm text-muted-foreground">Ingen modeller har en pris endnu.</li>}
       </ul>
       {m.manglerPris.length > 0 && (
-        <>
-          <h3 className="mt-4 text-xs font-medium text-muted-foreground">Mangler pris</h3>
-          <ul>
+        <Collapsible className="mt-4">
+          <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
+            Mangler pris ({m.manglerPris.length})
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+          <ul className="mt-2">
             {m.manglerPris.map((v) => (
               <li key={v.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2 border-t">
                 <span className="min-w-0">
@@ -349,8 +374,11 @@ function ModelKort({ m }: { m: Data["modeller"] }) {
               </li>
             ))}
           </ul>
-        </>
+          </CollapsibleContent>
+        </Collapsible>
       )}
+      </CollapsibleContent>
+     </Collapsible>
       {maal && <PrisDialog key={maal.id} maal={maal} luk={() => setMaal(null)} />}
     </Card>
   );
@@ -419,6 +447,21 @@ function PrisDialog({ maal, luk }: { maal: PrisMaal; luk: () => void }) {
   );
 }
 
+/** Overskrift for et foldet afsnit: en rigtig knap, så det kan betjenes med Tab, Enter og mellemrum. */
+function Foldehoved({ titel, kort }: { titel: string; kort: string }) {
+  return (
+    <h2>
+      <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-2 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+        <span className="min-w-0">
+          <span className="block font-semibold">{titel}</span>
+          <span className="block truncate text-sm font-normal text-muted-foreground">{kort}</span>
+        </span>
+      </CollapsibleTrigger>
+    </h2>
+  );
+}
+
 function ProfilKort({ d }: { d: Data }) {
   const { gem, gemmer } = useGem(useServerFn(gemSalesbotProfil));
   const tom = { firma: "", maalgruppe: "", roller: "", budskaber: "", maa_ikke_loves: "", tone: "", naeste_skridt: "", afsender: "" };
@@ -428,11 +471,11 @@ function ProfilKort({ d }: { d: Data }) {
   useEffect(() => { setF(JSON.parse(noegle)); }, [noegle]);
   const aendret = JSON.stringify(f) !== noegle;
   return (
-    <Card className="p-4 space-y-3">
-      <div>
-        <h2 className="font-semibold">Profil</h2>
-        <p className="text-sm text-muted-foreground">Profilen sendes med til alle agenter.</p>
-      </div>
+    <Card className="p-4">
+     <Collapsible>
+      <Foldehoved titel="Profil" kort={(d.profil?.firma ?? "").split("\n")[0]?.trim() || "Ingen profil endnu"} />
+      <CollapsibleContent className="pt-3 space-y-3">
+      <p className="text-sm text-muted-foreground">Profilen sendes med til alle agenter.</p>
       <div className="grid gap-3 md:grid-cols-2">
         {PROFILFELTER.map((p) => (
           <div key={p.felt}>
@@ -442,6 +485,8 @@ function ProfilKort({ d }: { d: Data }) {
         ))}
       </div>
       <Button size="sm" disabled={!aendret || gemmer} onClick={() => void gem(f, "Profilen er gemt")}>Gem profil</Button>
+      </CollapsibleContent>
+     </Collapsible>
     </Card>
   );
 }
