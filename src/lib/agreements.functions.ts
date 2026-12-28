@@ -10,8 +10,11 @@ import {
   type AftaleRegel,
   type SuppressionMap,
 } from "@/lib/master-agreement";
-import { aftaleAntal, aftaleVismaNavn, kodeTekst } from "@/lib/aftale-visma";
-import { hentVismaIndeks } from "@/lib/aftale-visma.server";
+import { sikkertHak } from "@/lib/master-agreement";
+import { aftaleAntal, aftaleVismaNavn, kodeTekst, vismaIndeks, type GruppePar } from "@/lib/aftale-visma";
+import { hentGruppePar, hentVismaIndeks } from "@/lib/aftale-visma.server";
+import { erRenKp1Regel, erUdbudsaftale, prislisteKilde } from "@/lib/aftale-side";
+import { gruppeKam, type AftaleKam, type KamRaekke } from "@/lib/kam";
 
 async function ensureAdmin(userId: string) {
   const { data, error } = await supabaseAdmin
@@ -55,6 +58,90 @@ const kode = (v: string | null | undefined) => {
   return /^\d{1,6}$/.test(k) ? k : null;
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REGEL_FELTER = "id, name, kp1_code, kp2_code, valid_to, maskiner_folger_hovedaftale, maskinudloeb_afgjort";
+
+/** Hakket, som det gælder: på en række, der ikke er taget stilling til, er der intet hak. */
+const gaeldendeHak = (a: { maskiner_folger_hovedaftale?: boolean | null; maskinudloeb_afgjort?: boolean | null }) =>
+  a.maskinudloeb_afgjort !== false && !!a.maskiner_folger_hovedaftale;
+
+/** Aftalerækken for præcis disse koder (den ene eller begge). */
+async function findRaekke(k1: string | null, k2: string | null, felter = "*"): Promise<any | null> {
+  let q = supabaseAdmin.from("agreements").select(felter);
+  q = k1 ? q.eq("kp1_code", k1) : q.is("kp1_code", null);
+  q = k2 ? q.eq("kp2_code", k2) : q.is("kp2_code", null);
+  const { data, error } = await q.order("id").limit(1);
+  if (error) throw new Error(error.message);
+  return data?.[0] ?? null;
+}
+
+/**
+ * Opretter aftalerækken for en prisgruppe fra Visma. Sendes `hak` ikke med, har administratoren ikke taget stilling
+ * til "Kontakt ikke kunden ved maskinudløb": rækken oprettes som ikke afgjort og ændrer ingen udløbslister
+ * (afgoerendeAftale springer den over; det gemte hak er kun sikkertHak til ældre kode).
+ * Kaster databasefejlen videre, så kalderen kan se en dublet (kode 23505) – to hurtige klik giver aldrig to rækker.
+ */
+async function opretAftaleRaekke(p: {
+  id?: string;
+  k1: string | null;
+  k2: string | null;
+  userId: string;
+  hak?: boolean;
+  ansvarlig_id?: string | null;
+  felter?: Record<string, unknown>;
+  par?: GruppePar[];
+}): Promise<{ id: string; name: string }> {
+  const par = p.par ?? (await hentGruppePar());
+  const name = aftaleVismaNavn({ kp1_code: p.k1, kp2_code: p.k2, name: (p.felter?.["name"] as string | undefined) ?? null }, vismaIndeks(par));
+  const enkelt = !(p.k1 && p.k2);
+  const niveau = p.k2 ? "kp2" : "kp1";
+  let hak = p.hak ?? false;
+  if (p.hak === undefined) {
+    const { data: regler, error } = await supabaseAdmin.from("agreements").select(REGEL_FELTER);
+    if (error) throw new Error(error.message);
+    hak = sikkertHak({ kp1_code: p.k1, kp2_code: p.k2 }, (regler ?? []) as AftaleRegel[], par).hak;
+  }
+  // KAM for prisgruppen kan være gemt særskilt; den flyttes med over på rækken, så den ikke forsvinder.
+  let ansvarlig = p.ansvarlig_id;
+  if (ansvarlig === undefined) {
+    ansvarlig = null;
+    if (enkelt) {
+      const { data: t, error } = await (supabaseAdmin as any).from("kam_tildeling").select("kam_user_id").eq("niveau", niveau).eq("noegle", (p.k2 ?? p.k1)!).maybeSingle();
+      if (error) throw new Error(error.message);
+      ansvarlig = t?.kam_user_id ?? null;
+    }
+  }
+  const { felter = {} } = p;
+  const { data: row, error } = await supabaseAdmin
+    .from("agreements")
+    .insert({
+      ...(p.id ? { id: p.id } : {}),
+      ...felter,
+      name,
+      kp1_code: p.k1,
+      kp2_code: p.k2,
+      maskiner_folger_hovedaftale: hak,
+      maskinudloeb_afgjort: p.hak !== undefined,
+      ansvarlig_id: ansvarlig,
+      created_by: p.userId,
+    } as any)
+    .select("id")
+    .single();
+  if (error) throw error;
+  // KAM står nu på aftalerækken: ryd den særskilt gemte KAM for samme prisgruppe.
+  if (enkelt) await (supabaseAdmin as any).from("kam_tildeling").delete().eq("niveau", niveau).eq("noegle", (p.k2 ?? p.k1)!);
+  // Registrér i importhistorik, så oplysningerne kan fjernes derfra.
+  await supabaseAdmin.from("import_batches").insert({
+    kind: "agreement",
+    filename: `Aftale: ${name}`,
+    created_by: p.userId,
+    company_count: 0,
+    item_count: 1,
+    payload: { agreement_id: row.id } as any,
+  });
+  return { id: row.id, name };
+}
+
 // Aftalerækkerne med navn og antal konti fra Visma (KP1, KP2 eller begge; afløste konti tælles ikke).
 // Navnet udledes ved visning; det gemte navn ændres ikke.
 export const listAgreements = createServerFn({ method: "GET" })
@@ -71,6 +158,7 @@ export const listAgreements = createServerFn({ method: "GET" })
         const name = aftaleVismaNavn(a, idx);
         return {
           ...a,
+          maskiner_folger_hovedaftale: gaeldendeHak(a),
           name,
           aftale_type: a.aftale_type_manuel ? a.aftale_type : deriveAgreementTypeFromName(name),
           company_count: antal.konti,
@@ -104,42 +192,27 @@ export const createAgreement = createServerFn({ method: "POST" })
     const { data: f, error: fErr } = await findes.limit(1);
     if (fErr) throw new Error(fErr.message);
     if (f?.length) throw new Error("Aftalen findes allerede");
-    const idx = await hentVismaIndeks();
-    const name = aftaleVismaNavn({ kp1_code: k1, kp2_code: k2, name: data.name ?? null }, idx);
-    const { data: row, error } = await supabaseAdmin
-      .from("agreements")
-      .insert({
-        name,
-        kp1_code: k1,
-        kp2_code: k2,
-        valid_from: data.valid_from ?? null,
-        valid_to: data.valid_to ?? null,
-        is_public_sector: data.is_public_sector,
-        maskiner_folger_hovedaftale: data.maskiner_folger_hovedaftale ?? false,
-        ansvarlig_id: data.ansvarlig_id ?? null,
-        notes: data.notes ?? null,
-        created_by: context.userId,
-      })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-
-    // KAM står nu på aftalerækken: ryd den særskilt gemte KAM for samme prisgruppe.
-    if (!(k1 && k2)) {
-      await supabaseAdmin.from("kam_tildeling").delete().eq("niveau", k2 ? "kp2" : "kp1").eq("noegle", (k2 ?? k1)!);
+    try {
+      const row = await opretAftaleRaekke({
+        k1,
+        k2,
+        userId: context.userId,
+        // Uden hak i kaldet er der ikke taget stilling: rækken ændrer da ingen udløbslister.
+        hak: data.maskiner_folger_hovedaftale,
+        ansvarlig_id: data.ansvarlig_id,
+        felter: {
+          name: data.name,
+          valid_from: data.valid_from ?? null,
+          valid_to: data.valid_to ?? null,
+          is_public_sector: data.is_public_sector,
+          notes: data.notes ?? null,
+        },
+      });
+      return { id: row.id };
+    } catch (e: any) {
+      if (e?.code === "23505") throw new Error("Aftalen findes allerede");
+      throw new Error(e?.message ?? "Kunne ikke gemme");
     }
-
-    // Registrér i importhistorik så aftalen kan slettes derfra
-    await supabaseAdmin.from("import_batches").insert({
-      kind: "agreement",
-      filename: `Aftale: ${name}`,
-      created_by: context.userId,
-      company_count: 0,
-      item_count: 1,
-      payload: { agreement_id: row.id } as any,
-    });
-
-    return { id: row.id };
   });
 
 // Retter kun CRM'ets egne oplysninger. Navn og KP-koder kommer fra Visma og ændres aldrig herfra;
@@ -155,9 +228,13 @@ export const updateAgreement = createServerFn({ method: "POST" })
       valid_from: data.valid_from ?? null,
       valid_to: data.valid_to ?? null,
       is_public_sector: data.is_public_sector,
-      maskiner_folger_hovedaftale: data.maskiner_folger_hovedaftale ?? false,
       notes: data.notes ?? null,
     };
+    // Hakket ændres kun, når det sendes med – så er der taget stilling. Gyldighed, noter og KAM alene rører det aldrig.
+    if (data.maskiner_folger_hovedaftale !== undefined) {
+      patch["maskiner_folger_hovedaftale"] = data.maskiner_folger_hovedaftale;
+      patch["maskinudloeb_afgjort"] = true;
+    }
     if (data.ansvarlig_id !== undefined) patch["ansvarlig_id"] = data.ansvarlig_id;
     if (data.governing_party_name !== undefined) patch["governing_party_name"] = data.governing_party_name;
     if (data.governing_party_company_id !== undefined) patch["governing_party_company_id"] = data.governing_party_company_id;
@@ -190,12 +267,19 @@ export const deleteAgreement = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/**
+ * Uploader aftaledokumentet. Har aftalen ingen række endnu, oprettes den i samme handling – med dokumentet på fra
+ * første øjeblik, så der aldrig står en tom række tilbage, og som "ikke afgjort", så udløbslisterne ikke ændres.
+ * Filen lægges op FØR rækken røres; fejler noget, fjernes filen igen. To samtidige klik ender på samme række.
+ */
 export const uploadAgreementDocument = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
   .inputValidator((input: unknown) =>
     z
       .object({
-        agreement_id: z.string().uuid(),
+        agreement_id: z.string().uuid().optional(),
+        kp1_code: z.string().trim().max(50).nullable().optional(),
+        kp2_code: z.string().trim().max(50).nullable().optional(),
         filename: z.string().trim().min(1).max(255),
         file_base64: z.string().min(1),
       })
@@ -209,32 +293,58 @@ export const uploadAgreementDocument = createServerFn({ method: "POST" })
       throw new Error("Filen er for stor (max 10 MB)");
     }
 
-    const { data: existing } = await supabaseAdmin
-      .from("agreements")
-      .select("document_path")
-      .eq("id", data.agreement_id)
-      .maybeSingle();
-    if (existing?.document_path) {
-      await supabaseAdmin.storage.from(BUCKET).remove([existing.document_path]);
+    const k1 = kode(data.kp1_code);
+    const k2 = kode(data.kp2_code);
+    let raekke: { id: string; document_path: string | null } | null = null;
+    if (data.agreement_id) {
+      const { data: r, error } = await supabaseAdmin.from("agreements").select("id, document_path").eq("id", data.agreement_id).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!r) throw new Error("Aftalen blev ikke fundet");
+      raekke = r;
+    } else {
+      if (!k1 && !k2) throw new Error("Aftaler kommer kun fra Vismas prisgrupper");
+      raekke = await findRaekke(k1, k2, "id, document_path");
     }
 
+    const id = raekke?.id ?? crypto.randomUUID();
     const safeName = data.filename.replace(/[^\w.\-]+/g, "_");
-    const path = `${data.agreement_id}/${Date.now()}_${safeName}`;
-
+    const path = `${id}/${Date.now()}_${safeName}`;
     const { error: upErr } = await supabaseAdmin.storage
       .from(BUCKET)
       .upload(path, buffer, { contentType: "application/pdf", upsert: false });
     if (upErr) throw new Error(upErr.message);
 
-    const { error: dbErr } = await supabaseAdmin
-      .from("agreements")
-      .update({ document_path: path, document_filename: data.filename })
-      .eq("id", data.agreement_id);
-    if (dbErr) {
+    const dokument = { document_path: path, document_filename: data.filename };
+    const paaRaekke = async (rid: string) => {
+      const { data: r, error } = await supabaseAdmin.from("agreements").update(dokument).eq("id", rid).select("id");
+      if (error) throw new Error(error.message);
+      if (!r?.length) throw new Error("Aftalen blev ikke fundet");
+    };
+    let oprettet = false;
+    try {
+      if (raekke) {
+        await paaRaekke(raekke.id);
+      } else {
+        try {
+          await opretAftaleRaekke({ id, k1, k2, userId: context.userId, felter: dokument });
+          oprettet = true;
+        } catch (e: any) {
+          if (e?.code !== "23505") throw new Error(e?.message ?? "Kunne ikke gemme");
+          // Et andet klik nåede at oprette rækken: brug den, i stedet for at lave en til.
+          raekke = await findRaekke(k1, k2, "id, document_path");
+          if (!raekke) throw new Error("Kunne ikke gemme");
+          await paaRaekke(raekke.id);
+        }
+      }
+    } catch (e) {
       await supabaseAdmin.storage.from(BUCKET).remove([path]);
-      throw new Error(dbErr.message);
+      throw e;
     }
-    return { path };
+    // Det gamle dokument fjernes først, når det nye er på plads.
+    if (raekke?.document_path && raekke.document_path !== path) {
+      await supabaseAdmin.storage.from(BUCKET).remove([raekke.document_path]);
+    }
+    return { path, agreement_id: raekke?.id ?? id, oprettet };
   });
 
 export const getAgreementDocumentUrl = createServerFn({ method: "POST" })
@@ -314,7 +424,140 @@ export const getAgreement = createServerFn({ method: "POST" })
     }
     const idx = await hentVismaIndeks();
     const antal = aftaleAntal(row, idx);
-    return { ...row, name: aftaleVismaNavn(row, idx), kode_tekst: kodeTekst(row), ansvarlig_navn, company_count: antal.konti, active_count: antal.aktive };
+    return { ...row, maskiner_folger_hovedaftale: gaeldendeHak(row), name: aftaleVismaNavn(row, idx), kode_tekst: kodeTekst(row), ansvarlig_navn, company_count: antal.konti, active_count: antal.aktive };
+  });
+
+export type AftaleSideData = {
+  /** Aftalerækkens id – null, når der endnu ikke er gemt noget på aftalen i CRM'et. */
+  id: string | null;
+  name: string;
+  kp1_code: string | null;
+  kp2_code: string | null;
+  kode_tekst: string | null;
+  aftale_type: AgreementType;
+  konti: number;
+  aktive: number;
+  /** Offentlig udbudsaftale: feltet hedder "Udbud" i stedet for "KAM". */
+  udbud: boolean;
+  kam_id: string | null;
+  kam_navn: string | null;
+  valid_from: string | null;
+  valid_to: string | null;
+  notes: string | null;
+  is_public_sector: boolean;
+  maskiner_folger_hovedaftale: boolean;
+  maskinudloeb_afgjort: boolean;
+  governing_party_name: string | null;
+  governing_party_company_id: string | null;
+  document_path: string | null;
+  document_filename: string | null;
+  prislinjer: number;
+};
+
+/**
+ * Den fælles aftaleside. Samme svar, uanset om aftalen slås op på sin række (id) eller på sin prisgruppe i Visma,
+ * og uanset om der er gemt noget på den. Ukendt aftale giver null (siden viser "ikke fundet").
+ */
+export const getAftaleSide = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((input: unknown) =>
+    z.object({ id: z.string().optional(), niveau: z.enum(["kp1", "kp2"]).optional(), kode: z.string().optional() }).parse(input),
+  )
+  .handler(async ({ data }): Promise<AftaleSideData | null> => {
+    let row: any | null = null;
+    let k1: string | null = null;
+    let k2: string | null = null;
+    if (data.id !== undefined) {
+      if (!UUID.test(data.id)) return null;
+      const { data: r, error } = await supabaseAdmin.from("agreements").select("*").eq("id", data.id).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!r) return null;
+      row = r;
+      k1 = kode(r.kp1_code);
+      k2 = kode(r.kp2_code);
+    } else {
+      const k = kode(data.kode);
+      if (!k || !data.niveau) return null;
+      if (data.niveau === "kp2") k2 = k;
+      else k1 = k;
+      row = await findRaekke(k1, k2);
+    }
+    const koder = { kp1_code: k1, kp2_code: k2 };
+    const enkelt = !(k1 && k2);
+    const niveau = k2 ? "kp2" : "kp1";
+
+    const udbudQ = () => {
+      let q = supabaseAdmin.from("companies").select("id", { count: "exact", head: true }).is("afloest_af_company_id", null);
+      if (k1) q = q.or(kodeFilter("customer_segment_1", k1));
+      if (k2) q = q.or(kodeFilter("customer_segment_2", k2));
+      return q.or(kodeFilter("customer_segment_3", "40"));
+    };
+    const pris = prislisteKilde(koder);
+    const prisQ = async (): Promise<number> => {
+      if (!pris) return 0;
+      const kol = pris.niveau === "kp2" ? "kundeprisgruppe2" : "kundeprisgruppe1";
+      if (pris.niveau === "kp2") {
+        const { count, error } = await supabaseAdmin.from("agreement_pricing" as any).select("id", { count: "exact", head: true }).or(kodeFilter(kol, pris.kode)).eq("record_status", "aktiv");
+        if (error) throw new Error(error.message);
+        return count ?? 0;
+      }
+      // KP1-listen viser kun rene KP1-regler; tæl med samme regel som tabellen.
+      const { hentAlle } = await import("@/lib/hent-alle");
+      const linjer = await hentAlle<any>((fra, til) =>
+        supabaseAdmin.from("agreement_pricing" as any).select("id, fak_kundenr, kundeprisgruppe2").or(kodeFilter(kol, pris.kode)).eq("record_status", "aktiv").order("id").range(fra, til) as any,
+      );
+      return linjer.filter(erRenKp1Regel).length;
+    };
+
+    const [par, kamRows, kamAftaler, udbud40, prislinjer] = await Promise.all([
+      hentGruppePar(),
+      (supabaseAdmin as any).from("kam_tildeling").select("niveau, noegle, kam_user_id").in("niveau", ["kp1", "kp2"]).limit(1000),
+      supabaseAdmin.from("agreements").select("id, kp1_code, kp2_code, ansvarlig_id"),
+      udbudQ(),
+      prisQ(),
+    ]);
+    if (kamRows.error) throw new Error(kamRows.error.message);
+    if (kamAftaler.error) throw new Error(kamAftaler.error.message);
+    if (udbud40.error) throw new Error(udbud40.error.message);
+    const idx = vismaIndeks(par);
+    const antal = aftaleAntal(koder, idx);
+    const vismaNavn = (k2 ? idx.navn.kp2[k2] : null) ?? (k1 ? idx.navn.kp1[k1] : null) ?? null;
+    // En kode, der hverken findes i Visma eller i CRM'et, er ikke en aftale.
+    if (!row && !vismaNavn && !antal.konti) return null;
+    const name = vismaNavn ?? (row ? aftaleVismaNavn(row, idx) : `Kundeprisgruppe ${k2 ? 2 : 1} — ${k2 ?? k1}`);
+
+    const kamId = enkelt
+      ? gruppeKam(niveau, (k2 ?? k1)!, (kamAftaler.data ?? []) as AftaleKam[], (kamRows.data ?? []) as KamRaekke[])
+      : ((row?.ansvarlig_id as string | null) ?? null);
+    let kamNavn: string | null = null;
+    if (kamId) {
+      const { data: p } = await supabaseAdmin.from("profiles").select("full_name").eq("id", kamId).maybeSingle();
+      kamNavn = p?.full_name ?? "Uden navn";
+    }
+    return {
+      id: row?.id ?? null,
+      name,
+      kp1_code: k1,
+      kp2_code: k2,
+      kode_tekst: kodeTekst(koder),
+      aftale_type: row?.aftale_type_manuel ? row.aftale_type : deriveAgreementTypeFromName(name),
+      konti: antal.konti,
+      aktive: antal.aktive,
+      udbud: erUdbudsaftale(antal.konti, udbud40.count ?? 0),
+      kam_id: kamId,
+      kam_navn: kamNavn,
+      valid_from: row?.valid_from ?? null,
+      valid_to: row?.valid_to ?? null,
+      notes: row?.notes ?? null,
+      is_public_sector: !!row?.is_public_sector,
+      maskiner_folger_hovedaftale: row ? gaeldendeHak(row) : false,
+      maskinudloeb_afgjort: row ? row.maskinudloeb_afgjort !== false : false,
+      governing_party_name: row?.governing_party_name ?? null,
+      governing_party_company_id: row?.governing_party_company_id ?? null,
+      document_path: row?.document_path ?? null,
+      document_filename: row?.document_filename ?? null,
+      prislinjer,
+    };
   });
 
 // Konti på aftalen i Visma: via KP1-koden, KP2-koden – eller begge, når aftalen har begge (så skal begge passe).
@@ -322,15 +565,15 @@ export const getAgreement = createServerFn({ method: "POST" })
 export const listAgreementCompanies = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
   .inputValidator((input: unknown) =>
-    z.object({ id: z.string().uuid() }).parse(input),
+    z.object({ id: z.string().uuid().optional(), kp1_code: z.string().trim().max(50).nullable().optional(), kp2_code: z.string().trim().max(50).nullable().optional() }).parse(input),
   )
   .handler(async ({ data }) => {
-    const { data: agr, error: aErr } = await supabaseAdmin
-      .from("agreements")
-      .select("kp1_code, kp2_code")
-      .eq("id", data.id)
-      .maybeSingle();
-    if (aErr) throw new Error(aErr.message);
+    let agr: { kp1_code: string | null; kp2_code: string | null } | null = { kp1_code: data.kp1_code ?? null, kp2_code: data.kp2_code ?? null };
+    if (data.id) {
+      const { data: r, error: aErr } = await supabaseAdmin.from("agreements").select("kp1_code, kp2_code").eq("id", data.id).maybeSingle();
+      if (aErr) throw new Error(aErr.message);
+      agr = r;
+    }
     const k1 = kode(agr?.kp1_code);
     const k2 = kode(agr?.kp2_code);
     if (!k1 && !k2) return [];
@@ -385,10 +628,10 @@ export const getMasterAgreementSuppression = createServerFn({ method: "POST" })
     // Også aftaler uden hak: en KP2-aftale uden hak slår en KP1-aftale med hak.
     const { data: agreements, error: aErr } = await supabaseAdmin
       .from("agreements")
-      .select("id, name, kp1_code, kp2_code, valid_to, maskiner_folger_hovedaftale");
+      .select(REGEL_FELTER);
     if (aErr) throw new Error(aErr.message);
     const aftaler = (agreements ?? []) as AftaleRegel[];
-    if (!aftaler.some((a) => a.maskiner_folger_hovedaftale)) return result;
+    if (!aftaler.some(gaeldendeHak)) return result;
 
     const CHUNK = 200;
     for (let i = 0; i < data.companyIds.length; i += CHUNK) {
@@ -445,6 +688,7 @@ export const getMasterAgreementLines = createServerFn({ method: "POST" })
       .from("agreements")
       .select("id, name, kp1_code, kp2_code, valid_to, maskiner_folger_hovedaftale, ansvarlig_id")
       .eq("maskiner_folger_hovedaftale", true)
+      .eq("maskinudloeb_afgjort", true)
       .not("valid_to", "is", null)
       .order("valid_to", { ascending: true });
     if (error) throw new Error(error.message);

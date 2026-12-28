@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { erRenKp1Regel } from "@/lib/aftale-side";
 
 export type MatchSource = "kundenr" | "kp1+kp2" | "kp1" | "kp2";
 
@@ -230,11 +231,7 @@ async function fetchPricingByKp1(code: string): Promise<PricingRow[]> {
     if (data.length < PAGE) break;
   }
   // Vis KUN rene KP1-regler: ingen kundenr og ingen reel KP2.
-  return (out as PricingRow[]).filter((r) => {
-    const kundenr = String(r.fak_kundenr ?? "").trim();
-    const kp2 = extractLeadingCode(r.kundeprisgruppe2);
-    return (!kundenr || kundenr === "0") && (!kp2 || kp2 === "0");
-  });
+  return (out as PricingRow[]).filter(erRenKp1Regel);
 }
 
 export const listPricingByKp1 = createServerFn({ method: "POST" })

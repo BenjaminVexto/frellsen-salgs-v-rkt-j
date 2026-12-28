@@ -319,6 +319,7 @@ export type Database = {
           kp1_code: string | null
           kp2_code: string | null
           maskiner_folger_hovedaftale: boolean
+          maskinudloeb_afgjort: boolean
           name: string
           notes: string | null
           updated_at: string
@@ -341,6 +342,7 @@ export type Database = {
           kp1_code?: string | null
           kp2_code?: string | null
           maskiner_folger_hovedaftale?: boolean
+          maskinudloeb_afgjort?: boolean
           name: string
           notes?: string | null
           updated_at?: string
@@ -362,6 +364,7 @@ export type Database = {
           kp1_code?: string | null
           kp2_code?: string | null
           maskiner_folger_hovedaftale?: boolean
+          maskinudloeb_afgjort?: boolean
           name?: string
           notes?: string | null
           updated_at?: string

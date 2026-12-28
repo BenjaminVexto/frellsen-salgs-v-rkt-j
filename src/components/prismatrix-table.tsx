@@ -116,7 +116,7 @@ export function PrismatrixTable(props: { kp2?: string; kp1?: string }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `prismatrix-${mode}-${code}.csv`;
+    a.download = `prisliste-${mode}-${code}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -171,7 +171,7 @@ export function PrismatrixTable(props: { kp2?: string; kp1?: string }) {
       {filtered.length === 0 ? (
         <p className="text-sm text-muted-foreground py-8 text-center">
           {rows.length === 0
-            ? "Ingen prismatrix-linjer for denne kundeprisgruppe."
+            ? "Ingen linjer i prislisten for denne aftale."
             : "Ingen rækker matcher filteret."}
         </p>
       ) : (

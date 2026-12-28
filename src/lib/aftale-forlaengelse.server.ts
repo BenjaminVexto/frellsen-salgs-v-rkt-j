@@ -65,7 +65,7 @@ export async function hentRaa(til: string, serienrs: string[] | null, medType = 
 }
 
 export async function hentAftaleRegler(): Promise<AftaleRegel[]> {
-  const { data, error } = await supabaseAdmin.from("agreements").select("id, name, kp1_code, kp2_code, valid_to, maskiner_folger_hovedaftale");
+  const { data, error } = await supabaseAdmin.from("agreements").select("id, name, kp1_code, kp2_code, valid_to, maskiner_folger_hovedaftale, maskinudloeb_afgjort");
   if (error) throw new Error(error.message);
   return (data ?? []) as AftaleRegel[];
 }

@@ -20,6 +20,11 @@ export type AftaleRegel = {
   kp2_code: string | null;
   valid_to: string | null;
   maskiner_folger_hovedaftale: boolean;
+  /**
+   * false = rækken er oprettet automatisk (fx ved upload af aftaledokument), og administratoren har ikke taget
+   * stilling til hakket. Rækken afgør da IKKE reglen; kunderne følger deres øvrige aftale. Mangler feltet, er den afgjort.
+   */
+  maskinudloeb_afgjort?: boolean | null;
 };
 
 /** Den indledende talkode i et kundeprisgruppe-felt, fx "70 [FUS]" → "70". */
@@ -48,6 +53,7 @@ export function afgoerendeAftale<T extends AftaleRegel>(
   let bedst: T | null = null;
   let bedstRang = 0;
   for (const a of aftaler) {
+    if (a.maskinudloeb_afgjort === false) continue;
     const a1 = ren(a.kp1_code);
     const a2 = ren(a.kp2_code);
     let rang = 0;
@@ -63,6 +69,28 @@ export function afgoerendeAftale<T extends AftaleRegel>(
     }
   }
   return bedst;
+}
+
+/**
+ * Det hak, en automatisk oprettet (ikke afgjort) række gemmer. Ny kode springer rækken over, så hakket er uden
+ * betydning dér; men ældre kode, der endnu ikke kender "ikke afgjort", læser hakket. Det sættes derfor, så ældre kode
+ * får præcis samme udløbslister som før rækken blev oprettet. `uaendret` er false, når det ikke kan lade sig gøre
+ * (kun nogle af prisgruppens kunder ligger under en aftale med hakket).
+ */
+export function sikkertHak(
+  ny: { kp1_code: string | null; kp2_code: string | null },
+  aftaler: AftaleRegel[],
+  grupper: { k1: string | null; k2: string | null; konti: number }[],
+): { hak: boolean; uaendret: boolean } {
+  // Ældre kode ser alle rækker som afgjorte.
+  const gamle = aftaler.map((a) => ({ ...a, maskinudloeb_afgjort: true }));
+  const uaendretMed = (hak: boolean) => {
+    const efter = [...gamle, { id: "\uffff", name: "", valid_to: null, ...ny, maskiner_folger_hovedaftale: hak, maskinudloeb_afgjort: true }];
+    return grupper.every((g) => !g.konti || !!undertrykkelseForKunde(gamle, g.k1, g.k2) === !!undertrykkelseForKunde(efter, g.k1, g.k2));
+  };
+  if (uaendretMed(false)) return { hak: false, uaendret: true };
+  if (uaendretMed(true)) return { hak: true, uaendret: true };
+  return { hak: false, uaendret: false };
 }
 
 /** Undertrykkelsen for en kunde – null når kundens maskiner skal advares normalt. */

@@ -127,6 +127,8 @@ type Agreement = {
   valid_to: string | null;
   is_public_sector: boolean;
   maskiner_folger_hovedaftale: boolean;
+  /** false = der er ikke taget stilling til hakket på denne aftale (rækken er oprettet automatisk). */
+  maskinudloeb_afgjort?: boolean;
   ansvarlig_id?: string | null;
   governing_party_name: string | null;
   governing_party_company_id: string | null;
@@ -710,6 +712,8 @@ export function EditDialog({
   const [validTo, setValidTo] = useState("");
   const [isPublic, setIsPublic] = useState(false);
   const [maskinerFolger, setMaskinerFolger] = useState(false);
+  // Har administratoren taget stilling til hakket? Hvis ikke, sendes det ikke med, og udløbslisterne ændres ikke.
+  const [hakAfgjort, setHakAfgjort] = useState(true);
   const [ansvarligId, setAnsvarligId] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
@@ -721,13 +725,15 @@ export function EditDialog({
       setValidTo(agreement.valid_to ?? "");
       setIsPublic(agreement.is_public_sector);
       setMaskinerFolger(agreement.maskiner_folger_hovedaftale ?? false);
+      setHakAfgjort(agreement.maskinudloeb_afgjort !== false);
       setAnsvarligId(agreement.ansvarlig_id ?? null);
       setNotes(agreement.notes ?? "");
     } else {
       setValidFrom(initialValues?.valid_from ?? "");
       setValidTo(initialValues?.valid_to ?? "");
       setIsPublic(initialValues?.is_public_sector ?? false);
-      setMaskinerFolger(initialValues?.maskiner_folger_hovedaftale ?? false);
+      setMaskinerFolger(false);
+      setHakAfgjort(false);
       setAnsvarligId(initialValues?.ansvarlig_id ?? null);
       setNotes(initialValues?.notes ?? "");
     }
@@ -743,7 +749,7 @@ export function EditDialog({
       valid_from: validFrom || null,
       valid_to: validTo || null,
       is_public_sector: isPublic,
-      maskiner_folger_hovedaftale: maskinerFolger,
+      maskiner_folger_hovedaftale: hakAfgjort ? maskinerFolger : undefined,
       ansvarlig_id: ansvarligId,
       notes: notes.trim() || null,
     };
@@ -753,7 +759,7 @@ export function EditDialog({
         toast.success("Aftalen er opdateret.");
       } else {
         const result = await createFn({ data: payload }) as { id: string };
-        toast.success("Oplysningerne er gemt på aftalen.");
+        toast.success("Aftalen er opdateret.");
         onOpenChange(false);
         await onSaved(result);
         return;
@@ -771,7 +777,7 @@ export function EditDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{agreement ? "Rediger aftale" : "Tilføj oplysninger til aftalen"}</DialogTitle>
+          <DialogTitle>Rediger aftale</DialogTitle>
           <DialogDescription>
             Aftaledokument uploades på selve aftalesiden.
           </DialogDescription>
@@ -805,8 +811,11 @@ export function EditDialog({
           <div className="flex items-start gap-2 pt-1">
             <Checkbox
               id="maskiner-folger-hovedaftale"
-              checked={maskinerFolger}
-              onCheckedChange={(c) => setMaskinerFolger(c === true)}
+              checked={hakAfgjort && maskinerFolger}
+              onCheckedChange={(c) => {
+                setHakAfgjort(true);
+                setMaskinerFolger(c === true);
+              }}
             />
             <div className="space-y-1">
               <Label
@@ -819,6 +828,14 @@ export function EditDialog({
                 Maskinerne kører videre under hovedaftalen og vises ikke på
                 sælgernes udløbslister.
               </p>
+              {!hakAfgjort && (
+                <p className="text-xs text-muted-foreground" data-testid="hak-ikke-afgjort">
+                  Der er ikke taget stilling på denne aftale: kunderne følger deres øvrige aftale.{" "}
+                  <button type="button" className="underline" onClick={() => { setHakAfgjort(true); setMaskinerFolger(false); }}>
+                    Kontakt kunderne som normalt
+                  </button>
+                </p>
+              )}
             </div>
           </div>
           <div>

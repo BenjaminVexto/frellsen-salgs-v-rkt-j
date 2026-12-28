@@ -19,6 +19,7 @@ export function KamVaelger({
   optaget,
   className,
   label = "KAM",
+  ingenTekst = "Ingen KAM",
 }: {
   vaerdi: string | null;
   navn?: string | null;
@@ -27,6 +28,8 @@ export function KamVaelger({
   optaget?: boolean;
   className?: string;
   label?: string;
+  /** Teksten for "ingen valgt" – på udbudsaftaler hedder feltet ikke KAM. */
+  ingenTekst?: string;
 }) {
   const hent = useServerFn(listKamKandidater);
   const q = useQuery({
@@ -43,10 +46,10 @@ export function KamVaelger({
   return (
     <Select value={valgt} onValueChange={(v) => onVaelg(v === INGEN ? null : v)} disabled={optaget || q.isLoading}>
       <SelectTrigger aria-label={label} className={cn("h-7 w-[150px] text-xs", className)}>
-        <SelectValue placeholder="Ingen KAM" />
+        <SelectValue placeholder={ingenTekst} />
       </SelectTrigger>
       <SelectContent>
-        <SelectItem value={INGEN} className="text-xs">Ingen KAM</SelectItem>
+        <SelectItem value={INGEN} className="text-xs">{ingenTekst}</SelectItem>
         {mangler && <SelectItem value={valgt} className="text-xs">{navn ?? "Ukendt"}</SelectItem>}
         {liste.map((p) => (
           <SelectItem key={p.id} value={p.id} className="text-xs">{p.full_name}</SelectItem>
