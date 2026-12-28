@@ -1,0 +1,59 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "1.4.0",
+  "workflowId": "ugens-emner",
+  "description": "Foreslår hver mandag morgen op til 10 nye emner pr. distrikt, som en administrator skal godkende.",
+  "workflowVersion": "v1",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {},
+    "type": "object"
+  },
+  "triggers": [
+    {
+      "id": "ugens-emner-mandag",
+      "schedule": {
+        "cadence": {
+          "weekly": {
+            "days": [
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_MONDAY"
+            ],
+            "hours": [
+              6
+            ]
+          }
+        },
+        "timeZone": "Europe/Copenhagen",
+        "enabled": true,
+        "overlapPolicy": "skip",
+        "input": {}
+      }
+    }
+  ],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "Foreslå ugens emner",
+        "step": {
+          "stepId": "foreslaa-emner",
+          "description": "Vælger op til 10 adresser pr. aktivt distrikt og gemmer dem som forslag på siden Ugens emner.\n- Gør intet, når SalesBots hovedafbryder eller agent 1A er slukket.\n- Vælger kun adresser med mindst 25 ansatte, som ikke er kunder, ikke er i dialog og ikke har sagt nej.\n- Ikke-behandlede forslag erstattes; godkendte og afviste røres ikke, så der aldrig opstår dubletter.\n- Kalder ingen AI, søger ikke på nettet og kontakter ingen. Intet lægges på en liste, før en administrator godkender.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 60000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 120000
+          }
+        }
+      }
+    ],
+    "edges": [],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}
