@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { AGENT_KODER, erBygget, resultatTekst } from "@/lib/salesbot/typer";
-import { gyldigModel, modelValg, type ModelprisRaekke } from "@/lib/salesbot-modeller";
+import { agentModelStatus, maaFaaPris, prisFejl, MODEL_STATUS_TEKST, type ApiModel, type ModelprisRaekke } from "@/lib/salesbot-modeller";
+import { modeloversigt, type ModelDb } from "@/lib/salesbot/modeller.server";
 
 /** SalesBot – serverfunktioner. Kun admin; læsning og ændringer sker med brugerens egen adgang (RLS). */
 
@@ -16,12 +17,38 @@ const fejl = (e: { message: string } | null) => {
   if (e) throw new Error(e.message);
 };
 
-/** De modeller, en agent kan bruge: kun dem med pris i salesbot_modelpriser. */
-async function hentModelValg(sb: any) {
-  const { data, error } = await sb.from("salesbot_modelpriser").select("model, input_usd, output_usd, max_prompt_tokens");
-  fejl(error);
-  return modelValg((data ?? []) as ModelprisRaekke[]);
+/** Databaseadgangen til modeloversigten – med brugerens egen adgang (RLS). */
+function modelDb(sb: any, userId: string): ModelDb {
+  return {
+    erAdmin: async () => {
+      const { data, error } = await sb.rpc("is_admin", { _user_id: userId });
+      if (error) throw new Error("Adgangstjek fejlede");
+      return data === true;
+    },
+    erTelemarketing: async () => {
+      const { data, error } = await sb.rpc("er_telemarketing");
+      if (error) throw new Error("Adgangstjek fejlede");
+      return data === true;
+    },
+    laesCache: async () => {
+      const { data, error } = await sb.from("salesbot_indstillinger").select("modeller, modeller_hentet_at").maybeSingle();
+      fejl(error);
+      return { modeller: Array.isArray(data?.modeller) ? (data.modeller as ApiModel[]) : null, hentet: (data?.modeller_hentet_at ?? null) as string | null };
+    },
+    gemCache: async (modeller, hentet) => {
+      const { error } = await sb.from("salesbot_indstillinger").update({ modeller, modeller_hentet_at: hentet }).eq("id", true);
+      fejl(error);
+    },
+    laesPriser: async () => {
+      const { data, error } = await sb.from("salesbot_modelpriser").select("model, input_usd, output_usd, cache_read_usd, cache_write_usd, soegning_usd, max_prompt_tokens, aendret_at");
+      fejl(error);
+      return (data ?? []) as ModelprisRaekke[];
+    },
+  };
 }
+
+/** Nøglen læses her på serveren og gives kun videre til kaldet mod Models API – aldrig til browseren eller loggen. */
+const modelDep = (sb: any, userId: string) => ({ db: modelDb(sb, userId), fetch: (u: string, i: RequestInit) => fetch(u, i), apiKey: process.env["ANTHROPIC_API_KEY"], nu: new Date() });
 
 export type SalesbotJobLinje = {
   id: string;
@@ -56,7 +83,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
         .select("id, agent_kode, assignment_id, status, fejltekst, model, pris_usd, soegninger, input_tokens, output_tokens, oprettet_at, afsluttet_at, resultat")
         .order("oprettet_at", { ascending: false })
         .limit(50),
-      hentModelValg(sb),
+      modeloversigt(modelDep(sb, context.userId), "auto"),
     ]);
     for (const r of [ind, profil, agenter, oversigt, job]) fejl(r.error);
 
@@ -169,12 +196,49 @@ export const gemSalesbotAgent = createServerFn({ method: "POST" })
     await kraevAdmin(sb, context.userId);
     const { kode, ...felter } = data;
     if (felter.aktiv && !erBygget(kode)) throw new Error("Agenten er ikke bygget endnu");
-    // En agent kan kun få en model, der står i salesbot_modelpriser med pris.
-    if (felter.model !== undefined && !gyldigModel(await hentModelValg(sb), felter.model)) throw new Error("Modellen findes ikke på listen over modeller med pris. Vælg en gyldig model.");
+    // En agent kan kun få en model, der er klar til brug: har pris og findes (når listen er kendt) i Models API.
+    if (felter.model !== undefined) {
+      const status = agentModelStatus(await modeloversigt(modelDep(sb, context.userId), "aldrig"), felter.model);
+      if (status !== "ok") throw new Error(MODEL_STATUS_TEKST[status]);
+    }
     if (Object.keys(felter).length === 0) return { ok: true };
     const { data: r, error } = await sb.from("salesbot_agenter").update(felter).eq("kode", kode).select("kode");
     fejl(error);
     if (!r?.length) throw new Error("Agenten blev ikke gemt");
+    return { ok: true };
+  });
+
+/** "Opdatér modeller": henter listen fra Models API igen. Bruger ingen tokens. */
+export const opdaterSalesbotModeller = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .handler(async ({ context }) => {
+    const sb = context.supabase as any;
+    const o = await modeloversigt(modelDep(sb, context.userId), "tving");
+    return { besked: o.besked };
+  });
+
+const prisTal = z.number().positive().max(100000);
+/** Tilføjer eller retter prisen på én model. Prisen indtastes altid af admin – den gættes eller kopieres aldrig. */
+export const gemSalesbotModelpris = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) =>
+    z
+      .object({
+        model: z.string().trim().min(1).max(100),
+        input_usd: prisTal, output_usd: prisTal, cache_read_usd: prisTal, cache_write_usd: prisTal, soegning_usd: prisTal,
+        max_prompt_tokens: z.number().int().positive().max(100_000_000).nullable(),
+      })
+      .parse(i),
+  )
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    const o = await modeloversigt(modelDep(sb, context.userId), "aldrig");
+    const f = prisFejl(data);
+    if (f) throw new Error(f);
+    if (!maaFaaPris(o, data.model)) throw new Error("Modellen findes hverken hos Claude eller i pristabellen. Tryk \"Opdatér modeller\", og prøv igen.");
+    const { data: r, error } = await sb.from("salesbot_modelpriser").upsert({ ...data, aendret_at: new Date().toISOString() }, { onConflict: "model" }).select("model");
+    fejl(error);
+    if (!r?.length) throw new Error("Prisen blev ikke gemt");
     return { ok: true };
   });
 

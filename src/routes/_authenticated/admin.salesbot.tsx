@@ -14,10 +14,11 @@ import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ChevronDown, Loader2 } from "lucide-react";
-import { gemSalesbotAgent, gemSalesbotIndstillinger, gemSalesbotProfil, hentSalesbot } from "@/lib/salesbot.functions";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { findModel, gyldigModel, modelOverskrift, type ModelValg } from "@/lib/salesbot-modeller";
+import { ChevronDown, Loader2, RefreshCw } from "lucide-react";
+import { gemSalesbotAgent, gemSalesbotIndstillinger, gemSalesbotModelpris, gemSalesbotProfil, hentSalesbot, opdaterSalesbotModeller } from "@/lib/salesbot.functions";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { MODEL_STATUS_TEKST, agentModelStatus, findModel, laesTal, modelOverskriftFra, prisFejl, prisTal, type ModelValg } from "@/lib/salesbot-modeller";
 import { JOB_STATUS_TEKST, type JobStatus } from "@/lib/salesbot/typer";
 
 export const Route = createFileRoute("/_authenticated/admin/salesbot")({
@@ -83,6 +84,7 @@ function SalesbotSide() {
               {q.data.agenter.map((a) => <AgentKort key={a.kode} a={a} modeller={q.data.modeller} />)}
             </div>
           </Card>
+          <ModelKort m={q.data.modeller} />
           <ProfilKort d={q.data} />
           <Logkort d={q.data} />
         </>
@@ -174,16 +176,19 @@ function Hovedkort({ d }: { d: Data }) {
   );
 }
 
-function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: ModelValg[] }) {
+function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: Data["modeller"] }) {
   const { gem, gemmer } = useGem(useServerFn(gemSalesbotAgent));
   const [f, setF] = useState({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
   useEffect(() => {
     setF({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
   }, [a.model, a.max_soegninger, a.max_hentninger, a.max_tokens, a.instruks]);
   const tal = { soeg: Number(f.soeg), hent: Number(f.hent), tokens: Number(f.tokens) };
-  const valgt = findModel(modeller, f.model);
+  const valgt = findModel(modeller.klar, f.model);
+  // Status for den gemte model. Modellen skiftes aldrig automatisk – admin vælger selv en ny.
+  const gemtStatus = agentModelStatus(modeller, a.model);
+  const status = agentModelStatus(modeller, f.model);
   const gyldig =
-    gyldigModel(modeller, f.model) &&
+    status === "ok" &&
     Number.isInteger(tal.soeg) && tal.soeg >= 0 && tal.soeg <= 20 &&
     Number.isInteger(tal.hent) && tal.hent >= 0 && tal.hent <= 20 &&
     Number.isInteger(tal.tokens) && tal.tokens >= 100 && tal.tokens <= 16000;
@@ -197,8 +202,11 @@ function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: ModelValg[] }) {
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
             <span className="block truncate text-xs text-muted-foreground">
-              {a.bygget ? `${modelOverskrift(modeller, a.model)} · ${a.max_soegninger} søgninger · ${a.max_hentninger} hentninger` : "Ikke bygget endnu"}
+              {a.bygget ? `${modelOverskriftFra(modeller, a.model)} · ${a.max_soegninger} søgninger · ${a.max_hentninger} hentninger` : "Ikke bygget endnu"}
             </span>
+            {a.bygget && gemtStatus !== "ok" && (
+              <span role="alert" className="block text-xs font-medium text-destructive">{MODEL_STATUS_TEKST[gemtStatus]}</span>
+            )}
           </span>
         </CollapsibleTrigger>
         <div className="flex items-center gap-2 shrink-0">
@@ -217,17 +225,28 @@ function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: ModelValg[] }) {
             <Label htmlFor={`m-${a.kode}`} className="text-xs">Model</Label>
             <Select value={valgt ? valgt.id : ""} onValueChange={(v) => setF({ ...f, model: v })}>
               <SelectTrigger id={`m-${a.kode}`} className="w-[min(100%,380px)] min-w-[240px]" aria-invalid={!valgt} aria-describedby={`mh-${a.kode}`}>
-                <SelectValue placeholder="Ukendt model" />
+                <SelectValue placeholder={modelOverskriftFra(modeller, f.model)} />
               </SelectTrigger>
               <SelectContent>
-                {modeller.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>{m.tekst}</SelectItem>
-                ))}
+                <SelectGroup>
+                  <SelectLabel>Klar til brug</SelectLabel>
+                  {modeller.klar.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>{m.tekst}</SelectItem>
+                  ))}
+                </SelectGroup>
+                {modeller.manglerPris.length > 0 && (
+                  <SelectGroup>
+                    <SelectLabel>Mangler pris</SelectLabel>
+                    {modeller.manglerPris.map((m) => (
+                      <SelectItem key={m.id} value={m.id} disabled>{m.navn}</SelectItem>
+                    ))}
+                  </SelectGroup>
+                )}
               </SelectContent>
             </Select>
             <div id={`mh-${a.kode}`} className="mt-1 max-w-[380px] text-xs text-muted-foreground">
               <p>{valgt ? valgt.id : f.model.trim()}</p>
-              {!valgt && <p className="text-destructive">Den gemte model er ikke på listen. Vælg en gyldig model, før agenten kan gemmes.</p>}
+              {status !== "ok" && <p role="alert" className="text-destructive">{MODEL_STATUS_TEKST[status]}</p>}
               {valgt?.hjaelp && <p>{valgt.hjaelp}</p>}
             </div>
           </div>
@@ -258,6 +277,145 @@ function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: ModelValg[] }) {
         </Button>
       </CollapsibleContent>
     </Collapsible>
+  );
+}
+
+const tid = (iso: string | null) => (iso ? new Date(iso).toLocaleString("da-DK", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : null);
+const PRISSIDE = "https://platform.claude.com/docs/en/about-claude/pricing";
+
+type PrisMaal = { id: string; navn: string; priser: ModelValg["priser"] | null };
+
+function ModelKort({ m }: { m: Data["modeller"] }) {
+  const hentIgen = useServerFn(opdaterSalesbotModeller);
+  const qc = useQueryClient();
+  const [gemmer, setGemmer] = useState(false);
+  const [maal, setMaal] = useState<PrisMaal | null>(null);
+  const opdater = async () => {
+    setGemmer(true);
+    try {
+      const r = await hentIgen();
+      await qc.invalidateQueries({ queryKey: KEY });
+      if (r.besked) toast.error(r.besked);
+      else toast.success("Listen over modeller er opdateret");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Listen over modeller kunne ikke opdateres");
+    } finally {
+      setGemmer(false);
+    }
+  };
+  const medPris = (v: ModelValg, udgaaet: boolean) => (
+    <li key={v.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2 border-t">
+      <span className="min-w-0">
+        <span className="block text-sm">{v.navn}{udgaaet && <span className="text-destructive"> · findes ikke længere hos Claude</span>}</span>
+        <span className="block text-xs text-muted-foreground break-all">{v.id}</span>
+        <span className="block text-xs text-muted-foreground">
+          {v.pris}{v.priser.max_prompt_tokens ? ` · gælder op til ${v.priser.max_prompt_tokens.toLocaleString("da-DK")} tokens` : ""} · {v.aendret ? `pris ændret ${tid(v.aendret)}` : "ændringsdato ikke registreret"}
+        </span>
+      </span>
+      <Button size="sm" variant="outline" onClick={() => setMaal({ id: v.id, navn: v.navn, priser: v.priser })}>Ret pris</Button>
+    </li>
+  );
+  return (
+    <Card className="p-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+        <div className="min-w-0">
+          <h2 className="font-semibold">Modeller og priser</h2>
+          <p className="text-sm text-muted-foreground">
+            {m.kendt ? `Modellerne er hentet fra Claude ${tid(m.hentet) ?? ""}.` : "Viser modellerne med pris."} Priserne indtaster du selv – de hentes ikke fra Claude.
+          </p>
+        </div>
+        <Button size="sm" variant="outline" disabled={gemmer} onClick={() => void opdater()}>
+          {gemmer ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Opdatér modeller
+        </Button>
+      </div>
+      {m.besked && <p role="status" className="mt-2 text-sm text-destructive">{m.besked} Modellerne med pris vises som før, og SalesBot er ikke slukket.</p>}
+      <h3 className="mt-4 text-xs font-medium text-muted-foreground">Klar til brug</h3>
+      <ul>
+        {m.klar.map((v) => medPris(v, false))}
+        {m.udgaaede.map((v) => medPris(v, true))}
+        {m.klar.length + m.udgaaede.length === 0 && <li className="py-2 border-t text-sm text-muted-foreground">Ingen modeller har en pris endnu.</li>}
+      </ul>
+      {m.manglerPris.length > 0 && (
+        <>
+          <h3 className="mt-4 text-xs font-medium text-muted-foreground">Mangler pris</h3>
+          <ul>
+            {m.manglerPris.map((v) => (
+              <li key={v.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2 border-t">
+                <span className="min-w-0">
+                  <span className="block text-sm">{v.navn}</span>
+                  <span className="block text-xs text-muted-foreground break-all">{v.id}</span>
+                </span>
+                <Button size="sm" variant="outline" onClick={() => setMaal({ id: v.id, navn: v.navn, priser: null })}>Tilføj pris</Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {maal && <PrisDialog key={maal.id} maal={maal} luk={() => setMaal(null)} />}
+    </Card>
+  );
+}
+
+const PRISFELTER = [
+  { felt: "input_usd", label: "Input" },
+  { felt: "output_usd", label: "Output" },
+  { felt: "cache_read_usd", label: "Cache-læsning" },
+  { felt: "cache_write_usd", label: "Cache-skrivning" },
+] as const;
+
+function PrisDialog({ maal, luk }: { maal: PrisMaal; luk: () => void }) {
+  const { gem, gemmer } = useGem(useServerFn(gemSalesbotModelpris));
+  const start = (v: number | null | undefined, forslag = "") => (v != null ? prisTal(v) : forslag);
+  const p = maal.priser;
+  const [f, setF] = useState({
+    input_usd: start(p?.input_usd), output_usd: start(p?.output_usd), cache_read_usd: start(p?.cache_read_usd), cache_write_usd: start(p?.cache_write_usd),
+    // Forslag til pris pr. søgning; alle andre priser skal indtastes.
+    soegning_usd: start(p?.soegning_usd, p ? "" : "0,01"),
+    max_prompt_tokens: p?.max_prompt_tokens ? String(p.max_prompt_tokens) : "",
+  });
+  const graenseTom = f.max_prompt_tokens.trim() === "";
+  const tal = {
+    input_usd: laesTal(f.input_usd), output_usd: laesTal(f.output_usd), cache_read_usd: laesTal(f.cache_read_usd), cache_write_usd: laesTal(f.cache_write_usd),
+    soegning_usd: laesTal(f.soegning_usd), max_prompt_tokens: graenseTom ? null : (laesTal(f.max_prompt_tokens) ?? Number.NaN),
+  };
+  const fejl = prisFejl(tal);
+  const felt = (k: keyof typeof f, label: string, hjaelp?: string) => (
+    <div>
+      <Label htmlFor={`pris-${k}`} className="text-xs">{label}</Label>
+      <Input id={`pris-${k}`} inputMode="decimal" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+      {hjaelp && <p className="mt-1 text-xs text-muted-foreground">{hjaelp}</p>}
+    </div>
+  );
+  const gemPris = async () => {
+    if (fejl) return;
+    const ok = await gem(
+      { model: maal.id, input_usd: tal.input_usd!, output_usd: tal.output_usd!, cache_read_usd: tal.cache_read_usd!, cache_write_usd: tal.cache_write_usd!, soegning_usd: tal.soegning_usd!, max_prompt_tokens: tal.max_prompt_tokens },
+      `Prisen på ${maal.navn} er gemt`,
+    );
+    if (ok) luk();
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && luk()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{p ? "Ret pris" : "Tilføj pris"} · {maal.navn}</DialogTitle>
+          <DialogDescription>
+            USD pr. mio. tokens. Find priserne på{" "}
+            <a href={PRISSIDE} target="_blank" rel="noreferrer" className="underline">Claudes prisside</a>. <span className="break-all">{maal.id}</span>
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid grid-cols-2 gap-3">
+          {PRISFELTER.map((x) => <div key={x.felt}>{felt(x.felt, x.label)}</div>)}
+          {felt("soegning_usd", "Pris pr. søgning (USD)")}
+          {felt("max_prompt_tokens", "Tokengrænse for prisen (valgfri)", "Udfyld kun, hvis prisen kun gælder op til et antal tokens pr. kald.")}
+        </div>
+        {fejl && <p role="alert" className="text-sm text-destructive">{fejl}</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={luk}>Annullér</Button>
+          <Button disabled={!!fejl || gemmer} onClick={() => void gemPris()}>Gem pris</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

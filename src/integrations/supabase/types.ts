@@ -5172,6 +5172,8 @@ export type Database = {
           liste_id: string | null
           maanedsloft_usd: number
           max_emner_pr_doegn: number
+          modeller: Json | null
+          modeller_hentet_at: string | null
           stop_aarsag: string | null
           updated_at: string
           updated_by: string | null
@@ -5183,6 +5185,8 @@ export type Database = {
           liste_id?: string | null
           maanedsloft_usd?: number
           max_emner_pr_doegn?: number
+          modeller?: Json | null
+          modeller_hentet_at?: string | null
           stop_aarsag?: string | null
           updated_at?: string
           updated_by?: string | null
@@ -5193,6 +5197,8 @@ export type Database = {
           liste_id?: string | null
           maanedsloft_usd?: number
           max_emner_pr_doegn?: number
+          modeller?: Json | null
+          modeller_hentet_at?: string | null
           stop_aarsag?: string | null
           updated_at?: string
           updated_by?: string | null
@@ -5297,6 +5303,7 @@ export type Database = {
       }
       salesbot_modelpriser: {
         Row: {
+          aendret_at: string | null
           cache_read_usd: number
           cache_write_usd: number
           input_usd: number
@@ -5307,6 +5314,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          aendret_at?: string | null
           cache_read_usd: number
           cache_write_usd: number
           input_usd: number
@@ -5316,6 +5324,7 @@ export type Database = {
           soegning_usd?: number
         }
         Update: {
+          aendret_at?: string | null
           cache_read_usd?: number
           cache_write_usd?: number
           input_usd?: number
