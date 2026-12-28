@@ -160,7 +160,7 @@ export function ansatteTekst(k: Pick<Kandidat, "ansatte" | "praecis" | "interval
   return k.interval ? `${k.interval} ansatte (interval)` : `ca. ${k.ansatte} ansatte`;
 }
 
-/** Trin i den faste rækkefølge: 1 ny adresse, 2 vækst, 3 nyhed fra agent 1B, 4 flest ansatte. */
+/** Trin i den faste rækkefølge: 1 ny adresse, 2 vækst, 3 nyhed fra agent 1B, 4 flest ansatte. Markerede adresser kommer efter alle umarkerede i distriktet. */
 export function trinOgBegrundelse(k: Kandidat, idag: string): { trin: 1 | 2 | 3 | 4; begrundelse: string } {
   const ny = nyAdresse(k, idag);
   if (ny) return { trin: 1, begrundelse: `${ny.type === "afdeling" ? "Ny afdeling" : "Ny adresse"} i ${maanedAar(ny.dato)}, ${ansatteTekst(k)}` };
@@ -239,10 +239,11 @@ export function vaelgEmner(kandidater: Kandidat[], regler: Brancheregel[], afvis
     mulige.push({ k, ...trinOgBegrundelse(k, opts.idag), maerker });
   }
 
-  // Streng rækkefølge, ingen vægtede point: trin, umarkerede før markerede, flest ansatte. P-nummeret gør rækkefølgen stabil.
+  // Streng rækkefølge, ingen vægtede point: ALLE umarkerede før de markerede, derefter trin og flest ansatte.
+  // Ellers fortrænger fx en butik med ny adresse en virksomhed i vækst. P-nummeret gør rækkefølgen stabil.
   mulige.sort((a, b) =>
-    a.trin - b.trin ||
     Number(a.maerker.length > 0) - Number(b.maerker.length > 0) ||
+    a.trin - b.trin ||
     b.k.ansatte - a.k.ansatte ||
     a.k.p.localeCompare(b.k.p),
   );

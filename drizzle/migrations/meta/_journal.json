@@ -1324,6 +1324,13 @@
       "when": 1798493595585,
       "tag": "0188_penhed_samme_sted_forslag",
       "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1798494915771,
+      "tag": "0189_ugens_emner_godkend",
+      "breakpoints": true
     }
   ]
 }

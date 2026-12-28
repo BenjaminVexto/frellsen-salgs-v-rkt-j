@@ -8571,6 +8571,18 @@ export type Database = {
         }
         Returns: number
       }
+      ugens_emner_godkend: {
+        Args: { _ids: string[] }
+        Returns: {
+          company_id: string
+          forslag_id: string
+          godkendt: boolean
+          grund: string
+          navn: string
+          oprettet: boolean
+          sat_paa_pause: number
+        }[]
+      }
       ugens_emner_grundlag: { Args: Record<PropertyKey, never>; Returns: Json }
       ugens_emner_virksomhed: {
         Args: { _forslag: string; _opret: boolean }

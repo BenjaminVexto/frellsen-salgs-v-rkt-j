@@ -105,7 +105,7 @@ describe("Agent 1A: regler", () => {
 });
 
 describe("Agent 1A: udvælgelse", () => {
-  it("streng rækkefølge: ny adresse, vækst, nyhed, flest ansatte – umarkerede før markerede", () => {
+  it("streng rækkefølge: umarkerede trin 1-4, derefter markerede trin 1-4", () => {
     const liste = [
       k({ p: "stor", ansatte: 500 }),
       k({ p: "markeret-stor", ansatte: 900, branche: "432100" }),
@@ -116,9 +116,18 @@ describe("Agent 1A: udvælgelse", () => {
       k({ p: "lille", ansatte: 25 }),
     ];
     const v = vaelgEmner(liste, REGLER, [], { idag: IDAG });
-    expect(v.forslag.map((f) => f.p_nummer)).toEqual(["ny", "ny-markeret", "vaekst", "nyhed", "stor", "lille", "markeret-stor"]);
+    expect(v.forslag.map((f) => f.p_nummer)).toEqual(["ny", "vaekst", "nyhed", "stor", "lille", "ny-markeret", "markeret-stor"]);
     expect(v.forslag.find((f) => f.p_nummer === "ny-markeret")?.maerker).toEqual(["Butik, ofte mange deltidsansatte"]);
     expect(v.forslag.find((f) => f.p_nummer === "nyhed")?.begrundelse).toBe("Åbner nyt domicil (december 2026)");
+  });
+  it("en umarkeret i vækst går før en markeret med ny adresse – også når der kun er plads til én", () => {
+    const liste = [
+      k({ p: "butik-ny", ansatte: 300, startdato: "2026-11-01", branche: "471100" }),
+      k({ p: "byg-ny", ansatte: 200, flyttet: "2026-10-01", branche: "432100" }),
+      k({ p: "vaekst", ansatte: 62, foer: 40 }),
+    ];
+    expect(vaelgEmner(liste, REGLER, [], { idag: IDAG }).forslag.map((f) => `${f.p_nummer}:${f.trin}`)).toEqual(["vaekst:2", "butik-ny:1", "byg-ny:1"]);
+    expect(vaelgEmner(liste, REGLER, [], { idag: IDAG, prDistrikt: 1 }).forslag.map((f) => f.p_nummer)).toEqual(["vaekst"]);
   });
   it("fravalgte brancher og afviste vælges ikke, men tælles", () => {
     const liste = [k({ p: "hotel", branche: "551000" }), k({ p: "ok" }), k({ p: "nej", cvr: "x" })];
