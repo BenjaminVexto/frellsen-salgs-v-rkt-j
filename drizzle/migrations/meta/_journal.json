@@ -1310,6 +1310,20 @@
       "when": 1798492669094,
       "tag": "0186_ugens_emner_grundlag_ringeliste_hurtig",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1798493437401,
+      "tag": "0187_penhed_samme_sted",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1798493595585,
+      "tag": "0188_penhed_samme_sted_forslag",
+      "breakpoints": true
     }
   ]
 }

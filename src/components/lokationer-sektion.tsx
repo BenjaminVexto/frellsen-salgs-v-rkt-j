@@ -29,6 +29,8 @@ import { hentAlle } from "@/lib/hent-alle";
 import { fjernIndirekte } from "@/components/penhed-forhandler";
 import { paenBy } from "@/components/virksomhed-liste";
 import { AdressePenhedKobling } from "@/components/adresse-penhed-kobling";
+import { StedListe } from "@/components/penhed-samme-sted";
+import { fordelSted, omfatterTekst } from "@/lib/penhed-sted";
 import { useAuth } from "@/hooks/useAuth";
 import { useViewAs } from "@/contexts/view-as-context";
 import { maskinAftale, reservedeleStatus } from "@/lib/maskinliste";
@@ -410,9 +412,9 @@ export function LokationerSektion({
   const gruppeKontiQ = useGruppeKonti(cvr);
   const oversigtQ = useQuery({
     enabled: !!cvr && afdelingNr != null,
-    queryKey: ["cvr-penhed-oversigt", cvr, afdelingNr],
+    queryKey: ["cvr-penhed-oversigt-v2", cvr, afdelingNr],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).rpc("cvr_penhed_oversigt", { _cvr: cvr, _afdeling_nr: afdelingNr });
+      const { data, error } = await (supabase as any).rpc("cvr_penhed_oversigt_v2", { _cvr: cvr, _afdeling_nr: afdelingNr });
       if (error) throw error;
       return (data ?? []) as CvrPenhedRow[];
     },
@@ -596,6 +598,9 @@ export function LokationerSektion({
     status: string | null;
     primary: boolean;
     gruppe: AdresseGruppe | null;
+    locIds: string[];
+    /** P-enheder, der regnes som samme afdeling som denne række (reglen i SQL). */
+    sted: CvrPenhedRow[];
   };
   const adrKey = (adr: string | null, zip: string | null) => {
     const nk = adresseNoegle(adr);
@@ -630,13 +635,15 @@ export function LokationerSektion({
       status: bedst,
       primary: g.primary,
       gruppe: g,
+      locIds: g.locs.map((l) => l.id),
+      sted: [],
     };
   });
   const andreRaekker: Raekke[] = [];
   const brugtKonto = new Set<string>([companyId]);
   for (const p of oversigtQ.data ?? []) {
     if (brugtPnr.has(p.p_number)) continue;
-    if (p.status === "ikke") continue;
+    if (p.status === "ikke" || p.status === "samme_sted") continue;
     if (p.status === "direkte" && (!p.company_id || p.company_id === companyId)) continue;
     const k = adrKey(p.address, p.zip);
     if (k && brugtAdr.has(k)) continue;
@@ -661,6 +668,8 @@ export function LokationerSektion({
       status: p.status === "indirekte" ? "via" : p.customer_type,
       primary: false,
       gruppe: null,
+      locIds: p.location_id ? [p.location_id] : [],
+      sted: [],
     });
   }
   for (const k of gruppeKontiQ.data ?? []) {
@@ -685,8 +694,16 @@ export function LokationerSektion({
       status: k.customer_type,
       primary: false,
       gruppe: null,
+      locIds: [],
+      sted: [],
     });
   }
+  // "Samme afdeling": P-enheden står under den afdeling, den hører til, og tæller ikke som udækket.
+  const stedRows = (oversigtQ.data ?? []).filter((p) => p.status === "samme_sted");
+  const stedFordelt = fordelSted(stedRows, [...egneRaekker, ...andreRaekker]);
+  for (const r of [...egneRaekker, ...andreRaekker]) r.sted = stedFordelt.pr.get(r.key) ?? [];
+  const stedRest = stedFordelt.rest;
+  const stedAendret = () => { pnrQ.refetch(); oversigtQ.refetch(); };
   const erAktiv = (r: Raekke) => visSomAktivLokation(r.status, r.oms, r.konto === "via");
   const omsSort = (a: Raekke, b: Raekke) => (b.oms ?? -1) - (a.oms ?? -1);
   const aktive = [
@@ -698,9 +715,9 @@ export function LokationerSektion({
     ...andreRaekker.filter((r) => !erAktiv(r)),
   ].sort(omsSort);
   const udenKobling = egneRaekker.filter((r) => !erAktiv(r) && !r.gruppe?.pnr);
-  const ikkeHos = cvr && afdelingNr != null ? pnrQ.data?.ikkeHos ?? 0 : 0;
+  const ikkeHos = cvr && afdelingNr != null ? Math.max(0, (pnrQ.data?.ikkeHos ?? 0) - stedRows.length) : 0;
   const harIkkeRel = cvr && afdelingNr != null && (pnrQ.data?.irAntal ?? 0) > 0;
-  const antal2 = sovende.length + udenKobling.length + ikkeHos;
+  const antal2 = sovende.length + udenKobling.length + ikkeHos + stedRest.length;
   const normalCvr = cvrNorm(cvr);
   const cvrInfo = normalCvr ? cvrGrupperQ.data?.get(normalCvr) : undefined;
   const heleCvr = !!cvrInfo && cvrInfo.antal_konti > 1;
@@ -1057,6 +1074,7 @@ export function LokationerSektion({
           )}
           {by && <span className="block text-xs">{by}</span>}
           {r.meta && <span className="block text-[11px] text-muted-foreground">{r.meta}</span>}
+          {r.sted.length > 0 && <span className="block text-[11px] text-muted-foreground">{omfatterTekst(r.sted)}</span>}
           <span className="@xl:hidden block text-xs text-muted-foreground mt-0.5">
             {[r.konto === "egen" ? `Denne konto ${r.kontoNr ?? ""}`.trim() : null, statusTekst, r.saelger, r.konto === "via" ? null : kroner(r.oms)].filter(Boolean).join(" · ")}
           </span>
@@ -1081,6 +1099,9 @@ export function LokationerSektion({
         <div role="button" tabIndex={0} aria-expanded={aaben} onClick={toggle} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); toggle(); } }} className={`w-full grid ${KOLS} gap-x-2 gap-y-0.5 items-center px-3 py-2 text-left hover:bg-muted/40 cursor-pointer`}>
           {indhold}
         </div>
+        {aaben && r.sted.length > 0 && (
+          <div className="pl-6 pr-3 pb-2"><StedListe rows={r.sted} onChanged={stedAendret} /></div>
+        )}
         {aaben && g && detaljer(g)}
         {aaben && !g && (
           <div className="px-6 pb-3 text-xs">
@@ -1278,6 +1299,11 @@ export function LokationerSektion({
                     onChanged={() => { pnrQ.refetch(); oversigtQ.refetch(); }}
                   />
                 </>
+              )}
+              {stedRest.length > 0 && (
+                <div className="mt-3">
+                  <StedListe rows={stedRest} onChanged={stedAendret} visSted />
+                </div>
               )}
               {udenKobling.length > 0 && (
                 <>

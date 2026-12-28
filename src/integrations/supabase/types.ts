@@ -128,6 +128,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "activities_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "activities_contact_list_assignment_id_fkey"
             columns: ["contact_list_assignment_id"]
             isOneToOne: false
@@ -388,6 +395,13 @@ export type Database = {
             columns: ["governing_party_company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "agreements_governing_party_company_id_fkey"
+            columns: ["governing_party_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
         ]
@@ -894,6 +908,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "churn_dismissals_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "churn_dismissals_competitor_id_fkey"
             columns: ["competitor_id"]
             isOneToOne: false
@@ -1133,6 +1154,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "companies_afloest_af_company_id_fkey"
+            columns: ["afloest_af_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "companies_import_batch_id_fkey"
             columns: ["import_batch_id"]
             isOneToOne: false
@@ -1202,6 +1230,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "company_briefings_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "company_briefings_generated_by_fkey"
             columns: ["generated_by"]
             isOneToOne: false
@@ -1261,6 +1296,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_documents_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
           {
@@ -1354,6 +1396,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "company_relation_suggestions_from_company_id_fkey"
+            columns: ["from_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "company_relation_suggestions_to_company_id_fkey"
             columns: ["to_company_id"]
             isOneToOne: false
@@ -1365,6 +1414,13 @@ export type Database = {
             columns: ["to_company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_relation_suggestions_to_company_id_fkey"
+            columns: ["to_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
         ]
@@ -1414,6 +1470,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "company_relations_from_company_id_fkey"
+            columns: ["from_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "company_relations_to_company_id_fkey"
             columns: ["to_company_id"]
             isOneToOne: false
@@ -1425,6 +1488,13 @@ export type Database = {
             columns: ["to_company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "company_relations_to_company_id_fkey"
+            columns: ["to_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
         ]
@@ -1483,6 +1553,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "competitor_assignments_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
           {
@@ -1662,6 +1739,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "contact_list_assignments_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "contact_list_assignments_contact_list_id_fkey"
             columns: ["contact_list_id"]
             isOneToOne: false
@@ -1771,6 +1855,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "contacts_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
           {
@@ -2258,6 +2349,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "efterfoelger_forslag_afvist_fra_company_id_fkey"
+            columns: ["fra_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "efterfoelger_forslag_afvist_til_company_id_fkey"
             columns: ["til_company_id"]
             isOneToOne: false
@@ -2269,6 +2367,13 @@ export type Database = {
             columns: ["til_company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "efterfoelger_forslag_afvist_til_company_id_fkey"
+            columns: ["til_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
         ]
@@ -2472,6 +2577,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "forlaengelse_ugens_fem_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
         ]
@@ -2948,6 +3060,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "katalog_udsendelser_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "katalog_udsendelser_location_id_fkey"
             columns: ["location_id"]
             isOneToOne: false
@@ -3116,6 +3235,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "kunde_stop_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
           {
@@ -3343,6 +3469,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "location_pnr_link_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "location_pnr_link_location_id_fkey"
             columns: ["location_id"]
             isOneToOne: false
@@ -3361,6 +3494,13 @@ export type Database = {
             columns: ["via_company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "location_pnr_link_via_company_id_fkey"
+            columns: ["via_company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
         ]
@@ -3513,6 +3653,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "locations_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "locations_koeber_paa_location_id_fkey"
             columns: ["koeber_paa_location_id"]
             isOneToOne: false
@@ -3589,6 +3736,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "machine_agreement_status_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
           {
@@ -3814,6 +3968,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "maskin_haendelser_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
         ]
@@ -4605,6 +4766,13 @@ export type Database = {
             referencedColumns: ["company_id"]
           },
           {
+            foreignKeyName: "quotes_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+          {
             foreignKeyName: "quotes_delivery_location_id_fkey"
             columns: ["delivery_location_id"]
             isOneToOne: false
@@ -4779,6 +4947,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "sales_monthly_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
           {
@@ -5045,6 +5220,13 @@ export type Database = {
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "sales_opportunities_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
           },
           {
@@ -6315,6 +6497,36 @@ export type Database = {
           },
         ]
       }
+      salgsintelligens_mersalg_v2: {
+        Row: {
+          afdeling_nr: number | null
+          ansatte_ikke_daekket: number | null
+          ansatte_total: number | null
+          antal_kundenumre: number | null
+          assigned_to: string | null
+          city: string | null
+          company_id: string | null
+          cvr: string | null
+          daekket: number | null
+          max_ansatte_ikke_daekket: number | null
+          name: string | null
+          offentlig: boolean | null
+          penheder_total: number | null
+          potential: number | null
+          uden_tal_ikke_daekket: number | null
+          uden_tal_total: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "companies_afdeling_nr_fkey"
+            columns: ["afdeling_nr"]
+            isOneToOne: false
+            referencedRelation: "afdeling"
+            referencedColumns: ["afdeling_nr"]
+          },
+        ]
+      }
       salgsintelligens_penhed_status: {
         Row: {
           address: string | null
@@ -6330,6 +6542,35 @@ export type Database = {
           match_status: string | null
           p_number: string | null
           penhed_navn: string | null
+          zip: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "companies_afdeling_nr_fkey"
+            columns: ["afdeling_nr"]
+            isOneToOne: false
+            referencedRelation: "afdeling"
+            referencedColumns: ["afdeling_nr"]
+          },
+        ]
+      }
+      salgsintelligens_penhed_status_v2: {
+        Row: {
+          address: string | null
+          afdeling_nr: number | null
+          ansatte_estimat: number | null
+          ansatte_interval: string | null
+          ansatte_praecis: number | null
+          city: string | null
+          cvr: string | null
+          link_kilde: string | null
+          link_location_id: string | null
+          link_visma_delivery_no: string | null
+          match_status: string | null
+          p_number: string | null
+          penhed_navn: string | null
+          sted_location_id: string | null
           zip: string | null
         }
         ComputedFields: never
@@ -6491,6 +6732,30 @@ export type Database = {
         }[]
       }
       _map_kategori_from_pg2: { Args: { _pg2: string }; Returns: string }
+      _penhed_sted: {
+        Args: { _cvr?: string }
+        Returns: {
+          afdeling_nr: number
+          ansatte: number
+          company_id: string
+          company_name: string
+          cvr: string
+          grund: string
+          husnr_afstand: number
+          klasse: string
+          location_id: string
+          lokation_adresse: string
+          lokation_status: string
+          lokation_zip: string
+          offentlig: boolean
+          p_nummer: string
+          penhed_adresse: string
+          penhed_city: string
+          penhed_zip: string
+          rang: number
+          visma_delivery_no: string
+        }[]
+      }
       _remap_omraade: { Args: { m: Json; o: Json }; Returns: Json }
       _salesbot_bestil: {
         Args: {
@@ -6926,6 +7191,29 @@ export type Database = {
           p_number: string
           saelger_navn: string
           status: string
+          via_company_id: string
+          via_company_name: string
+          visma_delivery_no: string
+          zip: string
+        }[]
+      }
+      cvr_penhed_oversigt_v2: {
+        Args: { _afdeling_nr: number; _cvr: string }
+        Returns: {
+          address: string
+          ansatte: number
+          ansatte_interval: string
+          city: string
+          company_id: string
+          company_name: string
+          customer_type: string
+          location_id: string
+          note: string
+          oms_12m: number
+          p_number: string
+          saelger_navn: string
+          status: string
+          sted_adresse: string
           via_company_id: string
           via_company_name: string
           visma_delivery_no: string
@@ -7685,6 +7973,10 @@ export type Database = {
         Args: { _afdeling_nr: number; _p_nummer: string }
         Returns: undefined
       }
+      penhed_ikke_samme_sted: {
+        Args: { _location_id: string; _p_nummer: string }
+        Returns: undefined
+      }
       penhed_koblingsforslag: {
         Args: { _cvr?: string }
         Returns: {
@@ -7704,6 +7996,27 @@ export type Database = {
           visma_delivery_no: string
         }[]
       }
+      penhed_koblingsforslag_v2: {
+        Args: { _cvr?: string }
+        Returns: {
+          afdeling_nr: number
+          ansatte: number
+          company_id: string
+          company_name: string
+          cvr: string
+          grund: string
+          husnr_afstand: number
+          location_id: string
+          lokation_adresse: string
+          lokation_zip: string
+          p_nummer: string
+          penhed_adresse: string
+          penhed_city: string
+          penhed_zip: string
+          samme_cvr: boolean
+          visma_delivery_no: string
+        }[]
+      }
       penhed_saet_indirekte: {
         Args: {
           _afdeling_nr: number
@@ -7713,6 +8026,30 @@ export type Database = {
           _via_company_id: string
         }
         Returns: undefined
+      }
+      penhed_sted: {
+        Args: { _cvr?: string }
+        Returns: {
+          afdeling_nr: number
+          ansatte: number
+          company_id: string
+          company_name: string
+          cvr: string
+          grund: string
+          husnr_afstand: number
+          klasse: string
+          location_id: string
+          lokation_adresse: string
+          lokation_status: string
+          lokation_zip: string
+          offentlig: boolean
+          p_nummer: string
+          penhed_adresse: string
+          penhed_city: string
+          penhed_zip: string
+          rang: number
+          visma_delivery_no: string
+        }[]
       }
       penhed_sync_candidates: {
         Args: Record<PropertyKey, never>

@@ -36,7 +36,7 @@ function Side() {
     queryFn: () =>
       hentAlle<Koblingsforslag>((f, t) =>
         (supabase as any)
-          .rpc("penhed_koblingsforslag", { _cvr: null })
+          .rpc("penhed_koblingsforslag_v2", { _cvr: null })
           .order("samme_cvr", { ascending: false })
           .order("p_nummer")
           .order("location_id")
@@ -72,8 +72,9 @@ function Side() {
       <div>
         <h1 className="text-xl font-semibold">Koblingsforslag for P-enheder</h1>
         <p className="text-sm text-muted-foreground">
-          P-enheder uden kobling, hvor en kundelokation har samme vej og postnummer og et husnummer inden for ±4.
-          Intet kobles automatisk — bekræft eller afvis hvert forslag.
+          P-enheder, der ligner en afdeling, men ikke samles automatisk: samme CVR og vej, men over 30 husnumre fra,
+          offentlige kunder med et andet husnummer, samme vej og husnummer med et andet postnummer, og konti uden CVR
+          inden for ±4. Bekræft eller afvis hvert forslag. P-enheder, der allerede regnes som samme afdeling, er ikke med.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">

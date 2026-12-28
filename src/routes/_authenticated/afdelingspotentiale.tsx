@@ -213,7 +213,7 @@ function HorisontalMersalg() {
     try {
       const { data, error } = await hentAlle((f, t) =>
         supabase
-          .from("salgsintelligens_mersalg")
+          .from("salgsintelligens_mersalg_v2" as any)
           .select(
             "company_id, cvr, name, city, potential, daekket, penheder_total, assigned_to, antal_kundenumre, afdeling_nr, ansatte_ikke_daekket, ansatte_total, max_ansatte_ikke_daekket, uden_tal_ikke_daekket, uden_tal_total, offentlig",
           )
@@ -250,7 +250,7 @@ function HorisontalMersalg() {
 
   async function fetchMissing(cvr: string): Promise<PenhedRow[]> {
     const { data, error } = await supabase
-      .from("salgsintelligens_penhed_status")
+      .from("salgsintelligens_penhed_status_v2" as any)
       .select("p_number, penhed_navn, address, zip, city, match_status")
       .eq("cvr", cvr)
       .eq("match_status", "none");

@@ -291,7 +291,8 @@ export type CvrPenhedRow = {
   city: string | null;
   ansatte: number | null;
   ansatte_interval: string | null;
-  status: "direkte" | "indirekte" | "ikke";
+  /** samme_sted = regnes som samme afdeling som lokationen i location_id (reglen i SQL). */
+  status: "direkte" | "indirekte" | "ikke" | "samme_sted";
   location_id: string | null;
   visma_delivery_no: string | null;
   company_id: string | null;
@@ -302,6 +303,7 @@ export type CvrPenhedRow = {
   via_company_id: string | null;
   via_company_name: string | null;
   note: string | null;
+  sted_adresse?: string | null;
 };
 
 /** Koncernlinje + alle CVR'ets P-enheder med status på tværs af konti. */
@@ -326,9 +328,9 @@ export function CvrPenhedOversigt({
     },
   });
   const q = useQuery({
-    queryKey: ["cvr-penhed-oversigt", cvr, afdelingNr, refreshKey],
+    queryKey: ["cvr-penhed-oversigt-v2", cvr, afdelingNr, refreshKey],
     queryFn: async () => {
-      const { data, error } = await (supabase as any).rpc("cvr_penhed_oversigt", { _cvr: cvr, _afdeling_nr: afdelingNr });
+      const { data, error } = await (supabase as any).rpc("cvr_penhed_oversigt_v2", { _cvr: cvr, _afdeling_nr: afdelingNr });
       if (error) throw error;
       return (data ?? []) as CvrPenhedRow[];
     },
@@ -340,16 +342,17 @@ export function CvrPenhedOversigt({
   const info = n ? g.data?.get(n) : undefined;
   const direkte = rows.filter((r) => r.status === "direkte").length;
   const indirekte = rows.filter((r) => r.status === "indirekte").length;
+  const sammeSted = rows.filter((r) => r.status === "samme_sted").length;
   const ansatte = rows.reduce((s, r) => s + (r.ansatte ?? 0), 0);
   const navn = (konti.data ?? []).find((k) => k.company_id === companyId)?.name ?? "CVR";
   const oms = info?.oms_12m ?? (konti.data ?? []).reduce((s, k) => s + (k.oms_12m ?? 0), 0);
-  const orden = { direkte: 1, indirekte: 2, ikke: 3 } as const;
+  const orden = { direkte: 1, samme_sted: 2, indirekte: 3, ikke: 4 } as const;
   const sorted = [...rows].sort((a, b) => orden[a.status] - orden[b.status] || (b.ansatte ?? -1) - (a.ansatte ?? -1));
   return (
     <div className="mb-3 space-y-2">
       <div className="rounded-md bg-muted/50 px-3 py-2 text-xs">
-        <span className="font-medium">{navn} i alt:</span> {kr(oms)} / 12 mdr. · {direkte + indirekte} af {rows.length} P-enheder dækket
-        {indirekte ? ` (${direkte} direkte / ${indirekte} via forhandler)` : ""} · {ansatte.toLocaleString("da-DK")} ansatte i alt
+        <span className="font-medium">{navn} i alt:</span> {kr(oms)} / 12 mdr. · {direkte + indirekte + sammeSted} af {rows.length} P-enheder dækket
+        {indirekte || sammeSted ? ` (${[`${direkte} direkte`, sammeSted ? `${sammeSted} samme afdeling` : null, indirekte ? `${indirekte} via forhandler` : null].filter(Boolean).join(" / ")})` : ""} · {ansatte.toLocaleString("da-DK")} ansatte i alt
       </div>
       <ul className="divide-y text-sm">
         {sorted.map((r) => (
@@ -378,6 +381,11 @@ export function CvrPenhedOversigt({
                   {` · ${r.saelger_navn ?? "uden sælger"}`}
                   {r.oms_12m != null ? ` · ${kr(r.oms_12m)} / 12 mdr.` : ""}
                 </>
+              ) : r.status === "samme_sted" ? (
+                <span>
+                  <span className="text-foreground">Samme afdeling</span> som {r.sted_adresse ?? "en afdeling på vejen"} · kundenr.{" "}
+                  {r.visma_delivery_no ?? "–"}
+                </span>
               ) : r.status === "indirekte" && r.via_company_id ? (
                 <>
                   <span className="text-foreground">Leveres via </span>

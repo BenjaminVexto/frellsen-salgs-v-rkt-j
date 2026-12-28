@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { forslagGrund } from "@/lib/penhed-sted";
 
 export type Koblingsforslag = {
   p_nummer: string;
@@ -24,11 +25,17 @@ export type Koblingsforslag = {
   company_name: string | null;
   samme_cvr: boolean;
   husnr_afstand: number;
+  /** Hvorfor det kun er et forslag: postnr, afstand, offentlig, status, fravalgt eller uden_cvr. */
+  grund?: string | null;
+  lokation_zip?: string | null;
 };
 
-/** Åbne koblingsforslag (næsten-ens adresser). Uden cvr: alle på tværs af kunder. */
+/**
+ * Åbne koblingsforslag. P-enheder, der regnes som samme afdeling (reglen i SQL), er ikke med.
+ * Uden cvr: alle på tværs af kunder.
+ */
 export async function hentKoblingsforslag(cvr: string | null): Promise<Koblingsforslag[]> {
-  const { data, error } = await (supabase as any).rpc("penhed_koblingsforslag", { _cvr: cvr });
+  const { data, error } = await (supabase as any).rpc("penhed_koblingsforslag_v2", { _cvr: cvr });
   if (error) throw new Error(error.message);
   return (data ?? []) as Koblingsforslag[];
 }
@@ -90,6 +97,7 @@ export function ForslagLinje({ forslag, onDone }: { forslag: Koblingsforslag[]; 
           <span>
             kundenr. {f.visma_delivery_no ?? "–"} – {f.lokation_adresse ?? "?"}
             {!f.samme_cvr && f.company_name ? ` (${f.company_name}, uden CVR)` : ""}
+            {forslagGrund(f.grund, f.lokation_zip) ? ` (${forslagGrund(f.grund, f.lokation_zip)})` : ""}
           </span>
           {busy === f.location_id ? (
             <Loader2 className="h-3 w-3 animate-spin" />

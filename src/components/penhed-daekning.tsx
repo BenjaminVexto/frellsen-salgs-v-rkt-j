@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/useAuth";
+import { ikkeSammeSted } from "@/components/penhed-samme-sted";
 import {
   ForhandlerDialog,
   ForslagLinje,
@@ -66,12 +67,15 @@ export type PenhedDaekningRow = {
   ansatte_interval: string | null;
   ansatte_praecis: number | null;
   ansatte_estimat: number | null;
-  kilde: "auto" | "manuel" | "afvist" | "indirekte" | null;
+  /** samme_sted = ingen kobling, men regnes som samme afdeling som en lokation på vejen (reglen i SQL). */
+  kilde: "auto" | "manuel" | "afvist" | "indirekte" | "samme_sted" | null;
   link_delivery_no: string | null;
   via_company_id: string | null;
   via_company_name: string | null;
   via_note: string | null;
   daekket: boolean;
+  sted_location_id: string | null;
+  sted_adresse: string | null;
 };
 
 type Loc = {
@@ -103,6 +107,13 @@ export async function hentPenhedDaekning(cvr: string, afdelingNr: number) {
   if (error) throw new Error(error.message);
   const pnrs = (pen ?? []).map((p: any) => p.p_number);
   const links = new Map<string, any>();
+  // "Samme afdeling" beregnes i SQL; fejler opslaget, vises P-enhederne blot som udækkede.
+  const sted = new Map<string, any>();
+  if (pnrs.length) {
+    const { data: st, error: sErr } = await (supabase as any).rpc("penhed_sted", { _cvr: cvr });
+    if (sErr) console.warn("Samme afdeling kunne ikke hentes:", sErr.message);
+    for (const s of (st ?? []) as any[]) if (s.klasse === "samme" && s.afdeling_nr === afdelingNr) sted.set(s.p_nummer, s);
+  }
   if (pnrs.length) {
     const { data: lk, error: lErr } = await (supabase as any)
       .from("location_pnr_link")
@@ -125,15 +136,18 @@ export async function hentPenhedDaekning(cvr: string, afdelingNr: number) {
   }
   const rows: PenhedDaekningRow[] = (pen ?? []).map((p: any) => {
     const l = links.get(p.p_number);
-    const kilde = l?.kilde ?? null;
+    const s = sted.get(p.p_number);
+    const kilde = s ? "samme_sted" : l?.kilde ?? null;
     return {
       ...p,
       kilde,
-      link_delivery_no: l?.visma_delivery_no ?? null,
+      sted_location_id: s?.location_id ?? null,
+      sted_adresse: s?.lokation_adresse ?? null,
+      link_delivery_no: s?.visma_delivery_no ?? l?.visma_delivery_no ?? null,
       via_company_id: kilde === "indirekte" ? l?.via_company_id ?? null : null,
       via_company_name: kilde === "indirekte" ? l?.via_company_name ?? null : null,
       via_note: kilde === "indirekte" ? l?.note ?? null : null,
-      daekket: kilde === "auto" || kilde === "manuel" || kilde === "indirekte",
+      daekket: kilde === "auto" || kilde === "manuel" || kilde === "indirekte" || kilde === "samme_sted",
     };
   });
   rows.sort((a, b) => (b.ansatte_estimat ?? -1) - (a.ansatte_estimat ?? -1));
@@ -359,6 +373,20 @@ export function PenhedDaekning({
     onChanged?.();
   }
 
+  async function ikkeSamme(p: PenhedDaekningRow) {
+    if (!p.sted_location_id) return;
+    setBusy(p.p_number);
+    try {
+      await ikkeSammeSted(p.p_number, p.sted_location_id);
+      toast.success("P-enheden regnes ikke længere som samme sted");
+    } catch (e: any) {
+      toast.error("Kunne ikke gemme: " + (e?.message ?? String(e)));
+    }
+    setBusy(null);
+    await load();
+    onChanged?.();
+  }
+
   async function fortrydIndirekte(p: PenhedDaekningRow) {
     setBusy(p.p_number);
     try {
@@ -512,6 +540,9 @@ export function PenhedDaekning({
               <ViaForhandler id={p.via_company_id} navn={p.via_company_name} />
             </div>
           )}
+          {p.kilde === "samme_sted" && (
+            <div className="text-[11px] text-muted-foreground">Samme afdeling som {p.sted_adresse ?? "en afdeling på vejen"}</div>
+          )}
           {!dk && <ForslagLinje forslag={forslag.get(p.p_number) ?? []} onDone={genindlaes} />}
           {aabneInfo.has(p.p_number) ? (
             <span className="ml-2 text-[11px] text-muted-foreground">
@@ -577,6 +608,13 @@ export function PenhedDaekning({
                       onClick={() => fortrydIndirekte(p)}
                     >
                       Fortryd "Leveres via forhandler"
+                    </button>
+                  ) : p.kilde === "samme_sted" ? (
+                    <button
+                      className="w-full text-left text-xs px-2 py-1.5 rounded hover:bg-muted"
+                      onClick={() => ikkeSamme(p)}
+                    >
+                      Ikke samme sted
                     </button>
                   ) : p.daekket ? (
                     <button
