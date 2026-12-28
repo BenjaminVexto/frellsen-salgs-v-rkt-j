@@ -35,7 +35,9 @@ interface Props {
   presetType?: ActivityTypeKey | null;
   /** Valgfri lokation-id at sætte på aktiviteten */
   locationId?: string | null;
-  onSaved?: () => void;
+  /** Opfølgningsdato skal udfyldes, før der kan gemmes. */
+  kraevDato?: boolean;
+  onSaved?: (gemt: { activityId: string | null; followUpDate: string | null }) => void;
 }
 
 export function RegistrerAktivitetDialogV2({
@@ -45,6 +47,7 @@ export function RegistrerAktivitetDialogV2({
   userId,
   presetType = null,
   locationId = null,
+  kraevDato = false,
   onSaved,
 }: Props) {
   const [step, setStep] = useState<1 | 2>(presetType ? 2 : 1);
@@ -93,6 +96,10 @@ export function RegistrerAktivitetDialogV2({
 
   async function save() {
     if (!type) return;
+    if (kraevDato && !followUpDate) {
+      toast.error("Vælg en opfølgningsdato");
+      return;
+    }
     if (isImpersonating) {
       toast.error("Read-only — handling ikke tilladt");
       return;
@@ -132,7 +139,7 @@ export function RegistrerAktivitetDialogV2({
     toast.success("Aktivitet registreret");
     setSaving(false);
     onOpenChange(false);
-    onSaved?.();
+    onSaved?.({ activityId: inserted?.id ?? null, followUpDate: followUpDate ? format(followUpDate, "yyyy-MM-dd") : null });
   }
 
   return (
@@ -202,9 +209,9 @@ export function RegistrerAktivitetDialogV2({
                 placeholder="Hvad skete der?"
               />
             </div>
-            {(showFollowUpHint || followUpDate) && (
+            {(showFollowUpHint || followUpDate || kraevDato) && (
               <div>
-                <Label className="mb-1.5 block">Opfølgningsdato {showFollowUpHint && <span className="text-muted-foreground text-xs">(anbefalet)</span>}</Label>
+                <Label className="mb-1.5 block">Opfølgningsdato {kraevDato ? <span className="text-muted-foreground text-xs">(skal udfyldes)</span> : showFollowUpHint && <span className="text-muted-foreground text-xs">(anbefalet)</span>}</Label>
                 <Popover>
                   <PopoverTrigger asChild>
                     <Button
@@ -233,7 +240,7 @@ export function RegistrerAktivitetDialogV2({
                 </Popover>
               </div>
             )}
-            {!showFollowUpHint && !followUpDate && (
+            {!showFollowUpHint && !followUpDate && !kraevDato && (
               <button
                 onClick={() => setFollowUpDate(new Date())}
                 className="text-xs text-primary hover:underline"
@@ -245,7 +252,7 @@ export function RegistrerAktivitetDialogV2({
 
             <Button
               onClick={save}
-              disabled={saving}
+              disabled={saving || (kraevDato && !followUpDate)}
               size="lg"
               className="w-full h-12 text-base"
             >

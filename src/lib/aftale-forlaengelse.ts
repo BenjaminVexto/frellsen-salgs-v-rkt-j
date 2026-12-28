@@ -41,7 +41,25 @@ export type RaaMaskine = {
   segment_2: string | null;
   status: string | null;
   status_binding: string | null;
+  /** location_equipment_units.udstyr_type (leje_binding, kunde_ejet …); flettes på af serveren. */
+  udstyr_type?: string | null;
 };
+
+export type MaskinType = "leje" | "service";
+
+/** Leje (også udlån) eller kundeejet maskine med serviceaftale. */
+export function maskinTypeFra(udstyrType: string | null | undefined): MaskinType | null {
+  if (!udstyrType) return null;
+  return udstyrType === "kunde_ejet" ? "service" : "leje";
+}
+
+/** "Leje", "Service" eller "Leje og service" for en kundes maskiner. */
+export function typeTekst(maskiner: { type: MaskinType | null }[]): string | null {
+  const leje = maskiner.some((m) => m.type === "leje");
+  const service = maskiner.some((m) => m.type === "service");
+  if (leje && service) return "Leje og service";
+  return leje ? "Leje" : service ? "Service" : null;
+}
 
 export type ForlaengelseMaskine = {
   serienr: string;
@@ -49,6 +67,7 @@ export type ForlaengelseMaskine = {
   periode: ForlaengelsePeriode;
   maskintype: string | null;
   aftaletype: string | null;
+  type: MaskinType | null;
   locationId: string;
   adresse: string | null;
   companyId: string;
@@ -185,6 +204,7 @@ export function bygForlaengelse(raa: RaaMaskine[], valg: ForlaengelseValg): Forl
       periode,
       maskintype: r.machine_type,
       aftaletype: r.agreement_type,
+      type: maskinTypeFra(r.udstyr_type),
       locationId: r.location_id,
       adresse:
         [r.lok_adresse, [r.lok_zip, r.lok_by].filter(Boolean).join(" ")]

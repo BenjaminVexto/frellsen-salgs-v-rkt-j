@@ -1,6 +1,7 @@
 @import "tailwindcss" source(none);
 @source "../src";
 @import "tw-animate-css";
+@import "@fontsource/bricolage-grotesque/700.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -64,10 +65,22 @@
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Forsiden "Mit overblik": overskrifter og kaffekopper */
+  --font-display: "Bricolage Grotesque", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --color-forside: var(--forside);
+  --color-kop-lys: var(--kop-lys);
+  --color-kop-brun: var(--kop-brun);
+  --color-kop-crema: var(--kop-crema);
+  --color-kop-knap: var(--kop-knap);
 }
 
 :root {
   --radius: 0.5rem;
+  --forside: #eef1f2;
+  --kop-lys: #fbe9c8;
+  --kop-brun: #4a2a20;
+  --kop-crema: #c98a3c;
+  --kop-knap: #7d181b;
   --background: oklch(0.99 0.005 240);
   --foreground: oklch(0.18 0.04 260);
   --card: oklch(1 0 0);

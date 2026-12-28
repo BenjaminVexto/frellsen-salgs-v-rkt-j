@@ -2369,6 +2369,77 @@ export type Database = {
         }
         Relationships: []
       }
+      forlaengelse_ugens_fem: {
+        Row: {
+          activity_id: string | null
+          company_id: string
+          id: string
+          klaret_at: string | null
+          klaret_type: string | null
+          opfoelgning_dato: string | null
+          position: number
+          resultat: string | null
+          runde: number
+          saelger_id: string
+          status_foer: Json | null
+          uge_start: string
+          valgt_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          activity_id?: string | null
+          company_id: string
+          id?: string
+          klaret_at?: string | null
+          klaret_type?: string | null
+          opfoelgning_dato?: string | null
+          position: number
+          resultat?: string | null
+          runde?: number
+          saelger_id: string
+          status_foer?: Json | null
+          uge_start: string
+          valgt_at?: string
+        }
+        Update: {
+          activity_id?: string | null
+          company_id?: string
+          id?: string
+          klaret_at?: string | null
+          klaret_type?: string | null
+          opfoelgning_dato?: string | null
+          position?: number
+          resultat?: string | null
+          runde?: number
+          saelger_id?: string
+          status_foer?: Json | null
+          uge_start?: string
+          valgt_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "forlaengelse_ugens_fem_activity_id_fkey"
+            columns: ["activity_id"]
+            isOneToOne: false
+            referencedRelation: "activities"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "forlaengelse_ugens_fem_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "forlaengelse_ugens_fem_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
       import_batches: {
         Row: {
           company_count: number
@@ -6242,6 +6313,7 @@ export type Database = {
         Args: { _aarsag: string; _note: string; _udfald: string }
         Returns: string
       }
+      _ugens_fem_version: { Args: { _saelger: string }; Returns: string }
       addr_base: { Args: { _addr: string }; Returns: string }
       addr_husnr: { Args: { _addr: string }; Returns: string }
       addr_n_del: { Args: { _addr: string }; Returns: string[] }
@@ -6798,6 +6870,13 @@ export type Database = {
         Returns: {
           company_id: string
           omsaetning: number
+        }[]
+      }
+      forlaengelse_udstyrstyper: {
+        Args: { _til: string }
+        Returns: {
+          serienr: string
+          udstyr_type: string
         }[]
       }
       get_public_quote: { Args: { _token: string }; Returns: Json }
@@ -7899,6 +7978,11 @@ export type Database = {
         Returns: string
       }
       udstyr_type_tekst: { Args: { _t: string }; Returns: string }
+      ugens_fem_anvend: {
+        Args: { _forventet: string; _plan: Json; _saelger: string }
+        Returns: boolean
+      }
+      ugens_fem_laes: { Args: { _saelger: string }; Returns: Json }
       vind_tilbage_liste: {
         Args: { _saelger?: string }
         Returns: {

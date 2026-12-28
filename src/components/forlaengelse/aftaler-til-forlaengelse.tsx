@@ -27,6 +27,7 @@ import {
   FORLAENGELSE_PERIODE_LABEL,
   antalPrPeriode,
   dageTil,
+  typeTekst,
   udloebTekst,
   type ForlaengelseKunde,
   type ForlaengelseMaskine,
@@ -199,7 +200,8 @@ function KundeLinje({
               {k.by ? <span className="text-muted-foreground font-normal"> · {k.by}</span> : null}
             </span>
             <span className="block text-xs text-muted-foreground truncate tabular-nums">
-              {antal} {antal === 1 ? "maskine" : "maskiner"} · {fmtKr(k.omsaetning)} på 12 mdr.
+              {antal} {antal === 1 ? "maskine" : "maskiner"}
+              {typeTekst(k.maskiner) ? ` · ${typeTekst(k.maskiner)}` : ""} · {fmtKr(k.omsaetning)} på 12 mdr.
             </span>
           </span>
           <UdloebTekst binding={k.tidligste} today={today} />
@@ -310,9 +312,12 @@ function FoldetAfsnit({
 export function AftalerTilForlaengelse({
   userId,
   afdelingNr,
+  startPerioder,
 }: {
   userId: string;
   afdelingNr: number | null;
+  /** Perioder, der er valgt, når kortet åbnes. Standard: Udløbet og 0-90 dage. */
+  startPerioder?: ForlaengelsePeriode[];
 }) {
   const { effectiveUserId, isImpersonating } = useViewAs();
   const kanAendre = useCanMutate();
@@ -348,7 +353,7 @@ export function AftalerTilForlaengelse({
   };
 
   const [valgte, setValgte] = useState<Set<ForlaengelsePeriode>>(
-    () => new Set<ForlaengelsePeriode>(["udloebet", "0-90"]),
+    () => new Set<ForlaengelsePeriode>(startPerioder?.length ? startPerioder : ["udloebet", "0-90"]),
   );
   const [antalVist, setAntalVist] = useState(FOERSTE_VISNING);
   const [bookFor, setBookFor] = useState<string | null>(null);

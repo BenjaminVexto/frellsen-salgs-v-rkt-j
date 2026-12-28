@@ -1233,6 +1233,20 @@
       "when": 1798476408883,
       "tag": "0175_salesbot_ryd_haengende_job",
       "breakpoints": true
+    },
+    {
+      "idx": 176,
+      "version": "7",
+      "when": 1798476851561,
+      "tag": "0176_forlaengelse_ugens_fem",
+      "breakpoints": true
+    },
+    {
+      "idx": 177,
+      "version": "7",
+      "when": 1798477385347,
+      "tag": "0177_forlaengelse_ugens_fem_kun_laesning",
+      "breakpoints": true
     }
   ]
 }

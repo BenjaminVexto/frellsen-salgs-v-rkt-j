@@ -19,6 +19,7 @@ import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as AuthenticatedAfdelingspotentialeRouteImport } from './routes/_authenticated/afdelingspotentiale'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedForlaengelserRouteImport } from './routes/_authenticated/forlaengelser'
 import { Route as AuthenticatedKonkurrenterRouteImport } from './routes/_authenticated/konkurrenter'
 import { Route as AuthenticatedKontaktlisterRouteImport } from './routes/_authenticated/kontaktlister'
 import { Route as AuthenticatedMaskinerServiceRouteImport } from './routes/_authenticated/maskiner-service'
@@ -124,6 +125,12 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedForlaengelserRoute =
+  AuthenticatedForlaengelserRouteImport.update({
+    id: '/forlaengelser',
+    path: '/forlaengelser',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedKonkurrenterRoute =
   AuthenticatedKonkurrenterRouteImport.update({
     id: '/konkurrenter',
@@ -439,6 +446,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/afdelingspotentiale': typeof AuthenticatedAfdelingspotentialeRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/forlaengelser': typeof AuthenticatedForlaengelserRoute
   '/konkurrenter': typeof AuthenticatedKonkurrenterRoute
   '/kontaktlister': typeof AuthenticatedKontaktlisterRoute
   '/maskiner-service': typeof AuthenticatedMaskinerServiceRoute
@@ -502,6 +510,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/afdelingspotentiale': typeof AuthenticatedAfdelingspotentialeRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/forlaengelser': typeof AuthenticatedForlaengelserRoute
   '/konkurrenter': typeof AuthenticatedKonkurrenterRoute
   '/kontaktlister': typeof AuthenticatedKontaktlisterRoute
   '/maskiner-service': typeof AuthenticatedMaskinerServiceRoute
@@ -566,6 +575,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/_authenticated/afdelingspotentiale': typeof AuthenticatedAfdelingspotentialeRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/_authenticated/forlaengelser': typeof AuthenticatedForlaengelserRoute
   '/_authenticated/konkurrenter': typeof AuthenticatedKonkurrenterRoute
   '/_authenticated/kontaktlister': typeof AuthenticatedKontaktlisterRoute
   '/_authenticated/maskiner-service': typeof AuthenticatedMaskinerServiceRoute
@@ -631,6 +641,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/afdelingspotentiale'
     | '/dashboard'
+    | '/forlaengelser'
     | '/konkurrenter'
     | '/kontaktlister'
     | '/maskiner-service'
@@ -694,6 +705,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/afdelingspotentiale'
     | '/dashboard'
+    | '/forlaengelser'
     | '/konkurrenter'
     | '/kontaktlister'
     | '/maskiner-service'
@@ -757,6 +769,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/_authenticated/afdelingspotentiale'
     | '/_authenticated/dashboard'
+    | '/_authenticated/forlaengelser'
     | '/_authenticated/konkurrenter'
     | '/_authenticated/kontaktlister'
     | '/_authenticated/maskiner-service'
@@ -902,6 +915,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/forlaengelser': {
+      id: '/_authenticated/forlaengelser'
+      path: '/forlaengelser'
+      fullPath: '/forlaengelser'
+      preLoaderRoute: typeof AuthenticatedForlaengelserRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/konkurrenter': {
@@ -1305,6 +1325,7 @@ const AuthenticatedAdminImportRouteWithChildren =
 interface AuthenticatedRouteChildren {
   AuthenticatedAfdelingspotentialeRoute: typeof AuthenticatedAfdelingspotentialeRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
+  AuthenticatedForlaengelserRoute: typeof AuthenticatedForlaengelserRoute
   AuthenticatedKonkurrenterRoute: typeof AuthenticatedKonkurrenterRoute
   AuthenticatedKontaktlisterRoute: typeof AuthenticatedKontaktlisterRoute
   AuthenticatedMaskinerServiceRoute: typeof AuthenticatedMaskinerServiceRoute
@@ -1344,6 +1365,7 @@ interface AuthenticatedRouteChildren {
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAfdelingspotentialeRoute: AuthenticatedAfdelingspotentialeRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
+  AuthenticatedForlaengelserRoute: AuthenticatedForlaengelserRoute,
   AuthenticatedKonkurrenterRoute: AuthenticatedKonkurrenterRoute,
   AuthenticatedKontaktlisterRoute: AuthenticatedKontaktlisterRoute,
   AuthenticatedMaskinerServiceRoute: AuthenticatedMaskinerServiceRoute,

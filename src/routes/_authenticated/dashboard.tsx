@@ -3,28 +3,21 @@ import { hentAlle } from "@/lib/hent-alle";
 import { egneListeOpfoelgninger, type Opfoelgning, type OpkaldEjer } from "@/lib/dashboard-opfoelgning";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useViewAs } from "@/contexts/view-as-context";
 import { useAfdeling } from "@/contexts/afdeling-context";
-import { Card } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import {
-  CalendarCheck,
-  Flame,
-  ListChecks,
-  Building2,
-  ArrowRight,
-  FileText,
-  ChevronDown,
-  ChevronUp,
-} from "lucide-react";
-import { format, isToday, parseISO, addDays } from "date-fns";
+import { format, parseISO } from "date-fns";
 import { da } from "date-fns/locale";
 import { FakturaImportAdvarsel } from "@/components/import-status";
-import { PersonalGreeting } from "@/components/sales/personal-greeting";
-import { MyMonthZone } from "@/components/sales/my-month-zone";
 import { AftalerTilForlaengelse } from "@/components/forlaengelse/aftaler-til-forlaengelse";
+import { UgensFemKort } from "@/components/ugens-fem/ugens-fem-kort";
+import { TeamOversigt } from "@/components/ugens-fem/team-oversigt";
+import { hentUgensFem } from "@/lib/ugens-fem.functions";
+import { beloebTekst, hilsen, koebenhavnDato, type UgensFemSvar } from "@/lib/ugens-fem";
+import { getMyMonthlySales } from "@/lib/sales.functions";
+import { fmtKr } from "@/lib/sales-utils";
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: DashboardPage,
   head: () => ({ meta: [
@@ -41,7 +34,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 function DashboardPage() {
   const auth = useAuth();
   const { afdelingFilter } = useAfdeling();
-  const { effectiveUserId, isImpersonating, viewAsName } = useViewAs();
+  const { effectiveUserId, isImpersonating, viewAsName, viewAsUserId } = useViewAs();
   const userId = effectiveUserId ?? auth.user?.id;
 
   const today = new Date().toISOString().slice(0, 10);
@@ -157,136 +150,6 @@ function DashboardPage() {
   });
 
 
-  const expiringDocsQuery = useQuery({
-    enabled: !!userId,
-    queryKey: ["dashboard-expiring-agreements", userId, isAdmin, afdelingFilter],
-    queryFn: async () => {
-      const in90 = new Date();
-      in90.setDate(in90.getDate() + 90);
-      const to = in90.toISOString().slice(0, 10);
-
-      // Ikke-admin: begræns til brugerens egne tildelte virksomheder
-      let allowedCompanyIds: string[] | null = null;
-      if (!isAdmin) {
-        const PAGE = 1000;
-        const ids: string[] = [];
-        for (let from = 0; ; from += PAGE) {
-          const { data, error } = await supabase
-            .from("companies")
-            .select("id")
-            .eq("assigned_to", userId!)
-            .range(from, from + PAGE - 1);
-          if (error) throw error;
-          const page = data ?? [];
-          for (const c of page as any[]) ids.push(c.id);
-          if (page.length < PAGE) break;
-        }
-        allowedCompanyIds = ids;
-        if (!ids.length) {
-          return { customers: [], prospects: [] };
-        }
-      }
-
-      const CHUNK = 150;
-      async function fetchInChunks<T>(
-        ids: string[],
-        queryFn: (slice: string[]) => PromiseLike<{ data: T[] | null; error: any }>,
-      ): Promise<T[]> {
-        const out: T[] = [];
-        for (let i = 0; i < ids.length; i += CHUNK) {
-          const slice = ids.slice(i, i + CHUNK);
-          const { data, error } = await queryFn(slice);
-          if (error) throw error;
-          out.push(...((data ?? []) as T[]));
-        }
-        return out;
-      }
-
-      let docsData: any[];
-      let compData: any[];
-
-      if (allowedCompanyIds) {
-        [docsData, compData] = await Promise.all([
-          fetchInChunks<any>(allowedCompanyIds, (slice) =>
-            supabase
-              .from("company_documents")
-              .select("id, filename, document_type, expires_at, company_id, companies(id, name, city)")
-              .not("expires_at", "is", null)
-              .gte("expires_at", today)
-              .lte("expires_at", to)
-              .in("company_id", slice),
-          ),
-          fetchInChunks<any>(allowedCompanyIds, (slice) =>
-            supabase
-              .from("competitor_assignments")
-              .select(
-                "id, contract_expires_at, company_id, competitor_id, competitors(name), companies(id, name, city)",
-              )
-              .not("contract_expires_at", "is", null)
-              .is("afsluttet_dato", null)
-              .gte("contract_expires_at", today)
-              .lte("contract_expires_at", to)
-              .in("company_id", slice),
-          ),
-        ]);
-        docsData = docsData.sort((a, b) =>
-          String(a.expires_at).localeCompare(String(b.expires_at)),
-        );
-        compData = compData.sort((a, b) =>
-          String(a.contract_expires_at).localeCompare(String(b.contract_expires_at)),
-        );
-      } else {
-        let docsQ = supabase
-          .from("company_documents")
-          .select("id, filename, document_type, expires_at, company_id, companies!inner(id, name, city, afdeling_nr)")
-          .not("expires_at", "is", null)
-          .gte("expires_at", today)
-          .lte("expires_at", to)
-          .order("expires_at", { ascending: true });
-        let compQ = supabase
-          .from("competitor_assignments")
-          .select(
-            "id, contract_expires_at, company_id, competitor_id, competitors(name), companies!inner(id, name, city, afdeling_nr)",
-          )
-          .not("contract_expires_at", "is", null)
-          .is("afsluttet_dato", null)
-          .gte("contract_expires_at", today)
-          .lte("contract_expires_at", to)
-          .order("contract_expires_at", { ascending: true });
-        if (afdelingFilter != null) {
-          docsQ = docsQ.eq("companies.afdeling_nr", afdelingFilter);
-          compQ = compQ.eq("companies.afdeling_nr", afdelingFilter);
-        }
-        const [docsRes, compRes] = await Promise.all([docsQ, compQ]);
-        if (docsRes.error) throw docsRes.error;
-        if (compRes.error) throw compRes.error;
-        docsData = docsRes.data ?? [];
-        compData = compRes.data ?? [];
-      }
-
-      const customers = docsData.map((d: any) => ({
-        kind: "doc" as const,
-        id: `doc-${d.id}`,
-        date: d.expires_at as string,
-        companyId: d.company_id as string,
-        companyName: d.companies?.name ?? "Ukendt",
-        title: d.filename as string,
-        subtitle: d.document_type as string,
-      })).slice(0, 10);
-      const prospects = compData.map((c: any) => ({
-        kind: "competitor" as const,
-        id: `comp-${c.id}`,
-        date: c.contract_expires_at as string,
-        companyId: c.company_id as string,
-        companyName: c.companies?.name ?? "Ukendt",
-        title: c.competitors?.name ?? "Konkurrent",
-        subtitle: "Konkurrentaftale",
-      })).slice(0, 10);
-
-      return { customers, prospects };
-    },
-  });
-
   const mineEmnerQuery = useQuery({
     enabled: !!userId,
     queryKey: ["dashboard-mine-emner", userId],
@@ -313,118 +176,245 @@ function DashboardPage() {
   );
 
   const opfoelgninger = [...todays, ...overdue];
-  const expiringProspects = expiringDocsQuery.data?.prospects ?? [];
+
+
+  // Åbne emner på aktive egne lister (ikke på pause). Emner tæller ikke med i kopperne.
+  const interneEmnerQuery = useQuery({
+    enabled: !!userId && !isAdmin,
+    queryKey: ["dashboard-interne-emner", userId],
+    queryFn: async () => {
+      const rows = await hentAlle<any>((f, t) =>
+        supabase
+          .from("contact_list_assignments")
+          .select("id, status, contact_list:contact_lists!inner(id, name, liste_type, is_active)")
+          .eq("assigned_to", userId!)
+          .eq("contact_list.liste_type" as any, "intern")
+          .eq("contact_list.is_active", true)
+          .is("overtaget_at" as any, null)
+          .order("id")
+          .range(f, t) as any,
+      );
+      const lister = new Map<string, { id: string; navn: string; antal: number }>();
+      for (const r of rows) {
+        if (AFSLUTTET.has(r.status) || !r.contact_list) continue;
+        const l = lister.get(r.contact_list.id) ?? { id: r.contact_list.id, navn: r.contact_list.name, antal: 0 };
+        l.antal += 1;
+        lister.set(l.id, l);
+      }
+      return [...lister.values()].sort((a, b) => b.antal - a.antal);
+    },
+  });
+
+  const seSomUserId = isImpersonating ? (effectiveUserId ?? null) : null;
+  const hentKopper = useServerFn(hentUgensFem);
+  const ugensNoegle = ["ugens-fem", auth.user?.id, seSomUserId] as const;
+  const ugensQuery = useQuery({
+    enabled: !!userId && !isAdmin,
+    queryKey: ugensNoegle,
+    queryFn: () => hentKopper({ data: { seSomUserId } }),
+  });
+
+  const salgFn = useServerFn(getMyMonthlySales);
+  const salgQuery = useQuery({
+    enabled: !!userId,
+    queryKey: ["my-month-sales", viewAsUserId, isAdmin, afdelingFilter],
+    queryFn: () => salgFn({ data: { viewAsUserId, teamScope: isAdmin, afdelingNr: afdelingFilter } }),
+  });
+
+  const fornavn = isImpersonating ? (viewAsName?.split(" ")[0] ?? null) : auth.fullName ? (auth.fullName.split(" ")[0] ?? null) : null;
+  const iDag = ugensQuery.data?.today ?? koebenhavnDato(new Date());
+  const maaned = (
+    <MaanedIndtilNu
+      team={isAdmin}
+      salg={salgQuery.data ? { kunder: salgQuery.data.companies, omsaetning: salgQuery.data.revenue } : null}
+      fejl={salgQuery.isError}
+      varme={hotOppsQuery.data?.length ?? null}
+      lister={listsQuery.data?.length ?? null}
+    />
+  );
 
   return (
-    <div className="px-3 sm:px-4 md:px-8 py-4 sm:py-6 md:py-8 max-w-7xl mx-auto pb-24 md:pb-8">
-      {auth.role === "admin" && !isImpersonating && <FakturaImportAdvarsel />}
-      <PersonalGreeting firstName={auth.fullName ? auth.fullName.split(" ")[0] : null} followupsToday={todays.length} />
+    <div className="bg-forside min-h-screen -mt-12 pt-12 md:mt-0 md:pt-0">
+      <div className="px-4 sm:px-6 md:px-10 py-6 md:py-10 max-w-7xl mx-auto pb-24 md:pb-12">
+        {auth.role === "admin" && !isImpersonating && <FakturaImportAdvarsel />}
 
-      {/* 2. AFTALER DER SKAL FORLÆNGES — det vigtigste på forsiden */}
-      {userId && (
-        <div className="mb-6 md:mb-8 min-w-0">
-          <AftalerTilForlaengelse userId={userId} afdelingNr={afdelingFilter} />
-        </div>
-      )}
+        <header className="mb-6 md:mb-8 max-w-4xl">
+          <p className="text-sm text-muted-foreground">{hilsen(fornavn, iDag)}</p>
+          <h1 className="mt-2 font-display font-bold text-foreground text-[34px] leading-[1.08] md:text-[52px] md:leading-[1.04] text-balance">
+            {isAdmin ? "Sådan går det med ugens fem." : ugensQuery.isError ? "Ugens fem kunne ikke hentes." : (ugensQuery.data?.overskrift ?? "\u00a0")}
+          </h1>
+        </header>
 
-      {/* 3. OPFØLGNINGER + NYE EMNER */}
-      <div
-        className={`grid grid-cols-1 [&>*]:min-w-0 gap-4 md:gap-6 mb-6 md:mb-8 items-start ${
-          mineEmner.length > 0 ? "md:grid-cols-2" : ""
-        }`}
-      >
-        <OpfoelgningerCard
-          title={isAdmin ? "Opfølgninger (team)" : "Mine opfølgninger"}
-          items={opfoelgninger}
-          today={today}
-          loading={followupsQuery.isLoading}
-          error={followupsQuery.isError}
-        />
-        {mineEmner.length > 0 && <MineEmnerCard emner={mineEmner} />}
+        {isAdmin ? (
+          <div className="space-y-8 [&>*]:min-w-0">
+            <TeamOversigt afdelingNr={afdelingFilter} />
+            {userId && <AftalerTilForlaengelse userId={userId} afdelingNr={afdelingFilter} />}
+            <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_300px] [&>*]:min-w-0 border-t border-border pt-6">
+              <Kalender titel="Opfølgninger (team)" items={opfoelgninger} today={today} loading={followupsQuery.isLoading} error={followupsQuery.isError} vis={8} />
+              {maaned}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-8 lg:gap-10 lg:grid-cols-[minmax(0,1fr)_300px] [&>*]:min-w-0 items-start">
+            <div className="space-y-8 min-w-0">
+              {ugensQuery.isLoading ? (
+                <div className="rounded-2xl bg-card p-6"><div className="h-40 rounded bg-muted/60 animate-pulse" /></div>
+              ) : ugensQuery.isError || !ugensQuery.data ? (
+                <div className="rounded-2xl bg-card p-6" role="alert">
+                  <p className="text-sm text-destructive">Ugens fem kunne ikke hentes, så kopperne vises ikke.</p>
+                  <button type="button" onClick={() => ugensQuery.refetch()} className="mt-2 text-sm font-medium text-primary underline underline-offset-4">Prøv igen</button>
+                </div>
+              ) : (
+                <>
+                  <UgensFemKort data={ugensQuery.data} userId={auth.user!.id} kanAendre={!isImpersonating} queryKey={ugensNoegle} />
+                  <NaesteIKoe data={ugensQuery.data} />
+                </>
+              )}
+            </div>
+
+            <aside className="min-w-0 divide-y divide-border [&>section]:py-5 [&>section:first-child]:pt-0">
+              {ugensQuery.data && (
+                <section>
+                  <h2 className="font-display text-lg font-bold text-foreground">Tag dem, før de udløber</h2>
+                  <p className="mt-1 text-sm text-foreground tabular-nums">
+                    {ugensQuery.data.perioder["0-90"]} {ugensQuery.data.perioder["0-90"] === 1 ? "kunde" : "kunder"} udløber inden for 90 dage og{" "}
+                    {ugensQuery.data.perioder["91-180"]} om 3-6 måneder.
+                  </p>
+                  <Link to="/forlaengelser" search={{ perioder: "0-90,91-180" }} className="mt-1 inline-block text-sm font-medium text-primary underline underline-offset-4">
+                    Se dem på listen
+                  </Link>
+                </section>
+              )}
+              <section>
+                <Kalender titel="Din kalender" items={opfoelgninger} today={today} loading={followupsQuery.isLoading} error={followupsQuery.isError} vis={5} />
+              </section>
+              {((interneEmnerQuery.data?.length ?? 0) > 0 || mineEmner.length > 0) && (
+                <section>
+                  <h2 className="font-display text-lg font-bold text-foreground">Nye emner</h2>
+                  {(interneEmnerQuery.data ?? []).map((l) => (
+                    <p key={l.id} className="mt-1 text-sm text-foreground">
+                      {l.antal} {l.antal === 1 ? "åbent emne" : "åbne emner"} på{" "}
+                      <Link to="/kontaktlister/$id" params={{ id: l.id }} className="font-medium text-primary underline underline-offset-4">{l.navn}</Link>
+                    </p>
+                  ))}
+                  {mineEmner.length > 0 && <MineEmner emner={mineEmner} />}
+                </section>
+              )}
+              <section>{maaned}</section>
+            </aside>
+          </div>
+        )}
       </div>
-
-      {/* 4. MÅNEDENS TAL */}
-      <div className="mb-4 md:mb-6">
-        <MyMonthZone teamScope={isAdmin} />
-      </div>
-
-      {/* 4. KOMPAKT TÆLLER-RÆKKE */}
-      <div className="grid gap-2 sm:gap-3 grid-cols-2 lg:grid-cols-3">
-        <CompactStat
-          to="/virksomheder"
-          icon={<Flame className="h-4 w-4" />}
-          tone="warning"
-          title={isAdmin ? "Varme muligheder" : "Varme muligheder"}
-          count={hotOppsQuery.data?.length ?? 0}
-          loading={hotOppsQuery.isLoading}
-        />
-        <CompactStat
-          to="/kontaktlister"
-          icon={<ListChecks className="h-4 w-4" />}
-          tone="primary"
-          title={isAdmin ? "Kontaktlister" : "Mine kontaktlister"}
-          count={listsQuery.data?.length ?? 0}
-          loading={listsQuery.isLoading}
-        />
-        <CompactStat
-          to="/virksomheder"
-          icon={<FileText className="h-4 w-4" />}
-          tone="warning"
-          title="Emner – konkurrentaftaler"
-          count={expiringProspects.length}
-          loading={expiringDocsQuery.isLoading}
-        />
-      </div>
-
-
-
     </div>
   );
 }
 
-function CompactStat({
-  to,
-  icon,
-  tone,
-  title,
-  count,
-  loading,
-}: {
-  to: string;
-  icon: React.ReactNode;
-  tone: "destructive" | "success" | "warning" | "primary";
-  title: string;
-  count: number;
-  loading?: boolean;
-}) {
-  const toneStyles: Record<string, string> = {
-    destructive: "bg-destructive/10 text-destructive",
-    success: "bg-success/10 text-success",
-    warning: "bg-warning/15 text-warning-foreground",
-    primary: "bg-primary/10 text-primary",
-  };
-  return (
-    <Link
-      to={to}
-      className="group"
-    >
-      <Card className="px-3 py-2.5 sm:px-4 sm:py-3 min-h-[64px] sm:min-h-[72px] flex items-center gap-2 sm:gap-3 hover:bg-accent/40 transition-colors">
-        <div className={`h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-md flex items-center justify-center ${toneStyles[tone]}`}>
-          {icon}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-[11px] sm:text-xs text-muted-foreground leading-tight line-clamp-2 sm:truncate">{title}</div>
-          <div className="text-sm font-semibold text-foreground tabular-nums">
-            {loading ? "…" : `${count} ${count === 1 ? "post" : "poster"}`}
-          </div>
-        </div>
-        <ArrowRight className="hidden sm:block h-4 w-4 text-muted-foreground shrink-0 group-hover:text-foreground transition-colors" />
-      </Card>
+/** Afsluttede statusser på en kontaktliste (som _liste_status_klasse i databasen). */
+const AFSLUTTET = new Set(["ikke_interesseret", "ikke_relevant", "forkert_nummer", "ikke_opnaaet", "oensker_ikke_kontakt", "vundet", "tabt"]);
 
-    </Link>
+function NaesteIKoe({ data }: { data: UgensFemSvar }) {
+  return (
+    <section aria-labelledby="naeste-titel">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-b border-border pb-2">
+        <h2 id="naeste-titel" className="font-display text-lg font-bold text-foreground">Næste i køen</h2>
+        <Link to="/forlaengelser" className="text-sm font-medium text-primary underline underline-offset-4">Se alle {data.listeAntal}</Link>
+      </div>
+      {data.naeste.length === 0 ? (
+        <p className="py-3 text-sm text-muted-foreground">Der står ingen i køen efter ugens kunder.</p>
+      ) : (
+        <ul>
+          {data.naeste.map((k) => (
+            <li key={k.companyId} className="border-b border-border last:border-0">
+              <Link to="/virksomheder/$id" params={{ id: k.companyId }} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-2.5 hover:bg-card/60 -mx-2 px-2 rounded-md">
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-foreground">
+                    {k.navn}
+                    {k.by ? <span className="font-normal text-muted-foreground"> · {k.by}</span> : null}
+                  </span>
+                  <span className={`block truncate text-xs ${k.udloebet ? "text-destructive" : "text-muted-foreground"}`}>
+                    {k.maskiner} {k.maskiner === 1 ? "maskine" : "maskiner"} · {k.udloeb}
+                  </span>
+                </span>
+                <span className="text-sm tabular-nums text-foreground whitespace-nowrap">{beloebTekst(k.omsaetning)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
+/** "<måned> indtil nu" som almindelig tekst med links. Ingen sammenligning med sidste år. */
+function MaanedIndtilNu({ team, salg, fejl, varme, lister }: { team: boolean; salg: { kunder: number; omsaetning: number } | null; fejl: boolean; varme: number | null; lister: number | null }) {
+  const md = format(new Date(), "MMMM", { locale: da });
+  return (
+    <section aria-labelledby="maaned-titel">
+      <h2 id="maaned-titel" className="font-display text-lg font-bold text-foreground">{md.charAt(0).toUpperCase() + md.slice(1)} indtil nu</h2>
+      <ul className="mt-1 space-y-1 text-sm text-foreground">
+        <li className="tabular-nums">
+          {fejl ? <span className="text-destructive">Månedens salg kunne ikke hentes.</span> : salg ? (
+            <>
+              {salg.kunder.toLocaleString("da-DK")} {salg.kunder === 1 ? "kunde" : "kunder"} med køb · {fmtKr(salg.omsaetning)} i omsætning{team ? " (team)" : ""}
+            </>
+          ) : "Henter …"}
+        </li>
+        <li>
+          <Link to="/salgsmuligheder" className="font-medium text-primary underline underline-offset-4">{varme ?? "…"} {varme === 1 ? "varm mulighed" : "varme muligheder"}</Link>
+        </li>
+        <li>
+          <Link to="/kontaktlister" className="font-medium text-primary underline underline-offset-4">{lister ?? "…"} {lister === 1 ? "kontaktliste" : "kontaktlister"}</Link>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+/** Dagens og overskredne opfølgninger: dagens først, derefter de ældste overskredne. */
+function Kalender({ titel, items, today, loading, error, vis }: { titel: string; items: any[]; today: string; loading: boolean; error: boolean; vis: number }) {
+  const [alle, setAlle] = useState(false);
+  const iDag = items.filter((i) => i.next_followup_date === today).length;
+  const overskredne = items.length - iDag;
+  const viste = alle ? items : items.slice(0, vis);
+  return (
+    <div>
+      <h2 className="font-display text-lg font-bold text-foreground">{titel}</h2>
+      <p className="text-xs text-muted-foreground">
+        {loading ? "Henter …" : error ? "" : `${iDag} i dag · ${overskredne} ${overskredne === 1 ? "overskredet" : "overskredne"}`}
+      </p>
+      {error ? (
+        <p className="mt-1 text-sm text-destructive" role="alert">Opfølgningerne kunne ikke hentes. Prøv at genindlæse siden.</p>
+      ) : !loading && items.length === 0 ? (
+        <p className="mt-1 text-sm text-muted-foreground">Ingen opfølgninger i dag og ingen overskredne.</p>
+      ) : (
+        <ul className="mt-1">
+          {viste.map((item) => {
+            if (!item.company?.id) return null;
+            const erIDag = item.next_followup_date === today;
+            return (
+              <li key={item.id} className="border-b border-border last:border-0">
+                <Link to="/virksomheder/$id" params={{ id: item.company.id }} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2 hover:bg-card/60 -mx-2 px-2 rounded-md">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium text-foreground">{item.company.name ?? "Ukendt"}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{item.next_action_note ?? "Ingen note"}</span>
+                  </span>
+                  <span className={`text-xs whitespace-nowrap font-medium ${erIDag ? "text-foreground" : "text-destructive"}`}>
+                    {erIDag ? "I dag" : format(parseISO(item.next_followup_date), "d. MMM", { locale: da })}
+                  </span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {items.length > vis && (
+        <button type="button" onClick={() => setAlle((v) => !v)} className="mt-1 py-1.5 text-sm font-medium text-primary underline underline-offset-4">
+          {alle ? "Vis færre" : `Vis alle ${items.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
 
 type MitEmne = {
   id: string;
@@ -434,187 +424,28 @@ type MitEmne = {
   company: { id: string; name: string } | null;
 };
 
-const OPFOELGNINGER_VIST = 8;
-
-/** Dagens og overskredne opfølgninger i ét kort. */
-function OpfoelgningerCard({
-  title,
-  items,
-  today,
-  loading,
-  error,
-}: {
-  title: string;
-  items: any[];
-  today: string;
-  loading: boolean;
-  error: boolean;
-}) {
-  const [alle, setAlle] = useState(false);
-  const count = items.length;
-  const iDag = items.filter((i) => i.next_followup_date === today).length;
-  const overskredne = count - iDag;
-  const viste = alle ? items : items.slice(0, OPFOELGNINGER_VIST);
+function MineEmner({ emner }: { emner: MitEmne[] }) {
   return (
-    <Card className="p-4 md:p-6">
-      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 mb-3 md:mb-4">
-        <div className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-md flex items-center justify-center bg-muted text-muted-foreground">
-          <CalendarCheck className="h-4 w-4 sm:h-5 sm:w-5" />
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-sm sm:text-base font-semibold text-foreground leading-tight truncate">
-            {title}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {loading
-              ? "Henter…"
-              : error
-                ? "Kunne ikke hentes"
-                : `${iDag} i dag · ${overskredne} ${overskredne === 1 ? "overskredet" : "overskredne"}`}
-          </p>
-        </div>
+    <div className="mt-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
+        <h3 className="text-sm font-semibold text-foreground">Nye emner til dig ({emner.length})</h3>
+        <Link to="/salgsmuligheder" className="text-xs text-muted-foreground hover:underline">Se i Salgsmuligheder</Link>
       </div>
-
-      <div className="min-h-[60px]">
-        {loading ? (
-          <div className="space-y-2">
-            <div className="h-10 bg-muted/60 rounded animate-pulse" />
-            <div className="h-10 bg-muted/60 rounded animate-pulse" />
-          </div>
-        ) : error ? (
-          <p className="text-sm text-destructive py-2" role="alert">
-            Opfølgningerne kunne ikke hentes. Prøv at genindlæse siden.
-          </p>
-        ) : count === 0 ? (
-          <p className="text-sm text-muted-foreground py-2">
-            Ingen opfølgninger i dag og ingen overskredne.
-          </p>
-        ) : (
-          <div>
-            {viste.map((item) => {
-              const erIDag = item.next_followup_date === today;
-              return (
-                <FollowupRow
-                  key={item.id}
-                  company={item.company?.name ?? "Ukendt"}
-                  meta={item.company?.city}
-                  dateLabel={
-                    erIDag
-                      ? "I dag"
-                      : format(parseISO(item.next_followup_date), "d. MMM", { locale: da })
-                  }
-                  note={item.next_action_note}
-                  overskredet={!erIDag}
-                  companyId={item.company?.id}
-                />
-              );
-            })}
-            {count > OPFOELGNINGER_VIST && (
-              <button
-                type="button"
-                onClick={() => setAlle((v) => !v)}
-                className="mt-2 w-full flex items-center justify-center gap-1 text-xs font-medium text-primary hover:underline py-2"
-              >
-                {alle ? (
-                  <>
-                    Vis færre <ChevronUp className="h-3.5 w-3.5" />
-                  </>
-                ) : (
-                  <>
-                    Vis alle {count} <ChevronDown className="h-3.5 w-3.5" />
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-function FollowupRow({
-  company,
-  meta,
-  dateLabel,
-  note,
-  overskredet,
-  companyId,
-}: {
-  company: string;
-  meta?: string | null;
-  dateLabel: string;
-  note?: string | null;
-  overskredet: boolean;
-  companyId?: string;
-}) {
-  if (!companyId) return null;
-  return (
-    <Link
-      to="/virksomheder/$id"
-      params={{ id: companyId }}
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:gap-3 py-2.5 border-b border-border last:border-0 hover:bg-accent/40 -mx-2 px-2 rounded-md transition-colors"
-    >
-      <div className="min-w-0">
-        <div className="text-sm font-medium text-foreground truncate">{company}</div>
-        <div className="text-xs text-muted-foreground truncate">
-          {meta ? `${meta} · ` : ""}
-          {note ?? "Ingen note"}
-        </div>
-      </div>
-      <span
-        className={`text-xs whitespace-nowrap ${
-          overskredet ? "text-destructive font-medium" : "text-foreground font-medium"
-        }`}
-      >
-        {dateLabel}
-      </span>
-    </Link>
-  );
-}
-
-function statusLabel(status: string) {
-  const map: Record<string, string> = {
-    ny: "Ny",
-    behovsafdækning: "Behovsafdækning",
-    møde_demo: "Møde / demo",
-    tilbud_under_udarbejdelse: "Tilbud under udarb.",
-    tilbud_sendt: "Tilbud sendt",
-    opfølgning: "Opfølgning",
-    vundet: "Vundet",
-    tabt: "Tabt",
-    sat_på_pause: "På pause",
-  };
-  return map[status] ?? status;
-}
-
-
-function MineEmnerCard({ emner }: { emner: MitEmne[] }) {
-  return (
-    <Card className="p-4 md:p-6">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="font-semibold">Nye emner til dig ({emner.length})</h2>
-        <Link to="/salgsmuligheder" className="text-xs text-muted-foreground hover:underline">
-          Se i Salgsmuligheder
-        </Link>
-      </div>
-      <ul className="divide-y text-sm">
+      <ul className="mt-1 text-sm">
         {emner.map((o) => (
-          <li key={o.id} className="py-1.5">
+          <li key={o.id} className="border-b border-border py-1.5 last:border-0">
             {o.company?.id ? (
-              <Link to="/virksomheder/$id" params={{ id: o.company.id }} className="font-medium hover:underline">
-                {o.company.name}
-              </Link>
+              <Link to="/virksomheder/$id" params={{ id: o.company.id }} className="font-medium hover:underline">{o.company.name}</Link>
             ) : (
               <span className="font-medium">{o.company?.name}</span>
             )}
-            <div className="text-xs text-muted-foreground">
+            <div className="truncate text-xs text-muted-foreground">
               {o.name}
               {o.ansatte_estimat != null ? ` · ~${o.ansatte_estimat} ansatte` : ""}
             </div>
           </li>
         ))}
       </ul>
-    </Card>
+    </div>
   );
 }
