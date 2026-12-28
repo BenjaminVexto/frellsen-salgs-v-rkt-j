@@ -51,7 +51,7 @@ export const getAdminOverblik = createServerFn({ method: "GET" })
     const syvDage = new Date(nu.getTime() - 7 * 86_400_000).toISOString();
     const taelStatus = (s: string) => antal(sb.from("sales_opportunities").select("id", { count: "exact", head: true }).eq("status_v2", s));
 
-    const [sager, profiler, moeder, tilbud, vundet, tabt, penhedFejl, cvrFejl, faktura, salesbotFejl] = await Promise.all([
+    const [sager, profiler, moeder, tilbud, vundet, tabt, penhedFejl, cvrFejl, faktura, salesbotFejl, direktoerFejl] = await Promise.all([
       hentAlle<OppRaekke>((f, t) =>
         sb.from("sales_opportunities")
           .select("id, company_id, assigned_to, status_v2, moede_at, moede_udfald, next_followup_date, created_at, companies(name)")
@@ -68,6 +68,7 @@ export const getAdminOverblik = createServerFn({ method: "GET" })
         return seneste?.status === "failed" ? koebenhavnDato(new Date(seneste.created_at)) : "";
       }),
       forsoeg(() => antal(sb.from("salesbot_job").select("id", { count: "exact", head: true }).eq("status", "fejl").gte("oprettet_at", syvDage))),
+      forsoeg(() => antal(sb.from("cvr_direktoer_job").select("id", { count: "exact", head: true }).eq("status", "fejl").gte("opdateret_at", syvDage))),
     ]);
     if (profiler.error) throw new Error(profiler.error.message);
     const pMap = new Map<string, { full_name: string | null; is_active: boolean }>(
@@ -81,7 +82,7 @@ export const getAdminOverblik = createServerFn({ method: "GET" })
       today: koebenhavnDato(nu),
       handling: kraeverHandling(aabne, pMap, nu),
       tragt: { moede_booket: moeder, tilbud_sendt: tilbud, vundet, tabt },
-      drift: driftLinjer({ penhedFejl, cvrFejl, fakturaFejlet: faktura || null, salesbotFejl }),
+      drift: driftLinjer({ penhedFejl, cvrFejl, fakturaFejlet: faktura || null, salesbotFejl, direktoerFejl }),
     };
   });
 

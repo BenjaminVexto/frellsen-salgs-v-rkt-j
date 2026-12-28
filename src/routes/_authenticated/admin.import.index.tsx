@@ -6,6 +6,7 @@ import { ArrowRight, Cog, Database, FileSpreadsheet, FileText, Loader2, Receipt,
 import { toast } from "sonner";
 import { ImportStatusLinjer, useImportStatus, useSenesteFakturadato, type ImportStatusRow } from "@/components/import-status";
 import type { ImportType } from "@/lib/import-log";
+import { CvrDirektoerAfsnit } from "@/components/cvr-direktoer-afsnit";
 
 const TYPE_FOR: Partial<Record<Valg["to"], ImportType>> = {
   "/admin/import/visma": "aktoer",
@@ -158,6 +159,8 @@ function ImportValgSide() {
             ))}
           </div>
         </section>
+
+        <CvrDirektoerAfsnit />
       </div>
     </div>
   );

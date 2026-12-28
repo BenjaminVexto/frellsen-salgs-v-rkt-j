@@ -1902,8 +1902,11 @@ export type Database = {
           created_at: string
           created_by: string | null
           fejl: string | null
+          forsoeg: number
           fundet: number
           id: string
+          kilde: string
+          laast_til: string | null
           naeste: number
           opdateret_at: string
           oprettet: number
@@ -1916,8 +1919,11 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           fejl?: string | null
+          forsoeg?: number
           fundet?: number
           id?: string
+          kilde?: string
+          laast_til?: string | null
           naeste?: number
           opdateret_at?: string
           oprettet?: number
@@ -1929,12 +1935,72 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           fejl?: string | null
+          forsoeg?: number
           fundet?: number
           id?: string
+          kilde?: string
+          laast_til?: string | null
           naeste?: number
           opdateret_at?: string
           oprettet?: number
           status?: string
+        }
+        Relationships: []
+      }
+      cvr_direktoer_status: {
+        Row: {
+          company_id: string
+          fundet: boolean
+          tjekket_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          fundet: boolean
+          tjekket_at?: string
+        }
+        Update: {
+          company_id?: string
+          fundet?: boolean
+          tjekket_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cvr_direktoer_status_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cvr_direktoer_status_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "cvr_direktoer_status_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: true
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
+      cvr_direktoer_tilstand: {
+        Row: {
+          arbejder_set_at: string | null
+          id: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          arbejder_set_at?: string | null
+          id?: boolean
+        }
+        Update: {
+          arbejder_set_at?: string | null
+          id?: boolean
         }
         Relationships: []
       }
@@ -7472,6 +7538,38 @@ export type Database = {
           _delivery_location_id?: string
           _pricing_mode?: string
         }
+        Returns: string
+      }
+      cvr_direktoer_gem_trin: {
+        Args: {
+          _antal: number
+          _fundet: number
+          _job: string
+          _naeste_foer: number
+          _oprettet: number
+          _resultat: Json
+        }
+        Returns: boolean
+      }
+      cvr_direktoer_koe_naeste: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      cvr_direktoer_overblik: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      cvr_direktoer_tag_trin: {
+        Args: { _trin?: number }
+        Returns: {
+          ids: string[]
+          job_id: string
+          naeste: number
+          total: number
+        }[]
+      }
+      cvr_direktoer_trin_fejl: {
+        Args: { _fejl: string; _job: string }
         Returns: string
       }
       cvr_enhed_til_konti: { Args: { _cvrs: string[] }; Returns: number }

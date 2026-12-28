@@ -52,6 +52,9 @@ export function direktoererFraCvr(v: any): string[] {
   return [...new Set(fund.filter((f) => f.rang === top).map((f) => f.navn))].slice(0, 2);
 }
 
+/** Svaret fra et opslag: antal med direktør, antal oprettede kontakter, og for hvert slået-op emne om CVR havde en direktør. */
+export type BerigSvar = { fundet: number; oprettet: number; resultat: { company_id: string; fundet: boolean }[] };
+
 /**
  * Beriger op til ~200 virksomheder. Kun CVR-importerede nye emner (customer_type nyt_emne,
  * sources indeholder 'cvr'); eksisterende kunders kontaktpersoner røres ikke.
@@ -61,8 +64,8 @@ export async function berigDirektoerer(
   sb: any,
   companyIds: string[],
   creds: { user: string; pass: string },
-): Promise<{ fundet: number; oprettet: number }> {
-  if (!companyIds.length) return { fundet: 0, oprettet: 0 };
+): Promise<BerigSvar> {
+  if (!companyIds.length) return { fundet: 0, oprettet: 0, resultat: [] };
   const { data: comps, error } = await sb
     .from("companies")
     .select("id, cvr, customer_type, sources")
@@ -71,7 +74,7 @@ export async function berigDirektoerer(
     .not("cvr", "is", null);
   if (error) throw new Error(error.message);
   const kandidater = ((comps ?? []) as any[]).filter((c) => (c.sources ?? []).includes("cvr") && /^\d{8}$/.test(String(c.cvr).trim()));
-  if (!kandidater.length) return { fundet: 0, oprettet: 0 };
+  if (!kandidater.length) return { fundet: 0, oprettet: 0, resultat: [] };
 
   const cvrs = [...new Set(kandidater.map((c) => parseInt(String(c.cvr).trim(), 10)))];
   const res = await fetch(CVR_URL, {
@@ -98,8 +101,10 @@ export async function berigDirektoerer(
 
   let fundet = 0;
   const rows: any[] = [];
+  const resultat: BerigSvar["resultat"] = [];
   for (const c of kandidater) {
     const navne = navnePrCvr.get(String(c.cvr).trim().padStart(8, "0"));
+    resultat.push({ company_id: c.id, fundet: !!navne?.length });
     if (!navne?.length) continue;
     fundet++;
     navne.forEach((navn, i) => {
@@ -111,5 +116,5 @@ export async function berigDirektoerer(
     const { error: e2 } = await sb.from("contacts").insert(rows);
     if (e2) throw new Error(e2.message);
   }
-  return { fundet, oprettet: rows.length };
+  return { fundet, oprettet: rows.length, resultat };
 }

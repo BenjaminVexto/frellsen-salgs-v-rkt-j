@@ -1,15 +1,17 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
-
-const TRIN = 200;
+import type { DirektoerJobLinje, DirektoerOverblik } from "@/lib/cvr-direktoer-koe";
 
 async function kraevAdmin(sb: any, userId: string) {
   const { data } = await sb.rpc("is_admin", { _user_id: userId });
   if (!data) throw new Error("Kun administratorer");
 }
 
-/** Opretter et batch-job, der henter direktør fra CVR. Listens virksomheder (hvis angivet) køres først. */
+/**
+ * Opretter et job, der henter direktør fra CVR. Listens virksomheder (hvis angivet) køres først.
+ * Jobbet køres færdigt af serveren i baggrunden – ingen side behøver være åben.
+ */
 export const startDirektoerJob = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
   .inputValidator((i: unknown) =>
@@ -47,36 +49,34 @@ export const startDirektoerJob = createServerFn({ method: "POST" })
     return { job_id: job.id as string, total: ids.length };
   });
 
-/** Kører næste trin (200 virksomheder) af et job og gemmer fremdriften. */
-export const koerDirektoerTrin = createServerFn({ method: "POST" })
+/**
+ * Tal til afsnittet "Kontaktperson fra CVR" under Admin > Import. Jobbene køres af serveren i baggrunden
+ * (cvr-direktoer-koe); her læses kun.
+ */
+export const getDirektoerOverblik = createServerFn({ method: "GET" })
   .middleware([kraevIntern])
-  .inputValidator((i: unknown) => z.object({ job_id: z.string().uuid() }).parse(i))
-  .handler(async ({ data, context }) => {
+  .handler(async ({ context }): Promise<DirektoerOverblik> => {
     await kraevAdmin(context.supabase, context.userId);
-    const sb = context.supabase as any;
-    const { data: job, error } = await sb.from("cvr_direktoer_job").select("*").eq("id", data.job_id).single();
-    if (error) throw new Error(error.message);
-    const { company_ids: _ids, ...meta } = job;
-    if (job.status !== "koerer") return meta;
-    const user = process.env["CVR_USERNAME"];
-    const pass = process.env["CVR_PASSWORD"];
-    if (!user || !pass) throw new Error("CVR-adgang mangler");
-    const slice: string[] = job.company_ids.slice(job.naeste, job.naeste + TRIN);
-    const { berigDirektoerer } = await import("@/lib/cvr-direktoer");
-    try {
-      const r = await berigDirektoerer(sb, slice, { user, pass });
-      const naeste = job.naeste + slice.length;
-      const upd = {
-        naeste,
-        fundet: job.fundet + r.fundet,
-        oprettet: job.oprettet + r.oprettet,
-        status: naeste >= job.company_ids.length ? "faerdig" : "koerer",
-        opdateret_at: new Date().toISOString(),
-      };
-      await sb.from("cvr_direktoer_job").update(upd).eq("id", job.id);
-      return { ...meta, ...upd };
-    } catch (e: any) {
-      await sb.from("cvr_direktoer_job").update({ fejl: String(e?.message ?? e).slice(0, 500), opdateret_at: new Date().toISOString() }).eq("id", job.id);
-      throw e;
-    }
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const sb = supabaseAdmin as any;
+    const felter = "id, status, naeste, fundet, beskrivelse, fejl, opdateret_at, kilde, antal:company_ids";
+    const syvDage = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const [tal, koerer, seneste, fejl] = await Promise.all([
+      sb.rpc("cvr_direktoer_overblik"),
+      sb.from("cvr_direktoer_job").select(felter).eq("status", "koerer").order("created_at").limit(1),
+      sb.from("cvr_direktoer_job").select(felter).order("opdateret_at", { ascending: false }).limit(1),
+      sb.from("cvr_direktoer_job").select(felter).eq("status", "fejl").gte("opdateret_at", syvDage).order("opdateret_at", { ascending: false }).limit(3),
+    ]);
+    for (const r of [tal, koerer, seneste, fejl]) if (r.error) throw new Error(r.error.message);
+    const linje = (j: any): DirektoerJobLinje => ({
+      id: j.id, status: j.status, naeste: j.naeste, total: (j.antal ?? []).length, fundet: j.fundet, beskrivelse: j.beskrivelse, fejl: j.fejl, opdateret_at: j.opdateret_at, kilde: j.kilde,
+    });
+    return {
+      emner: Number(tal.data?.emner ?? 0),
+      med_direktoer: Number(tal.data?.med_direktoer ?? 0),
+      server: tal.data?.server ?? null,
+      koerer: koerer.data?.[0] ? linje(koerer.data[0]) : null,
+      seneste: seneste.data?.[0] ? linje(seneste.data[0]) : null,
+      fejlede: ((fejl.data ?? []) as any[]).map(linje),
+    };
   });

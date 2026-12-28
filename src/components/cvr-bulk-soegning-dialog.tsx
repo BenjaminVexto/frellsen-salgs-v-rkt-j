@@ -543,7 +543,7 @@ export function CvrBulkSoegningDialog({
       const res = await importFn({ data: { companies: payload } });
       const newIds: string[] = (res as any).inserted_ids ?? [];
       if (newIds.length) {
-        // Direktør/indehaver hentes i baggrunden som kontaktperson (fremdrift vises på Kontaktlister)
+        // Direktør/indehaver hentes i baggrunden som kontaktperson (kører på serveren; fremdrift vises under Admin > Import)
         startDirektoer({ data: { company_ids: newIds, beskrivelse: `CVR-import (${newIds.length})` } }).catch(() => {});
         try {
           const labelBits: string[] = [];

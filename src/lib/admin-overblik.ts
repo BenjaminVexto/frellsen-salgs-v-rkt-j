@@ -197,8 +197,9 @@ export type DriftTal = {
   cvrFejl: number | null;
   fakturaFejlet: string | null | undefined;
   salesbotFejl: number | null;
+  direktoerFejl?: number | null;
 };
-export type DriftLinje = { noegle: string; tekst: string; til: "/admin/koblingsforslag" | "/admin/importhistorik" | "/admin/salesbot" | null };
+export type DriftLinje = { noegle: string; tekst: string; til: "/admin/koblingsforslag" | "/admin/importhistorik" | "/admin/salesbot" | "/admin/import" | null };
 
 const flertal = (n: number, en: string, flere: string) => `${n} ${n === 1 ? en : flere}`;
 
@@ -209,6 +210,7 @@ export function driftLinjer(t: DriftTal): DriftLinje[] {
   if (t.cvrFejl) ud.push({ noegle: "cvr", tekst: `${flertal(t.cvrFejl, "CVR-berigelse er", "CVR-berigelser er")} fejlet de seneste 7 dage.`, til: null });
   if (t.fakturaFejlet) ud.push({ noegle: "faktura", tekst: `Den seneste fakturaimport (${t.fakturaFejlet}) fejlede.`, til: "/admin/importhistorik" });
   if (t.salesbotFejl) ud.push({ noegle: "salesbot", tekst: `${flertal(t.salesbotFejl, "SalesBot-job er", "SalesBot-job er")} fejlet de seneste 7 dage.`, til: "/admin/salesbot" });
+  if (t.direktoerFejl) ud.push({ noegle: "direktoer", tekst: `${flertal(t.direktoerFejl, "job med kontaktperson fra CVR er", "job med kontaktperson fra CVR er")} fejlet de seneste 7 dage.`, til: "/admin/import" });
   return ud;
 }
 

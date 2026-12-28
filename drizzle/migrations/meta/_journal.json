@@ -1394,6 +1394,20 @@
       "when": 1798499986528,
       "tag": "0198_aftale_maskinudloeb_afgjort",
       "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1798500618109,
+      "tag": "0199_cvr_direktoer_baggrund",
+      "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1798500643398,
+      "tag": "0200_cvr_direktoer_tag_trin_koe",
+      "breakpoints": true
     }
   ]
 }
