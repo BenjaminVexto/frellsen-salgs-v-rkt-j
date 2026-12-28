@@ -1,0 +1,88 @@
+import { advarsler, ansatteTekst, reklame, relevans, type Afvisning, type AfvisAarsag, type Brancheregel, type Kandidat, type Reklame } from "./emner";
+import { grundTekst, samlEmner, type Klasse, type Signal } from "./signaler";
+
+/**
+ * Den løbende liste "Oplagte emner": signaler (hvem er klar) gennem filteret (hvem er relevant).
+ * Ingen lofter, ingen trin, ingen "næste i rækken" – alle nye A-emner vises, nyeste først; B-emner står under "Næsten".
+ */
+
+export type Beslutning = { p: string; cvr: string; status: "godkendt" | "afvist"; aarsag: AfvisAarsag | null; at: string };
+
+export type OplagtEmne = {
+  p: string;
+  cvr: string;
+  navn: string;
+  adresse: string | null;
+  postnr: string | null;
+  by: string | null;
+  distrikt_id: string;
+  distrikt_navn: string | null;
+  /** Distriktets sælger – men kun når vedkommende er aktiv. Ellers skal administratoren vælge en modtager. */
+  saelger_id: string | null;
+  saelger_navn: string | null;
+  saelger_aktiv: boolean;
+  ansatte_tekst: string;
+  klasse: Klasse;
+  /** Grunden til at ringe, i én almindelig sætning. */
+  grund: string;
+  kilde_url: string | null;
+  kilde_dato: string | null;
+  nyeste: string;
+  maerker: string[];
+  advarsler: string[];
+  reklame: Reklame;
+  /** Navnet på bureauets ringeliste, når emnet står dér. */
+  ringeliste: string | null;
+  signal_ids: string[];
+};
+
+export type OplagteListe = { a: OplagtEmne[]; b: OplagtEmne[]; frafald: Record<string, number> };
+
+export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler: Brancheregel[]; beslutninger: Beslutning[]; idag: string }): OplagteListe {
+  const prP = new Map(i.penheder.map((k) => [k.p, k]));
+  const prCvr = new Map<string, Kandidat[]>();
+  for (const k of i.penheder) prCvr.set(k.cvr, [...(prCvr.get(k.cvr) ?? []), k]);
+  const afvisninger: Afvisning[] = i.beslutninger.filter((b) => b.status === "afvist").map((b) => ({ p: b.p, cvr: b.cvr, aarsag: b.aarsag, at: b.at }));
+  const frafald: Record<string, number> = {};
+  const tael = (a: string) => { frafald[a] = (frafald[a] ?? 0) + 1; };
+  const ud: OplagteListe = { a: [], b: [], frafald };
+  const brugt = new Set<string>();
+
+  for (const e of samlEmner(i.signaler, i.idag)) {
+    // Kender signalet kun CVR-nummeret, bruges virksomhedens største adresse, der ikke falder fra i databasen.
+    const k = e.p
+      ? prP.get(e.p)
+      : [...(prCvr.get(e.cvr) ?? [])].sort((x, y) => Number(!!x.frafald) - Number(!!y.frafald) || (y.ansatte ?? -1) - (x.ansatte ?? -1) || x.p.localeCompare(y.p))[0];
+    if (!k) { tael("ikke_fundet"); continue; }
+    if (brugt.has(k.p)) continue;
+    // Allerede godkendt eller fjernet som støj: vises først igen, når der er kommet et nyt signal siden.
+    const seneste = i.beslutninger.filter((b) => b.p === k.p && (b.status === "godkendt" || b.aarsag === "stoej")).map((b) => b.at).sort().at(-1);
+    if (seneste && !(e.nyeste > seneste)) continue;
+    const r = relevans(k, i.regler, afvisninger, { idag: i.idag, harSignal: true });
+    if (!r.relevant) { tael(r.aarsag); continue; }
+    brugt.add(k.p);
+    const foerste = e.signaler[0];
+    const aktiv = !!k.saelger && k.saelger_aktiv === true;
+    const emne: OplagtEmne = {
+      p: k.p, cvr: k.cvr, navn: k.navn, adresse: k.adresse, postnr: k.postnr, by: k.by,
+      distrikt_id: k.distrikt_id ?? "", distrikt_navn: k.distrikt_navn ?? null,
+      saelger_id: aktiv ? k.saelger : null, saelger_navn: k.saelger_navn ?? null, saelger_aktiv: aktiv,
+      ansatte_tekst: ansatteTekst(k), klasse: e.klasse, grund: grundTekst(e.signaler),
+      kilde_url: foerste?.kilde_url ?? null, kilde_dato: foerste?.kilde_dato ?? null, nyeste: e.nyeste,
+      maerker: [...r.maerker, ...(e.signaler.some((s) => s.type === "vaekst" && s.data?.["cvr_tjekket"] === false) ? ["Vækst ikke tjekket mod virksomhedens øvrige adresser"] : [])],
+      advarsler: advarsler(k), reklame: reklame(k), ringeliste: k.ringeliste, signal_ids: e.signaler.map((s) => s.id),
+    };
+    (e.klasse === "A" ? ud.a : ud.b).push(emne);
+  }
+  return ud;
+}
+
+/**
+ * Hvem får emnet? Den valgte modtager, ellers distriktets sælger – men aldrig en deaktiveret bruger.
+ * Er sælgeren deaktiveret, eller har distriktet ingen, SKAL der vælges en aktiv modtager.
+ */
+export function modtagerFor(e: Pick<OplagtEmne, "saelger_id" | "saelger_aktiv">, valgt: string | null | undefined, aktive: ReadonlySet<string>): { id: string } | { fejl: string } {
+  if (valgt) return aktive.has(valgt) ? { id: valgt } : { fejl: "den valgte modtager er ikke en aktiv bruger" };
+  if (e.saelger_id && e.saelger_aktiv && aktive.has(e.saelger_id)) return { id: e.saelger_id };
+  return { fejl: "distriktet har ingen aktiv sælger – vælg en modtager" };
+}

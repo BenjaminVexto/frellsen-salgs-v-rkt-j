@@ -1352,6 +1352,27 @@
       "when": 1798496086248,
       "tag": "0192_kam_tildeling_politikker",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1798496800786,
+      "tag": "0193_oplagte_emner",
+      "breakpoints": true
+    },
+    {
+      "idx": 194,
+      "version": "7",
+      "when": 1798496818857,
+      "tag": "0194_kontakt_note_uden_salesbot",
+      "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1798497438087,
+      "tag": "0195_emne_filter_bureau_pr_adresse",
+      "breakpoints": true
     }
   ]
 }

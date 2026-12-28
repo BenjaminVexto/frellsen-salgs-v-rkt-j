@@ -5453,6 +5453,116 @@ export type Database = {
         }
         Relationships: []
       }
+      salesbot_emne: {
+        Row: {
+          aarsag: string | null
+          adresse: string | null
+          assignment_id: string | null
+          behandlet_af: string | null
+          behandlet_at: string
+          bynavn: string | null
+          company_id: string | null
+          cvr: string
+          distrikt_id: string | null
+          distrikt_navn: string | null
+          fra_ringeliste: boolean
+          grund: string
+          id: string
+          kilde_dato: string | null
+          kilde_url: string | null
+          klasse: string | null
+          liste_id: string | null
+          lukket_at: string | null
+          lukket_grund: string | null
+          modtager_id: string | null
+          navn: string
+          overskredet_at: string | null
+          p_nummer: string
+          postnr: string | null
+          status: string
+          varslet_at: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aarsag?: string | null
+          adresse?: string | null
+          assignment_id?: string | null
+          behandlet_af?: string | null
+          behandlet_at?: string
+          bynavn?: string | null
+          company_id?: string | null
+          cvr: string
+          distrikt_id?: string | null
+          distrikt_navn?: string | null
+          fra_ringeliste?: boolean
+          grund?: string
+          id?: string
+          kilde_dato?: string | null
+          kilde_url?: string | null
+          klasse?: string | null
+          liste_id?: string | null
+          lukket_at?: string | null
+          lukket_grund?: string | null
+          modtager_id?: string | null
+          navn: string
+          overskredet_at?: string | null
+          p_nummer: string
+          postnr?: string | null
+          status: string
+          varslet_at?: string | null
+        }
+        Update: {
+          aarsag?: string | null
+          adresse?: string | null
+          assignment_id?: string | null
+          behandlet_af?: string | null
+          behandlet_at?: string
+          bynavn?: string | null
+          company_id?: string | null
+          cvr?: string
+          distrikt_id?: string | null
+          distrikt_navn?: string | null
+          fra_ringeliste?: boolean
+          grund?: string
+          id?: string
+          kilde_dato?: string | null
+          kilde_url?: string | null
+          klasse?: string | null
+          liste_id?: string | null
+          lukket_at?: string | null
+          lukket_grund?: string | null
+          modtager_id?: string | null
+          navn?: string
+          overskredet_at?: string | null
+          p_nummer?: string
+          postnr?: string | null
+          status?: string
+          varslet_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_emne_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "salesbot_emne_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "salesbot_emne_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+        ]
+      }
       salesbot_emneforslag: {
         Row: {
           aarsag: string | null
@@ -5802,6 +5912,89 @@ export type Database = {
           updated_by?: string | null
         }
         Relationships: []
+      }
+      salesbot_signal: {
+        Row: {
+          company_id: string | null
+          cvr: string | null
+          data: NonNullable<Json>
+          haendelse_dato: string | null
+          id: string
+          kilde: string
+          kilde_dato: string | null
+          kilde_url: string | null
+          navn: string | null
+          noegle: string | null
+          oprettet_at: string
+          p_nummer: string | null
+          planlagt: boolean | null
+          tekst: string
+          type: string
+          vurdering: string
+          vurdering_aarsag: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          company_id?: string | null
+          cvr?: string | null
+          data?: NonNullable<Json>
+          haendelse_dato?: string | null
+          id?: string
+          kilde: string
+          kilde_dato?: string | null
+          kilde_url?: string | null
+          navn?: string | null
+          noegle?: string | null
+          oprettet_at?: string
+          p_nummer?: string | null
+          planlagt?: boolean | null
+          tekst: string
+          type: string
+          vurdering?: string
+          vurdering_aarsag?: string | null
+        }
+        Update: {
+          company_id?: string | null
+          cvr?: string | null
+          data?: NonNullable<Json>
+          haendelse_dato?: string | null
+          id?: string
+          kilde?: string
+          kilde_dato?: string | null
+          kilde_url?: string | null
+          navn?: string | null
+          noegle?: string | null
+          oprettet_at?: string
+          p_nummer?: string | null
+          planlagt?: boolean | null
+          tekst?: string
+          type?: string
+          vurdering?: string
+          vurdering_aarsag?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_signal_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "salesbot_signal_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg"
+            referencedColumns: ["company_id"]
+          },
+          {
+            foreignKeyName: "salesbot_signal_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "salgsintelligens_mersalg_v2"
+            referencedColumns: ["company_id"]
+          },
+        ]
       }
       salgskort_indstilling: {
         Row: {
@@ -6765,6 +6958,7 @@ export type Database = {
         }[]
       }
       _map_kategori_from_pg2: { Args: { _pg2: string }; Returns: string }
+      _oplagt_emne_tilstand: { Args: { _id: string }; Returns: string }
       _penhed_sted: {
         Args: { _cvr?: string }
         Returns: {
@@ -7253,6 +7447,7 @@ export type Database = {
           zip: string
         }[]
       }
+      cvr_signal_kandidater: { Args: Record<PropertyKey, never>; Returns: Json }
       cvr_til_opdatering: { Args: { _n: number }; Returns: string[] }
       derive_agreement_type: {
         Args: { _name: string }
@@ -7376,6 +7571,7 @@ export type Database = {
         Args: { _fra: string; _til: string }
         Returns: string
       }
+      emne_filter: { Args: { _cvr: string[] }; Returns: Json }
       er_crm_bruger: { Args: Record<PropertyKey, never>; Returns: boolean }
       er_telemarketing: { Args: Record<PropertyKey, never>; Returns: boolean }
       faktura_uden_kunde: {
@@ -8000,6 +8196,23 @@ export type Database = {
           maaned: string
           rang: number
           saelger: string
+        }[]
+      }
+      oplagte_emner_aabne: { Args: Record<PropertyKey, never>; Returns: Json }
+      oplagte_emner_frist_gem: {
+        Args: { _udloebet: string[]; _varsl: string[] }
+        Returns: Json
+      }
+      oplagte_emner_godkend: {
+        Args: { _emner: Json }
+        Returns: {
+          company_id: string
+          godkendt: boolean
+          grund: string
+          navn: string
+          oprettet: boolean
+          p_nummer: string
+          sat_paa_pause: number
         }[]
       }
       penhed_fjern_indirekte: {

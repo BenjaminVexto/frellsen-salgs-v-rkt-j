@@ -25,7 +25,7 @@ export function SalesbotRaekkeStatus({ status, assignmentId }: { status: Salesbo
     <div className="mt-0.5 space-y-0.5 text-xs font-normal text-muted-foreground">
       {mine.map((j) => (
         <div key={j.agent_kode} title={j.fejltekst ?? undefined} className="truncate">
-          SalesBot · {j.agent_kode === "2" ? "kontaktperson" : "oplæg"}: {JOB_STATUS_TEKST[j.status as JobStatus] ?? j.status}
+          {j.agent_kode === "2" ? "Find kontaktperson" : "Lav oplæg"}: {JOB_STATUS_TEKST[j.status as JobStatus] ?? j.status}
           {j.fejltekst && (j.status === "fejl" || j.status === "stoppet") ? ` – ${j.fejltekst}` : ""}
         </div>
       ))}

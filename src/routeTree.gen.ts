@@ -41,6 +41,7 @@ import { Route as AuthenticatedAdminKoblingsforslagRouteImport } from './routes/
 import { Route as AuthenticatedAdminMaskinerUdenAftaleRouteImport } from './routes/_authenticated/admin.maskiner-uden-aftale'
 import { Route as AuthenticatedAdminMaskinerUdenLokationRouteImport } from './routes/_authenticated/admin.maskiner-uden-lokation'
 import { Route as AuthenticatedAdminMaterialerRouteImport } from './routes/_authenticated/admin.materialer'
+import { Route as AuthenticatedAdminOplagteEmnerRouteImport } from './routes/_authenticated/admin.oplagte-emner'
 import { Route as AuthenticatedAdminOverblikRouteImport } from './routes/_authenticated/admin.overblik'
 import { Route as AuthenticatedAdminPostnumreRouteImport } from './routes/_authenticated/admin.postnumre'
 import { Route as AuthenticatedAdminSalesbotRouteImport } from './routes/_authenticated/admin.salesbot'
@@ -253,6 +254,12 @@ const AuthenticatedAdminMaterialerRoute =
   AuthenticatedAdminMaterialerRouteImport.update({
     id: '/admin/materialer',
     path: '/admin/materialer',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedAdminOplagteEmnerRoute =
+  AuthenticatedAdminOplagteEmnerRouteImport.update({
+    id: '/admin/oplagte-emner',
+    path: '/admin/oplagte-emner',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedAdminOverblikRoute =
@@ -475,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/admin/maskiner-uden-aftale': typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   '/admin/maskiner-uden-lokation': typeof AuthenticatedAdminMaskinerUdenLokationRoute
   '/admin/materialer': typeof AuthenticatedAdminMaterialerRoute
+  '/admin/oplagte-emner': typeof AuthenticatedAdminOplagteEmnerRoute
   '/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
   '/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
@@ -539,6 +547,7 @@ export interface FileRoutesByTo {
   '/admin/maskiner-uden-aftale': typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   '/admin/maskiner-uden-lokation': typeof AuthenticatedAdminMaskinerUdenLokationRoute
   '/admin/materialer': typeof AuthenticatedAdminMaterialerRoute
+  '/admin/oplagte-emner': typeof AuthenticatedAdminOplagteEmnerRoute
   '/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
   '/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
@@ -606,6 +615,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/maskiner-uden-aftale': typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   '/_authenticated/admin/maskiner-uden-lokation': typeof AuthenticatedAdminMaskinerUdenLokationRoute
   '/_authenticated/admin/materialer': typeof AuthenticatedAdminMaterialerRoute
+  '/_authenticated/admin/oplagte-emner': typeof AuthenticatedAdminOplagteEmnerRoute
   '/_authenticated/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/_authenticated/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
   '/_authenticated/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
@@ -673,6 +683,7 @@ export interface FileRouteTypes {
     | '/admin/maskiner-uden-aftale'
     | '/admin/maskiner-uden-lokation'
     | '/admin/materialer'
+    | '/admin/oplagte-emner'
     | '/admin/overblik'
     | '/admin/postnumre'
     | '/admin/salesbot'
@@ -737,6 +748,7 @@ export interface FileRouteTypes {
     | '/admin/maskiner-uden-aftale'
     | '/admin/maskiner-uden-lokation'
     | '/admin/materialer'
+    | '/admin/oplagte-emner'
     | '/admin/overblik'
     | '/admin/postnumre'
     | '/admin/salesbot'
@@ -803,6 +815,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/maskiner-uden-aftale'
     | '/_authenticated/admin/maskiner-uden-lokation'
     | '/_authenticated/admin/materialer'
+    | '/_authenticated/admin/oplagte-emner'
     | '/_authenticated/admin/overblik'
     | '/_authenticated/admin/postnumre'
     | '/_authenticated/admin/salesbot'
@@ -1084,6 +1097,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminMaterialerRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/admin/oplagte-emner': {
+      id: '/_authenticated/admin/oplagte-emner'
+      path: '/admin/oplagte-emner'
+      fullPath: '/admin/oplagte-emner'
+      preLoaderRoute: typeof AuthenticatedAdminOplagteEmnerRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/admin/overblik': {
       id: '/_authenticated/admin/overblik'
       path: '/admin/overblik'
@@ -1363,6 +1383,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAdminMaskinerUdenAftaleRoute: typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   AuthenticatedAdminMaskinerUdenLokationRoute: typeof AuthenticatedAdminMaskinerUdenLokationRoute
   AuthenticatedAdminMaterialerRoute: typeof AuthenticatedAdminMaterialerRoute
+  AuthenticatedAdminOplagteEmnerRoute: typeof AuthenticatedAdminOplagteEmnerRoute
   AuthenticatedAdminOverblikRoute: typeof AuthenticatedAdminOverblikRoute
   AuthenticatedAdminPostnumreRoute: typeof AuthenticatedAdminPostnumreRoute
   AuthenticatedAdminSalesbotRoute: typeof AuthenticatedAdminSalesbotRoute
@@ -1407,6 +1428,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminMaskinerUdenLokationRoute:
     AuthenticatedAdminMaskinerUdenLokationRoute,
   AuthenticatedAdminMaterialerRoute: AuthenticatedAdminMaterialerRoute,
+  AuthenticatedAdminOplagteEmnerRoute: AuthenticatedAdminOplagteEmnerRoute,
   AuthenticatedAdminOverblikRoute: AuthenticatedAdminOverblikRoute,
   AuthenticatedAdminPostnumreRoute: AuthenticatedAdminPostnumreRoute,
   AuthenticatedAdminSalesbotRoute: AuthenticatedAdminSalesbotRoute,

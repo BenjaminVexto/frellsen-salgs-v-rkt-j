@@ -1,0 +1,216 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { kraevIntern } from "@/lib/kraev-intern";
+import { godkendResultat, kraevEmneAdgang, type GodkendRaekke } from "@/lib/salesbot/emner";
+import { modtagerFor, type OplagtEmne } from "@/lib/salesbot/oplagte";
+import { hentListe, opdaterCvrSignaler } from "@/lib/salesbot/oplagte-db";
+
+/**
+ * Oplagte emner – serverfunktioner. Kun administrator; alt læses og skrives med administratorens egen adgang (RLS),
+ * og databasen afviser bureauet og sælgere endnu en gang. Listen beregnes altid på serveren: klasse, grund og
+ * modtager tages aldrig fra browseren.
+ */
+
+const fejl = (e: { message: string } | null) => {
+  if (e) throw new Error(e.message);
+};
+
+async function adgang(sb: any, userId: string) {
+  await kraevEmneAdgang({
+    erAdmin: async () => {
+      const { data, error } = await sb.rpc("is_admin", { _user_id: userId });
+      if (error) throw new Error("Adgangstjek fejlede");
+      return data === true;
+    },
+    erTelemarketing: async () => {
+      const { data, error } = await sb.rpc("er_telemarketing");
+      if (error) throw new Error("Adgangstjek fejlede");
+      return data === true;
+    },
+  });
+}
+
+/** Aktive brugere, der kan få et emne: sælgere og administratorer – aldrig bureauet. */
+async function aktiveModtagere(sb: any): Promise<{ id: string; navn: string }[]> {
+  const [roller, profiler] = await Promise.all([
+    sb.from("user_roles").select("user_id, role"),
+    sb.from("profiles").select("id, full_name").eq("is_active", true).order("full_name"),
+  ]);
+  fejl(roller.error); fejl(profiler.error);
+  const bureau = new Set(((roller.data ?? []) as any[]).filter((r) => r.role === "telemarketing").map((r) => r.user_id));
+  const interne = new Set(((roller.data ?? []) as any[]).filter((r) => r.role === "saelger" || r.role === "admin").map((r) => r.user_id));
+  return ((profiler.data ?? []) as any[]).filter((p) => interne.has(p.id) && !bureau.has(p.id)).map((p) => ({ id: p.id as string, navn: (p.full_name ?? "Uden navn") as string }));
+}
+
+export type { OplagtEmne };
+
+export const hentOplagteEmner = createServerFn({ method: "GET" })
+  .middleware([kraevIntern])
+  .handler(async ({ context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const [liste, ind, regler, felter, modtagere, overskredne] = await Promise.all([
+      hentListe(sb, new Date()),
+      sb.from("salesbot_indstillinger").select("aktiv, liste_id, emne_sync_fra").maybeSingle(),
+      sb.from("salesbot_brancheregel").select("id, type, vaerdi, handling, maerke, note, aktiv").order("handling").order("type").order("vaerdi"),
+      sb.from("cvr_penheder").select("p_number", { count: "exact", head: true }).eq("is_active", true).not("reklame_tjekket_at", "is", null),
+      aktiveModtagere(sb),
+      sb.from("salesbot_emne").select("id, navn, company_id, modtager_id, behandlet_at, varslet_at, overskredet_at").eq("status", "godkendt").is("lukket_at", null)
+        .or("varslet_at.not.is.null,overskredet_at.not.is.null").order("behandlet_at").limit(200),
+    ]);
+    for (const r of [ind, regler, overskredne]) fejl(r.error);
+    const listeId = (ind.data?.liste_id ?? null) as string | null;
+    let listeNavn: string | null = null;
+    if (listeId) {
+      const { data: l } = await sb.from("contact_lists").select("name").eq("id", listeId).maybeSingle();
+      listeNavn = l?.name ?? null;
+    }
+    const navn = new Map(modtagere.map((m) => [m.id, m.navn]));
+    return {
+      a: liste.a,
+      b: liste.b,
+      frafald: liste.frafald,
+      hoved_aktiv: !!ind.data?.aktiv,
+      liste: listeId ? { id: listeId, navn: listeNavn ?? "Oplagte emner" } : null,
+      modtagere,
+      uden_kontakt: ((overskredne.data ?? []) as any[]).map((e) => ({
+        id: e.id as string, navn: e.navn as string, company_id: (e.company_id ?? null) as string | null,
+        modtager: navn.get(e.modtager_id) ?? null, godkendt_at: e.behandlet_at as string, overskredet: !!e.overskredet_at,
+      })),
+      regler: ((regler.data ?? []) as any[]).map((r) => ({
+        id: r.id as string, type: r.type as "kode" | "ord", vaerdi: r.vaerdi as string, handling: r.handling as "fravaelg" | "marker",
+        maerke: (r.maerke ?? null) as string | null, note: (r.note ?? null) as string | null, aktiv: !!r.aktiv,
+      })),
+      emne_sync_fra: (ind.data?.emne_sync_fra ?? null) as string | null,
+      adresser_med_nye_felter: felter.count ?? 0,
+    };
+  });
+
+/** "Hent signaler fra CVR nu": det samme som den daglige kørsel, men virker også, når hovedafbryderen er slukket. */
+export const hentCvrSignalerNu = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .handler(async ({ context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    return opdaterCvrSignaler(sb, new Date());
+  });
+
+const valgSchema = z.array(z.object({ p: z.string().regex(/^\d{1,12}$/), modtager: z.string().uuid().nullable().optional() })).min(1).max(200);
+
+/**
+ * "Godkend valgte": lægger adresserne på sælgerens liste med grunden som anledning. Alt sker i databasen
+ * (oplagte_emner_godkend), ét emne ad gangen i ét trin, så der aldrig efterlades et halvt resultat, og et dobbeltklik
+ * giver ingen dubletter. Emner uden en aktiv modtager springes over med en forklaring. Starter ingen søgning.
+ */
+export const godkendOplagte = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ emner: valgSchema }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const [liste, modtagere, ind] = await Promise.all([hentListe(sb, new Date()), aktiveModtagere(sb), sb.from("salesbot_indstillinger").select("liste_id").maybeSingle()]);
+    fejl(ind.error);
+    const aktive = new Set(modtagere.map((m) => m.id));
+    const prP = new Map([...liste.a, ...liste.b].map((e) => [e.p, e]));
+    const sprunget: { navn: string; grund: string }[] = [];
+    const klar: Record<string, unknown>[] = [];
+    for (const v of data.emner) {
+      const e = prP.get(v.p);
+      if (!e) { sprunget.push({ navn: `P-nummer ${v.p}`, grund: "står ikke længere på listen" }); continue; }
+      const m = modtagerFor(e, v.modtager, aktive);
+      if ("fejl" in m) { sprunget.push({ navn: e.navn, grund: m.fejl }); continue; }
+      klar.push({ p: e.p, modtager: m.id, klasse: e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, distrikt_id: e.distrikt_id, distrikt_navn: e.distrikt_navn });
+    }
+    let rows: GodkendRaekke[] = [];
+    if (klar.length) {
+      const r = await sb.rpc("oplagte_emner_godkend", { _emner: klar });
+      fejl(r.error);
+      rows = (r.data ?? []) as GodkendRaekke[];
+    }
+    const res = godkendResultat(rows);
+    return { ...res, sprunget: [...sprunget, ...res.sprunget], liste_id: (ind.data?.liste_id ?? null) as string | null };
+  });
+
+/** Fjerner emner med en årsag. "Forkert eller støj" mærker også selve signalerne som støj, så de ikke tæller igen. */
+export const fjernOplagte = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ p: z.array(z.string().regex(/^\d{1,12}$/)).min(1).max(200), aarsag: z.enum(["ikke_relevant", "ikke_nu", "kunde_konkurrent", "stoej"]) }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const liste = await hentListe(sb, new Date());
+    const prP = new Map([...liste.a, ...liste.b].map((e) => [e.p, e]));
+    const valgte = data.p.map((p) => prP.get(p)).filter((e): e is OplagtEmne => !!e);
+    if (!valgte.length) throw new Error("Emnerne står ikke længere på listen");
+    const { data: r, error } = await sb.from("salesbot_emne").insert(valgte.map((e) => ({
+      p_nummer: e.p, cvr: e.cvr, navn: e.navn, adresse: e.adresse, postnr: e.postnr, bynavn: e.by, distrikt_id: e.distrikt_id || null, distrikt_navn: e.distrikt_navn,
+      klasse: e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, status: "afvist", aarsag: data.aarsag, behandlet_af: context.userId,
+    }))).select("id");
+    fejl(error);
+    if (!r?.length) throw new Error("Emnerne blev ikke fjernet");
+    if (data.aarsag === "stoej") {
+      const ids = valgte.flatMap((e) => e.signal_ids);
+      const { error: sFejl } = await sb.from("salesbot_signal").update({ vurdering: "stoej", vurdering_aarsag: "Fjernet af administrator som forkert eller støj" }).in("id", ids);
+      fejl(sFejl);
+    }
+    return { fjernet: r.length };
+  });
+
+const regelSchema = z.object({
+  id: z.string().uuid().optional(),
+  type: z.enum(["kode", "ord"]),
+  vaerdi: z.string().trim().min(2).max(60),
+  handling: z.enum(["fravaelg", "marker"]),
+  maerke: z.string().trim().max(120).nullable().optional(),
+  note: z.string().trim().max(200).nullable().optional(),
+  aktiv: z.boolean(),
+});
+
+export const gemBrancheregel = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => regelSchema.parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    if (data.type === "kode" && !/^\d{2,6}$/.test(data.vaerdi)) throw new Error("En branchekode skal være 2-6 cifre");
+    if (data.handling === "marker" && !data.maerke) throw new Error("Skriv den tekst, adressen skal markeres med");
+    const raekke = {
+      type: data.type,
+      vaerdi: data.type === "ord" ? data.vaerdi.toLowerCase() : data.vaerdi,
+      handling: data.handling,
+      maerke: data.handling === "marker" ? data.maerke : null,
+      note: data.note || null,
+      aktiv: data.aktiv,
+      updated_by: context.userId,
+    };
+    const q = data.id ? sb.from("salesbot_brancheregel").update(raekke).eq("id", data.id) : sb.from("salesbot_brancheregel").insert(raekke);
+    const { data: r, error } = await q.select("id");
+    if (error?.code === "23505") throw new Error("Reglen findes allerede");
+    fejl(error);
+    if (!r?.length) throw new Error("Reglen blev ikke gemt");
+    return { ok: true };
+  });
+
+export const sletBrancheregel = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ id: z.string().uuid() }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const { error } = await sb.from("salesbot_brancheregel").delete().eq("id", data.id);
+    fejl(error);
+    return { ok: true };
+  });
+
+/** Starter eller stopper genopfriskningen af emner fra CVR (køen henter dem kun, når den er startet). */
+export const saetEmneGenopfriskning = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ start: z.boolean() }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const { data: r, error } = await sb.from("salesbot_indstillinger").update({ emne_sync_fra: data.start ? new Date().toISOString() : null }).eq("id", true).select("id");
+    fejl(error);
+    if (!r?.length) throw new Error("Indstillingen blev ikke gemt");
+    return { ok: true };
+  });

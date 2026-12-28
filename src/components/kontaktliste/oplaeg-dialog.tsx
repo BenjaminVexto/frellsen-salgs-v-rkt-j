@@ -46,8 +46,8 @@ export function OplaegDialog({
         </DialogHeader>
         <div className="space-y-4 text-sm">
           <section>
-            <h3 className="text-xs font-semibold uppercase text-muted-foreground mb-1">Anledning</h3>
-            {anledning ? <p className="whitespace-pre-wrap break-words">{anledning}</p> : <p className="text-muted-foreground">Ingen anledning angivet.</p>}
+            <h3 className="text-xs font-semibold uppercase text-muted-foreground mb-1">Grund til at ringe</h3>
+            {anledning ? <p className="whitespace-pre-wrap break-words">{anledning}</p> : <p className="text-muted-foreground">Ingen grund angivet.</p>}
             {(anledningDato || kilde) && (
               <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                 {anledningDato && <span>{new Date(anledningDato).toLocaleDateString("da-DK")}</span>}

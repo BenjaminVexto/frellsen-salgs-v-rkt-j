@@ -726,7 +726,7 @@ function KontaktlisteDetalje() {
                       sortDir={sortDir}
                       onSort={toggleSort}
                     />
-                    {erIntern && <TableHead>Anledning</TableHead>}
+                    {erIntern && <TableHead>Grund til at ringe</TableHead>}
                     <TableHead>Telefon / e-mail</TableHead>
                     <TableHead>Kontaktperson</TableHead>
                     <SortableHead

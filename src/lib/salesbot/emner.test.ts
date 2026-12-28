@@ -1,16 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { beskaeftigelse, senesteFlytning, startdato } from "@/lib/cvr-penhed-felter";
-import { ansatteTekst, erAfvist, frafaldTekst, godkendResultat, nyAdresse, regelTraeffer, reklame, trinOgBegrundelse, ugeStart, vaekst, vaelgEmner, type Brancheregel, type Kandidat } from "./emner";
-import { koerUgensEmner, kraevEmneAdgang, type EmneDb, type GemArgs, type UgeRaekke } from "./emner-koersel";
+import { ansatteTekst, erAfvist, frafaldTekst, godkendResultat, kraevEmneAdgang, regelTraeffer, reklame, relevans, type Brancheregel, type Kandidat } from "./emner";
+import { cvrSignaler, emneKlasse, grundTekst, samlEmner, signalStyrke, type CvrKandidat, type Signal } from "./signaler";
+import { bygOplagte, modtagerFor, type Beslutning } from "./oplagte";
+import { arbejdsdageEfter, erArbejdsdag, fristBesked, fristPlan, paaskedag, type AabentEmne } from "./arbejdsdage";
+import { kanTaendes } from "./typer";
 
 const IDAG = "2026-12-28";
 const D1 = "d1";
-const D2 = "d2";
 let nr = 0;
 const k = (o: Partial<Kandidat> = {}): Kandidat => ({
   p: `p${++nr}`, cvr: `cvr${nr}`, navn: `Firma ${nr}`, adresse: "Vej 1", postnr: "8000", by: "Aarhus", ansatte: 40, praecis: true, interval: "20-49",
-  serie: "maaned", foer: null, startdato: null, flyttet: null, branche: "621000", vbranche: "621000", reklame_p: false, reklame_v: false,
-  distrikt_id: D1, distrikt_navn: "Midtjylland", saelger: "s1", ringeliste: null, deler_adresse: null, parent_kunde: null, ...o,
+  branche: "621000", vbranche: "621000", reklame_p: false, reklame_v: false,
+  distrikt_id: D1, distrikt_navn: "Midtjylland", saelger: "s1", saelger_navn: "Sælger Et", saelger_aktiv: true, ringeliste: null, deler_adresse: null, parent_kunde: null, frafald: null, ...o,
 });
 const regel = (o: Partial<Brancheregel>): Brancheregel => ({ id: `r-${o.vaerdi}`, type: "kode", vaerdi: "55", handling: "fravaelg", maerke: null, aktiv: true, ...o });
 const REGLER = [
@@ -18,6 +20,11 @@ const REGLER = [
   regel({ vaerdi: "43", handling: "marker", maerke: "Mange ansatte kan være ude af huset" }),
   regel({ vaerdi: "47", handling: "marker", maerke: "Butik, ofte mange deltidsansatte" }),
 ];
+let sn = 0;
+const sig = (o: Partial<Signal> = {}): Signal => ({
+  id: `s${++sn}`, cvr: "cvr-a", p_nummer: "pa", type: "flytning", haendelse_dato: null, planlagt: null, kilde: "nyhed", kilde_url: "https://avis.dk/a",
+  kilde_dato: "2026-12-01", tekst: "Flytter til nyt domicil", data: {}, vurdering: "god", oprettet_at: "2026-12-20T08:00:00Z", ...o,
+});
 
 describe("CVR-felter", () => {
   it("startdato er den tidligste start i livsforløbet", () => {
@@ -58,7 +65,7 @@ describe("CVR-felter", () => {
   });
 });
 
-describe("Agent 1A: regler", () => {
+describe("Filteret (agent 1A): hvem er relevant", () => {
   it("fravalg: branchekode på adressen ELLER virksomheden, og ord i navnet", () => {
     const ramt = (o: Partial<Kandidat>) => regelTraeffer(k(o), REGLER).map((r) => r.vaerdi);
     expect(ramt({ branche: "551000" })).toEqual(["55"]);
@@ -67,174 +74,230 @@ describe("Agent 1A: regler", () => {
     expect(ramt({ branche: "621000" })).toEqual([]);
     expect(regelTraeffer(k({ branche: "551000" }), [regel({ vaerdi: "55", aktiv: false })])).toEqual([]);
   });
-  it("vækst kræver mindst 20 % OG mindst 5 flere, præcise tal og samme serie", () => {
-    expect(vaekst(k({ ansatte: 62, foer: 40 }))).toEqual({ fra: 40, til: 62 });
-    expect(vaekst(k({ ansatte: 30, foer: 26 }))).toBeNull(); // +4
-    expect(vaekst(k({ ansatte: 110, foer: 100 }))).toBeNull(); // 10 %
-    expect(vaekst(k({ ansatte: 75, foer: 35, praecis: false }))).toBeNull(); // interval
-    expect(vaekst(k({ ansatte: 62, foer: 40, serie: null }))).toBeNull();
-  });
-  it("ny adresse kun med dato inden for 6 måneder; begrundelsen nævner altid datoen", () => {
-    expect(nyAdresse(k({ startdato: "2026-10-05" }), IDAG)).toEqual({ dato: "2026-10-05", type: "afdeling" });
-    expect(nyAdresse(k({ startdato: "2010-01-01", flyttet: "2026-08-01" }), IDAG)).toEqual({ dato: "2026-08-01", type: "adresse" });
-    expect(nyAdresse(k({ startdato: "2026-06-01" }), IDAG)).toBeNull();
-    expect(trinOgBegrundelse(k({ startdato: "2026-10-05", ansatte: 85 }), IDAG)).toEqual({ trin: 1, begrundelse: "Ny afdeling i oktober 2026, 85 ansatte" });
-    expect(trinOgBegrundelse(k({ ansatte: 62, foer: 40 }), IDAG)).toEqual({ trin: 2, begrundelse: "Fra 40 til 62 ansatte på et år" });
-    expect(trinOgBegrundelse(k({ ansatte: 75, praecis: false, interval: "50-99" }), IDAG)).toEqual({ trin: 4, begrundelse: "50-99 ansatte (interval) på adressen" });
-    expect(trinOgBegrundelse(k(), IDAG).begrundelse).not.toMatch(/\bny\b/i);
-    expect(ansatteTekst(k({ ansatte: 40 }))).toBe("40 ansatte");
-  });
   it("reklamebeskyttet: ja hvis adressen eller virksomheden er det; ellers kun nej, når begge er tjekket", () => {
     expect(reklame({ reklame_p: false, reklame_v: true })).toBe("ja");
     expect(reklame({ reklame_p: false, reklame_v: false })).toBe("nej");
     expect(reklame({ reklame_p: false, reklame_v: null })).toBe("ikke_tjekket");
   });
-  it("afvisning: ikke nu gælder 3 måneder, ikke relevant altid, kunde/konkurrent hele CVR-nummeret", () => {
-    const e = { p: "p1", cvr: "c1" };
-    expect(erAfvist(e, [{ p: "p1", cvr: "c1", aarsag: "ikke_nu", at: "2026-10-15T08:00:00Z" }], IDAG)).toBe(true);
-    expect(erAfvist(e, [{ p: "p1", cvr: "c1", aarsag: "ikke_nu", at: "2026-09-20T08:00:00Z" }], IDAG)).toBe(false);
-    expect(erAfvist(e, [{ p: "p1", cvr: "c1", aarsag: "ikke_relevant", at: "2020-01-01T00:00:00Z" }], IDAG)).toBe(true);
-    expect(erAfvist(e, [{ p: "p9", cvr: "c1", aarsag: "ikke_relevant", at: "2026-12-01T00:00:00Z" }], IDAG)).toBe(false);
-    expect(erAfvist(e, [{ p: "p9", cvr: "c1", aarsag: "kunde_konkurrent", at: "2020-01-01T00:00:00Z" }], IDAG)).toBe(true);
+  it("fjernet: ikke nu gælder 3 måneder, ikke relevant altid, kunde/konkurrent hele CVR-nummeret, støj spærrer ikke adressen", () => {
+    const a = k({ p: "pa", cvr: "ca" });
+    expect(erAfvist(a, [{ p: "pa", cvr: "ca", aarsag: "ikke_nu", at: "2026-10-15T08:00:00Z" }], IDAG)).toBe(true);
+    expect(erAfvist(a, [{ p: "pa", cvr: "ca", aarsag: "ikke_nu", at: "2026-09-20T08:00:00Z" }], IDAG)).toBe(false);
+    expect(erAfvist(a, [{ p: "pa", cvr: "ca", aarsag: "ikke_relevant", at: "2020-01-01T08:00:00Z" }], IDAG)).toBe(true);
+    expect(erAfvist(k({ p: "andet", cvr: "ca" }), [{ p: "pa", cvr: "ca", aarsag: "kunde_konkurrent", at: "2020-01-01T08:00:00Z" }], IDAG)).toBe(true);
+    expect(erAfvist(k({ p: "andet", cvr: "ca" }), [{ p: "pa", cvr: "ca", aarsag: "ikke_relevant", at: "2020-01-01T08:00:00Z" }], IDAG)).toBe(false);
+    expect(erAfvist(a, [{ p: "pa", cvr: "ca", aarsag: "stoej", at: "2026-12-27T08:00:00Z" }], IDAG)).toBe(false);
   });
-  it("ugen starter mandag dansk tid", () => {
-    expect(ugeStart(new Date("2026-12-28T05:00:00Z"))).toBe("2026-12-28");
-    expect(ugeStart(new Date("2027-01-03T22:59:00Z"))).toBe("2026-12-28");
-    expect(ugeStart(new Date("2027-01-03T23:00:00Z"))).toBe("2027-01-04");
+  it("svarer relevant eller årsagen: databasens frafald, fjernet, branche, størrelse og distrikt", () => {
+    const o = { idag: IDAG, harSignal: true };
+    expect(relevans(k(), REGLER, [], o)).toEqual({ relevant: true, maerker: [] });
+    expect(relevans(k({ frafald: "kunde" }), REGLER, [], o)).toEqual({ relevant: false, aarsag: "kunde" });
+    expect(relevans(k({ branche: "561010" }), REGLER, [], o)).toEqual({ relevant: false, aarsag: "branche" });
+    expect(relevans(k({ ansatte: 24 }), REGLER, [], o)).toEqual({ relevant: false, aarsag: "under_25" });
+    expect(relevans(k({ distrikt_id: null }), REGLER, [], o)).toEqual({ relevant: false, aarsag: "uden_distrikt" });
+    expect(relevans(k({ p: "px", cvr: "cx" }), REGLER, [{ p: "px", cvr: "cx", aarsag: "ikke_relevant", at: null }], o)).toEqual({ relevant: false, aarsag: "afvist" });
+    expect(relevans(k({ branche: "432100" }), REGLER, [], o)).toEqual({ relevant: true, maerker: ["Mange ansatte kan være ude af huset"] });
   });
-});
-
-describe("Agent 1A: udvælgelse", () => {
-  it("streng rækkefølge: umarkerede trin 1-4, derefter markerede trin 1-4", () => {
-    const liste = [
-      k({ p: "stor", ansatte: 500 }),
-      k({ p: "markeret-stor", ansatte: 900, branche: "432100" }),
-      k({ p: "vaekst", ansatte: 62, foer: 40 }),
-      k({ p: "ny-markeret", ansatte: 30, startdato: "2026-11-01", branche: "471100" }),
-      k({ p: "ny", ansatte: 26, startdato: "2026-09-01" }),
-      k({ p: "nyhed", ansatte: 27, nyhed: { tekst: "Åbner nyt domicil", dato: "2026-12-01" } }),
-      k({ p: "lille", ansatte: 25 }),
-    ];
-    const v = vaelgEmner(liste, REGLER, [], { idag: IDAG });
-    expect(v.forslag.map((f) => f.p_nummer)).toEqual(["ny", "vaekst", "nyhed", "stor", "lille", "ny-markeret", "markeret-stor"]);
-    expect(v.forslag.find((f) => f.p_nummer === "ny-markeret")?.maerker).toEqual(["Butik, ofte mange deltidsansatte"]);
-    expect(v.forslag.find((f) => f.p_nummer === "nyhed")?.begrundelse).toBe("Åbner nyt domicil (december 2026)");
+  it("ukendt antal ansatte afvises ikke, når der er et signal – og vises som ukendt", () => {
+    const ny = k({ ansatte: null, praecis: false, interval: null });
+    expect(relevans(ny, REGLER, [], { idag: IDAG, harSignal: true }).relevant).toBe(true);
+    expect(relevans(ny, REGLER, [], { idag: IDAG, harSignal: false })).toEqual({ relevant: false, aarsag: "ukendt_ansatte" });
+    expect(ansatteTekst(ny)).toBe("ukendt antal ansatte");
+    expect(ansatteTekst(k({ ansatte: 35, praecis: false, interval: "20-49" }))).toBe("20-49 ansatte (interval)");
   });
-  it("en umarkeret i vækst går før en markeret med ny adresse – også når der kun er plads til én", () => {
-    const liste = [
-      k({ p: "butik-ny", ansatte: 300, startdato: "2026-11-01", branche: "471100" }),
-      k({ p: "byg-ny", ansatte: 200, flyttet: "2026-10-01", branche: "432100" }),
-      k({ p: "vaekst", ansatte: 62, foer: 40 }),
-    ];
-    expect(vaelgEmner(liste, REGLER, [], { idag: IDAG }).forslag.map((f) => `${f.p_nummer}:${f.trin}`)).toEqual(["vaekst:2", "butik-ny:1", "byg-ny:1"]);
-    expect(vaelgEmner(liste, REGLER, [], { idag: IDAG, prDistrikt: 1 }).forslag.map((f) => f.p_nummer)).toEqual(["vaekst"]);
-  });
-  it("fravalgte brancher og afviste vælges ikke, men tælles", () => {
-    const liste = [k({ p: "hotel", branche: "551000" }), k({ p: "ok" }), k({ p: "nej", cvr: "x" })];
-    const v = vaelgEmner(liste, REGLER, [{ p: "nej", cvr: "x", aarsag: "ikke_relevant", at: "2026-01-01T00:00:00Z" }], { idag: IDAG });
-    expect(v.forslag.map((f) => f.p_nummer)).toEqual(["ok"]);
-    expect(v.frafald).toEqual({ branche: 1, afvist: 1 });
-    expect(v.regler.find((r) => r.id === "r-55")?.antal).toBe(1);
-  });
-  it("højst én adresse pr. CVR pr. distrikt – samme CVR må gerne foreslås i et andet distrikt", () => {
-    const liste = [
-      k({ p: "a1", cvr: "A", ansatte: 90 }), k({ p: "a2", cvr: "A", ansatte: 80 }),
-      k({ p: "a3", cvr: "A", ansatte: 70, distrikt_id: D2 }), k({ p: "b1", cvr: "B", ansatte: 60 }),
-    ];
-    expect(vaelgEmner(liste, [], [], { idag: IDAG }).forslag.map((f) => f.p_nummer)).toEqual(["a1", "a3", "b1"]);
-  });
-  it("10 pr. distrikt, og det næste i rækken rykker op, når pladser er brugt", () => {
-    const liste = Array.from({ length: 14 }, (_, i) => k({ p: `n${String(i).padStart(2, "0")}`, ansatte: 100 - i }));
-    expect(vaelgEmner(liste, [], [], { idag: IDAG }).forslag).toHaveLength(10);
-    const fyld = vaelgEmner(liste, [], [], { idag: IDAG, optaget: { [D1]: 9 }, udelukP: liste.slice(0, 9).map((x) => x.p), brugteCvr: liste.slice(0, 9).map((x) => `${x.cvr}|${D1}`) });
-    expect(fyld.forslag.map((f) => f.p_nummer)).toEqual(["n09"]);
+  it("1A har ingen afbryder", () => {
+    expect(kanTaendes("1A")).toBe(false);
+    expect(kanTaendes("2")).toBe(true);
   });
   it("godkendelse: sprungne emner får altid en forklaring, og kun godkendte tæller", () => {
-    const r = (o: object) => ({ forslag_id: "f", navn: "Firma", godkendt: true, grund: null, company_id: "c", oprettet: false, sat_paa_pause: 0, ...o });
-    const ud = godkendResultat([
-      r({ navn: "Kort findes" }), r({ navn: "Nyt kort", oprettet: true }), r({ navn: "På ringeliste", sat_paa_pause: 1 }),
-      r({ navn: "Blevet kunde", godkendt: false, grund: "er blevet kunde i mellemtiden", company_id: null }),
-      r({ navn: "Uden grund", godkendt: false, grund: " ", company_id: null }),
+    const r = godkendResultat([
+      { p_nummer: "1", navn: "A", godkendt: true, grund: null, company_id: "c1", oprettet: true, sat_paa_pause: 1 },
+      { p_nummer: "2", navn: "B", godkendt: false, grund: "er blevet kunde i mellemtiden", company_id: null, oprettet: false, sat_paa_pause: 0 },
+      { p_nummer: "3", navn: "C", godkendt: false, grund: " ", company_id: null, oprettet: false, sat_paa_pause: 0 },
     ]);
-    expect(ud).toEqual({ godkendt: 3, nye_kort: 1, paa_pause: 1, sprunget: [{ navn: "Blevet kunde", grund: "er blevet kunde i mellemtiden" }, { navn: "Uden grund", grund: "kunne ikke lægges på listen" }] });
+    expect(r).toEqual({ godkendt: 1, nye_kort: 1, paa_pause: 1, sprunget: [{ navn: "B", grund: "er blevet kunde i mellemtiden" }, { navn: "C", grund: "kunne ikke lægges på listen" }] });
   });
   it("linjen øverst nævner kun årsager med antal", () => {
-    expect(frafaldTekst(1234, { kunde: 1000, ukendt_ansatte: 34, branche: 0 })).toBe("1.234 adresser vurderet. Faldt fra: 1.000 nuværende kunder · 34 ukendt antal ansatte.");
+    expect(frafaldTekst({ kunde: 2, branche: 0, under_25: 1 })).toBe("Faldt fra i filteret: 2 nuværende kunder · 1 under 25 ansatte.");
+    expect(frafaldTekst({})).toBe("Ingen faldt fra i filteret.");
+  });
+  it("adgang: kun administrator – sælger og bureau afvises", async () => {
+    const db = (admin: boolean, tm: boolean) => ({ erAdmin: async () => admin, erTelemarketing: async () => tm });
+    await expect(kraevEmneAdgang(db(true, false))).resolves.toBeUndefined();
+    await expect(kraevEmneAdgang(db(false, false))).rejects.toThrow("Ingen adgang");
+    await expect(kraevEmneAdgang(db(false, true))).rejects.toThrow("Ingen adgang");
+    await expect(kraevEmneAdgang(db(true, true))).rejects.toThrow("Ingen adgang");
   });
 });
 
-function mockDb(o: { hoved?: boolean; agent?: boolean; kandidater?: Kandidat[] } = {}) {
-  const tabel: (UgeRaekke & { uge: string })[] = [];
-  const gemt: GemArgs[] = [];
-  const db: EmneDb = {
-    afbrydere: vi.fn(async () => ({ hoved: o.hoved ?? true, agent: o.agent ?? true })),
-    grundlag: vi.fn(async () => ({ vurderet: 100, frafald: { kunde: 60 }, kandidater: o.kandidater ?? [], afvisninger: [] })),
-    regler: vi.fn(async () => REGLER),
-    ugensRaekker: vi.fn(async (uge: string) => tabel.filter((r) => r.uge === uge)),
-    // Efterligner SQL ugens_emner_gem: åbne forslag erstattes, og et P-nummer kan kun stå åbent én gang.
-    gem: vi.fn(async (a: GemArgs) => {
-      gemt.push(a);
-      if (a.erstat) for (let i = tabel.length - 1; i >= 0; i--) if (tabel[i]?.status === "foreslaaet") tabel.splice(i, 1);
-      let n = 0;
-      for (const r of a.raekker) {
-        if (tabel.some((t) => t.p_nummer === r.p_nummer && t.status === "foreslaaet")) continue;
-        tabel.push({ uge: a.uge, p_nummer: r.p_nummer, cvr: r.cvr, distrikt_id: r.distrikt_id, status: "foreslaaet" });
-        n++;
-      }
-      return n;
-    }),
-  };
-  return { db, tabel, gemt };
-}
-const NU = new Date("2026-12-28T05:30:00Z");
+describe("Signaler: styrken beregnes i kode", () => {
+  it("kommende flytning er stærk – med dato i fremtiden eller tydeligt planlagt uden dato", () => {
+    expect(signalStyrke(sig({ haendelse_dato: "2027-03-01" }), IDAG)).toBe("staerk");
+    expect(signalStyrke(sig({ planlagt: true }), IDAG)).toBe("staerk");
+    expect(signalStyrke(sig({ type: "ny_afdeling", planlagt: true }), IDAG)).toBe("staerk");
+    expect(signalStyrke(sig({ planlagt: null }), IDAG)).toBe("intet"); // hverken dato eller planlagt: ukendt
+  });
+  it("sket for 1 måned siden er middel, for 3 måneder siden er intet – datoen går forud for 'planlagt'", () => {
+    expect(signalStyrke(sig({ haendelse_dato: "2026-11-28", planlagt: false }), IDAG)).toBe("middel");
+    expect(signalStyrke(sig({ haendelse_dato: "2026-09-28", planlagt: false }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ haendelse_dato: "2026-09-28", planlagt: true }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ haendelse_dato: null, planlagt: false }), IDAG)).toBe("intet");
+  });
+  it("kilden må højst være 6 måneder gammel – 12 ved byggeri, der ikke er færdigt", () => {
+    expect(signalStyrke(sig({ planlagt: true, kilde_dato: "2026-05-01" }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-05-01" }), IDAG)).toBe("staerk");
+    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2025-11-01" }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ type: "nyt_domicil", haendelse_dato: "2026-12-01", kilde_dato: "2026-05-01" }), IDAG)).toBe("intet"); // færdigt byggeri: 6 måneder
+    expect(signalStyrke(sig({ planlagt: true, kilde_dato: null }), IDAG)).toBe("intet");
+  });
+  it("vækst kræver mindst 30 % OG mindst 10 flere; ny ansvarlig og opkøb er middel", () => {
+    const v = (fra: number, til: number) => signalStyrke(sig({ type: "vaekst", data: { fra, til } }), IDAG);
+    expect(v(40, 52)).toBe("middel");
+    expect(v(40, 51)).toBe("intet"); // 27,5 %
+    expect(v(20, 29)).toBe("intet"); // 45 %, men kun 9 flere
+    expect(signalStyrke(sig({ type: "vaekst", data: {} }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ type: "ny_ansvarlig" }), IDAG)).toBe("middel");
+    expect(signalStyrke(sig({ type: "opkoeb" }), IDAG)).toBe("middel");
+  });
+  it("størrelse, jubilæum, pris, regnskab og støj giver intet", () => {
+    for (const type of ["stoerrelse", "jubilaeum", "pris", "regnskab", "noget_nyt"]) expect(signalStyrke(sig({ type }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ planlagt: true, vurdering: "stoej" }), IDAG)).toBe("intet");
+  });
+  it("A = ét stærkt eller to FORSKELLIGE slags middel; to af samme slags er stadig B", () => {
+    const flyttet = sig({ haendelse_dato: "2026-12-01", planlagt: false });
+    const sammeFraCvr = sig({ kilde: "cvr", haendelse_dato: "2026-12-01", planlagt: false });
+    const nyAfdeling = sig({ type: "ny_afdeling", haendelse_dato: "2026-12-10", planlagt: false });
+    const vaekst = sig({ type: "vaekst", data: { fra: 40, til: 62 } });
+    expect(emneKlasse([flyttet], IDAG).klasse).toBe("B");
+    expect(emneKlasse([flyttet, sammeFraCvr], IDAG).klasse).toBe("B"); // samme flytning fra nyhed og CVR er én
+    expect(emneKlasse([flyttet, nyAfdeling], IDAG).klasse).toBe("B"); // begge handler om stedet
+    expect(emneKlasse([vaekst, sig({ type: "vaekst", data: { fra: 40, til: 70 } })], IDAG).klasse).toBe("B");
+    expect(emneKlasse([flyttet, vaekst], IDAG).klasse).toBe("A");
+    expect(emneKlasse([sig({ planlagt: true })], IDAG).klasse).toBe("A");
+    expect(emneKlasse([sig({ type: "jubilaeum" })], IDAG).klasse).toBeNull();
+  });
+  it("grunden er én almindelig sætning, og to forskellige slags nævnes begge", () => {
+    expect(grundTekst([sig({ tekst: "Flytter til nyt domicil i 2027." })])).toBe("Flytter til nyt domicil i 2027.");
+    expect(grundTekst([sig({ tekst: "Flyttet til ny adresse" }), sig({ type: "vaekst", tekst: "Vokset fra 40 til 62 ansatte på et år" })]))
+      .toBe("Flyttet til ny adresse. Desuden: vokset fra 40 til 62 ansatte på et år.");
+  });
+  it("signaler, der kun kender CVR-nummeret, lægges på virksomhedens adresse – uden CVR giver de intet emne", () => {
+    const emner = samlEmner([
+      sig({ p_nummer: "pa", cvr: "c1", haendelse_dato: "2026-12-01", planlagt: false }),
+      sig({ p_nummer: null, cvr: "c1", type: "opkoeb" }),
+      sig({ p_nummer: null, cvr: "c2", planlagt: true }),
+      sig({ p_nummer: null, cvr: null, planlagt: true }),
+    ], IDAG);
+    expect(emner.map((e) => [e.p, e.cvr, e.klasse])).toEqual(expect.arrayContaining([["pa", "c1", "A"], [null, "c2", "A"]]));
+    expect(emner).toHaveLength(2);
+  });
+});
 
-describe("Agent 1A: kørsel", () => {
-  it("slukket afbryder: den planlagte kørsel gør intet – hverken læser eller gemmer", async () => {
-    for (const o of [{ hoved: false }, { agent: false }]) {
-      const m = mockDb({ ...o, kandidater: [k()] });
-      const r = await koerUgensEmner(m.db, { kilde: "plan", nu: NU });
-      expect(r.koert).toBe(false);
-      expect(m.db.grundlag).not.toHaveBeenCalled();
-      expect(m.db.gem).not.toHaveBeenCalled();
-    }
-    expect((await koerUgensEmner(mockDb({ agent: false }).db, { kilde: "plan", nu: NU })).grund).toBe("Agent 1A er slukket");
+describe("Signaler fra CVR", () => {
+  const kand = (o: Partial<CvrKandidat> = {}): CvrKandidat => ({
+    p: "1001", cvr: "c1", navn: "Firma", by: "Vejle", synced_at: "2026-12-20T03:00:00Z", startdato: "2015-01-01", flyttet: null,
+    ansatte: null, foer: null, serie: null, periode: null, foer_periode: null, cvr_enheder: 1, cvr_nu: null, cvr_foer: null, cvr_kendt: false, ...o,
   });
-  it("'Foreslå emner nu' virker også, når agent 1A er slukket", async () => {
-    const m = mockDb({ agent: false, kandidater: [k(), k()] });
-    const r = await koerUgensEmner(m.db, { kilde: "manuel", nu: NU });
-    expect(r).toMatchObject({ koert: true, antal: 2, uge: "2026-12-28" });
-    expect(m.gemt[0]?.koersel).toMatchObject({ kilde: "manuel", vurderet: 100, frafald: { kunde: 60 } });
+  it("flyttet inden for 2 måneder giver et signal; ældre flytninger gør ikke", () => {
+    const s = cvrSignaler(kand({ flyttet: "2026-11-15" }), IDAG);
+    expect(s).toHaveLength(1);
+    expect(s[0]).toMatchObject({ type: "flytning", haendelse_dato: "2026-11-15", planlagt: false, kilde: "cvr", noegle: "cvr|1001|flytning|2026-11-15", tekst: "Flyttet til ny adresse i Vejle den 15. november 2026" });
+    expect(signalStyrke({ ...s[0]!, id: "x", vurdering: "god", oprettet_at: "2026-12-20T00:00:00Z" }, IDAG)).toBe("middel");
+    expect(cvrSignaler(kand({ flyttet: "2026-10-27" }), IDAG)).toEqual([]);
   });
-  it("to kørsler i samme uge giver ingen dubletter; godkendte bliver stående og tæller med i de 10", async () => {
-    const liste = Array.from({ length: 15 }, (_, i) => k({ p: `u${String(i).padStart(2, "0")}`, ansatte: 200 - i }));
-    const m = mockDb({ kandidater: liste });
-    await koerUgensEmner(m.db, { kilde: "manuel", nu: NU });
-    const foerste = m.tabel.find((t) => t.p_nummer === "u00");
-    if (foerste) foerste.status = "godkendt";
-    await koerUgensEmner(m.db, { kilde: "plan", nu: NU });
-    const p = m.tabel.map((t) => t.p_nummer);
-    expect(new Set(p).size).toBe(p.length);
-    expect(m.tabel).toHaveLength(10);
-    expect(m.tabel.filter((t) => t.status === "godkendt").map((t) => t.p_nummer)).toEqual(["u00"]);
-    expect(p).not.toContain("u10");
+  it("ny afdeling inden for 2 måneder – også med ukendt antal ansatte", () => {
+    const s = cvrSignaler(kand({ startdato: "2026-12-01", cvr_enheder: 3 }), IDAG);
+    expect(s.map((x) => [x.type, x.tekst])).toEqual([["ny_afdeling", "Ny afdeling i Vejle registreret den 1. december 2026"]]);
   });
-  it("efter en afvisning fyldes der op med det næste i rækken, uden at de øvrige røres", async () => {
-    const liste = Array.from({ length: 12 }, (_, i) => k({ p: `v${String(i).padStart(2, "0")}`, ansatte: 200 - i }));
-    const m = mockDb({ kandidater: liste });
-    await koerUgensEmner(m.db, { kilde: "manuel", nu: NU });
-    const afvist = m.tabel.find((t) => t.p_nummer === "v03");
-    if (afvist) afvist.status = "afvist";
-    (m.db.grundlag as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ vurderet: 100, frafald: {}, kandidater: liste, afvisninger: [{ p: "v03", cvr: afvist?.cvr ?? "", aarsag: "ikke_nu", at: NU.toISOString() }] });
-    const r = await koerUgensEmner(m.db, { kilde: "afvisning", nu: NU });
-    expect(r.antal).toBe(1);
-    expect(m.gemt[1]).toMatchObject({ erstat: false, koersel: null });
-    expect(m.gemt[1]?.raekker.map((x) => x.p_nummer)).toEqual(["v10"]);
+  it("vækst: mindst 30 % og 10 flere på samme serie", () => {
+    const v = cvrSignaler(kand({ ansatte: 62, foer: 40, serie: "maaned", periode: "2026-10", foer_periode: "2025-10" }), IDAG);
+    expect(v[0]).toMatchObject({ type: "vaekst", tekst: "Vokset fra 40 til 62 ansatte på et år", noegle: "cvr|1001|vaekst|2026-10" });
+    expect(cvrSignaler(kand({ ansatte: 49, foer: 40, serie: "maaned" }), IDAG)).toEqual([]);
+    expect(cvrSignaler(kand({ ansatte: 62, foer: 40, serie: null }), IDAG)).toEqual([]);
   });
-  it("adgang: kun administrator – sælger og bureau afvises", async () => {
-    const rolle = (admin: boolean, tm: boolean) => ({ erAdmin: async () => admin, erTelemarketing: async () => tm });
-    await expect(kraevEmneAdgang(rolle(true, false))).resolves.toBeUndefined();
-    await expect(kraevEmneAdgang(rolle(false, false))).rejects.toThrow("Ingen adgang");
-    await expect(kraevEmneAdgang(rolle(false, true))).rejects.toThrow("Ingen adgang");
-    await expect(kraevEmneAdgang(rolle(true, true))).rejects.toThrow("Ingen adgang");
+  it("vækst tæller ikke, når ansatte blot er flyttet fra en anden af virksomhedens adresser", () => {
+    const basis = { ansatte: 62, foer: 40, serie: "maaned", periode: "2026-10", cvr_enheder: 2 };
+    expect(cvrSignaler(kand({ ...basis, cvr_kendt: true, cvr_nu: 102, cvr_foer: 100 }), IDAG)).toEqual([]);
+    expect(cvrSignaler(kand({ ...basis, cvr_kendt: true, cvr_nu: 125, cvr_foer: 100 }), IDAG)).toHaveLength(1);
+    // Kendes de øvrige adressers tal ikke, tæller væksten, men mærkes som ikke tjekket.
+    expect(cvrSignaler(kand({ ...basis, cvr_kendt: false }), IDAG)[0]?.data).toMatchObject({ cvr_tjekket: false });
+  });
+});
+
+describe("Oplagte emner: den løbende liste", () => {
+  const A = k({ p: "pa", cvr: "ca", navn: "Alfa" });
+  const B = k({ p: "pb", cvr: "cb", navn: "Beta" });
+  const sA = sig({ p_nummer: "pa", cvr: "ca", planlagt: true, oprettet_at: "2026-12-10T08:00:00Z" });
+  const sB = sig({ p_nummer: "pb", cvr: "cb", type: "opkoeb", oprettet_at: "2026-12-20T08:00:00Z" });
+  const byg = (o: { penheder?: Kandidat[]; signaler?: Signal[]; beslutninger?: Beslutning[] } = {}) =>
+    bygOplagte({ signaler: o.signaler ?? [sA, sB], penheder: o.penheder ?? [A, B], regler: REGLER, beslutninger: o.beslutninger ?? [], idag: IDAG });
+
+  it("A-emner under Oplagte og B-emner under Næsten – uden loft og med nyeste først", () => {
+    const mange = Array.from({ length: 30 }, (_, i) => ({ k: k({ p: `m${i}`, cvr: `mc${i}` }), s: sig({ p_nummer: `m${i}`, cvr: `mc${i}`, planlagt: true, oprettet_at: `2026-12-${String(i % 28 + 1).padStart(2, "0")}T08:00:00Z` }) }));
+    const l = byg({ penheder: mange.map((m) => m.k), signaler: mange.map((m) => m.s) });
+    expect(l.a).toHaveLength(30);
+    expect(l.a.map((e) => e.nyeste)).toEqual([...l.a.map((e) => e.nyeste)].sort().reverse());
+    const to = byg();
+    expect(to.a.map((e) => e.navn)).toEqual(["Alfa"]);
+    expect(to.b.map((e) => e.navn)).toEqual(["Beta"]);
+  });
+  it("filteret fjerner og tæller: kunde, fravalgt branche og fjernet tidligere", () => {
+    const l = byg({ penheder: [{ ...A, frafald: "kunde" }, { ...B, branche: "551010" }] });
+    expect(l.a).toEqual([]); expect(l.b).toEqual([]);
+    expect(l.frafald).toEqual({ kunde: 1, branche: 1 });
+    expect(byg({ beslutninger: [{ p: "pa", cvr: "ca", status: "afvist", aarsag: "ikke_nu", at: "2026-12-01T08:00:00Z" }] }).frafald).toEqual({ afvist: 1 });
+  });
+  it("et godkendt emne vises ikke igen, før der kommer et nyt signal", () => {
+    const godkendt: Beslutning = { p: "pa", cvr: "ca", status: "godkendt", aarsag: null, at: "2026-12-15T08:00:00Z" };
+    expect(byg({ beslutninger: [godkendt] }).a).toEqual([]);
+    const nyt = sig({ p_nummer: "pa", cvr: "ca", type: "opkoeb", oprettet_at: "2026-12-27T08:00:00Z" });
+    expect(byg({ signaler: [sA, nyt], beslutninger: [godkendt] }).a.map((e) => e.navn)).toEqual(["Alfa"]);
+  });
+  it("deaktiveret sælger eller distrikt uden sælger: der SKAL vælges en aktiv modtager", () => {
+    const aktive = new Set(["s1", "s2"]);
+    const [inaktiv] = byg({ penheder: [{ ...A, saelger_aktiv: false }, B] }).a;
+    expect(inaktiv).toMatchObject({ saelger_id: null, saelger_aktiv: false });
+    expect(modtagerFor(inaktiv!, null, aktive)).toEqual({ fejl: "distriktet har ingen aktiv sælger – vælg en modtager" });
+    expect(modtagerFor(inaktiv!, "s2", aktive)).toEqual({ id: "s2" });
+    expect(modtagerFor(inaktiv!, "deaktiveret", aktive)).toEqual({ fejl: "den valgte modtager er ikke en aktiv bruger" });
+    const [uden] = byg({ penheder: [{ ...A, saelger: null, saelger_aktiv: false }, B] }).a;
+    expect(modtagerFor(uden!, undefined, aktive)).toHaveProperty("fejl");
+    const [ok] = byg().a;
+    expect(modtagerFor(ok!, null, aktive)).toEqual({ id: "s1" });
+    // Sælgeren er aktiv i distriktet, men findes ikke blandt de aktive brugere: tildeles heller ikke.
+    expect(modtagerFor(ok!, null, new Set(["s2"]))).toHaveProperty("fejl");
+  });
+});
+
+describe("Frist på godkendte emner", () => {
+  it("danske helligdage og weekender er ikke arbejdsdage", () => {
+    expect(paaskedag(2027)).toBe("2027-03-28");
+    for (const d of ["2026-12-25", "2026-12-26", "2027-01-01", "2027-03-25", "2027-03-26", "2027-03-29", "2027-05-06", "2027-05-17", "2027-01-02"]) expect(erArbejdsdag(d)).toBe(false);
+    for (const d of ["2026-12-24", "2026-12-31", "2027-06-04", "2027-04-23"]) expect(erArbejdsdag(d)).toBe(true); // juleaften, nytårsaften, grundlovsdag og den afskaffede store bededag
+  });
+  it("fristen tælles hen over jul og påske", () => {
+    // Godkendt fredag 18. december 2026: 21, 22, 23, 24 og 28 december er de første fem arbejdsdage.
+    expect(arbejdsdageEfter("2026-12-18", "2026-12-27")).toBe(4);
+    expect(arbejdsdageEfter("2026-12-18", "2026-12-28")).toBe(5);
+    expect(arbejdsdageEfter("2026-12-18", "2027-01-05")).toBe(10); // 29, 30, 31 december, 4 og 5 januar – nytårsdag tæller ikke
+    // Godkendt mandag før påske 2027: skærtorsdag, langfredag og 2. påskedag springes over.
+    expect(arbejdsdageEfter("2027-03-22", "2027-04-01")).toBe(5);
+  });
+  const e = (o: Partial<AabentEmne>): AabentEmne => ({ id: "e", navn: "Emne", company_id: "c", godkendt: "2026-12-18", fra_ringeliste: false, varslet: false, overskredet: false, modtager: "Sælger Et", tilstand: "aaben", ...o });
+  it("5 arbejdsdage uden kontakt giver besked én gang; 10 udløber fristen én gang", () => {
+    expect(fristPlan([e({})], "2026-12-27")).toEqual({ varsl: [], udloebet: [] });
+    expect(fristPlan([e({})], "2026-12-28")).toEqual({ varsl: ["e"], udloebet: [] });
+    expect(fristPlan([e({ varslet: true })], "2026-12-29")).toEqual({ varsl: [], udloebet: [] });
+    expect(fristPlan([e({ varslet: true })], "2027-01-05")).toEqual({ varsl: [], udloebet: ["e"] });
+    expect(fristPlan([e({ varslet: true, overskredet: true })], "2027-01-06")).toEqual({ varsl: [], udloebet: [] });
+  });
+  it("kontaktede og fjernede emner får ingen frist", () => {
+    expect(fristPlan([e({ tilstand: "kontaktet" }), e({ id: "f", tilstand: "fjernet" })], "2027-02-01")).toEqual({ varsl: [], udloebet: [] });
+  });
+  it("én samlet besked uden interne ord: tilbage til ringelisten og overskredet nævnes hver for sig", () => {
+    const t = fristBesked({ varslet: [{ navn: "Alfa", modtager: "Mads" }], retur: [{ navn: "Beta" }], overskredet: [{ navn: "Gamma", modtager: null }] });
+    expect(t).toBe("Oplagte emner: 1 emne er ikke kontaktet efter 5 arbejdsdage: Alfa (Mads). 1 emne er gået tilbage til ringelisten efter 10 arbejdsdage uden kontakt: Beta. 1 emne har overskredet fristen på 10 arbejdsdage: Gamma.");
+    expect(t).not.toMatch(/salesbot|agent|signal|bureau/i);
+    expect(fristBesked({ varslet: [], retur: [], overskredet: [] })).toBeNull();
   });
 });

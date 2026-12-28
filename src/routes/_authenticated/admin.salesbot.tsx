@@ -189,27 +189,18 @@ function Hovedkort({ d }: { d: Data }) {
   );
 }
 
-/** Agent i ren kode (1A): ingen model, ingen kald. Kun afbryder og link til siden, hvor forslagene godkendes. */
+/** Agent 1A er et filter i ren kode: ingen model, ingen kald og ingen afbryder. Det kører sammen med 1B. */
 function KodeAgentKort({ a }: { a: AgentRaekke }) {
-  const { gem, gemmer } = useGem(useServerFn(gemSalesbotAgent));
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border p-3">
       <div className="min-w-0">
         <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
         <span className="block text-xs text-muted-foreground">
-          Ren kode: ingen kald til Claude, 0 USD. Foreslår emner mandag kl. 06, når den er tændt.{" "}
-          <Link to="/admin/ugens-emner" className="text-primary underline underline-offset-2">Ugens emner</Link>
+          Ren kode: ingen kald til Claude, 0 USD. Afgør, hvem der er relevant.{" "}
+          <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Oplagte emner</Link>
         </span>
       </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <span className="text-xs text-muted-foreground">{a.aktiv ? "Tændt" : "Slukket"}</span>
-        <Switch
-          aria-label={`Tænd eller sluk agent ${a.kode}`}
-          checked={a.aktiv}
-          disabled={gemmer}
-          onCheckedChange={(v) => void gem({ kode: a.kode as "2", aktiv: v }, `Agent ${a.kode} er ${v ? "tændt" : "slukket"}`)}
-        />
-      </div>
+      <span className="shrink-0 text-xs text-muted-foreground">Filter, kører sammen med 1B</span>
     </div>
   );
 }
