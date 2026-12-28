@@ -86,6 +86,7 @@ function DashboardPage() {
           "id, company_id, contact_list_id, status, priority, next_followup_date, next_action_note, assigned_to, company:companies!inner(id, name, city, afdeling_nr)"
         )
         .not("next_followup_date", "is", null)
+        .is("overtaget_at" as any, null) // på pause (overtaget af egen liste) er ikke en opfølgning
         .order("id");
       if (!isAdmin) q = q.eq("assigned_to", userId);
       if (afdelingFilter != null) q = q.eq("company.afdeling_nr", afdelingFilter);
@@ -147,7 +148,8 @@ function DashboardPage() {
       const assignments = await hentAlle((f, t) => {
         let q = supabase
           .from("contact_list_assignments")
-          .select("contact_list_id, status, contact_list:contact_lists(id, name, is_active), company:companies!inner(afdeling_nr)");
+          .select("contact_list_id, status, contact_list:contact_lists(id, name, is_active), company:companies!inner(afdeling_nr)")
+          .is("overtaget_at" as any, null);
         if (!isAdmin) q = q.eq("assigned_to", userId!);
         if (afdelingFilter != null) q = q.eq("company.afdeling_nr", afdelingFilter);
         return q.order("id").range(f, t) as any;

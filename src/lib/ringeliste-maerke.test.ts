@@ -121,6 +121,32 @@ describe("bygRingelisteMap", () => {
     }
   });
 
+  it("ringeliste-række på pause ignoreres, så det interne mærkat vises", () => {
+    const info = bygRingelisteMap(
+      [
+        { company_id: "c3", status: "ring_igen", updated_at: "2026-11-01T00:00:00Z", contact_list_id: "l1", overtaget_at: "2026-12-28T16:00:00Z" },
+        { company_id: "c3", status: "ny", updated_at: "2026-10-01T00:00:00Z", contact_list_id: "i1" },
+      ],
+      navneMedInterne,
+      ringere,
+      typer,
+    ).get("c3")!;
+    expect(info.listeType).toBe("intern");
+    const m = udledRingelisteMaerke(info)!;
+    expect(m.tekst).toBe("Eget emne · Ikke kontaktet");
+    expect(m.aktiv).toBe(false);
+  });
+
+  it("kun en række på pause giver intet mærkat", () => {
+    const map = bygRingelisteMap(
+      [{ company_id: "c4", status: "ny", updated_at: "2026-11-01T00:00:00Z", contact_list_id: "l1", overtaget_at: "2026-12-28T16:00:00Z" }],
+      navneMedInterne,
+      ringere,
+      typer,
+    );
+    expect(map.has("c4")).toBe(false);
+  });
+
   it("kun egne lister: nyeste tildeling vinder og giver Eget emne-mærkat", () => {
     const info = bygRingelisteMap(
       [

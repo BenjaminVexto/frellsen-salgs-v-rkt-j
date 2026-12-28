@@ -551,15 +551,10 @@ export const importAgreementProspects = createServerFn({ method: "POST" })
     }));
 
 
-    let assigned = 0;
-    for (let i = 0; i < assignments.length; i += 500) {
-      const slice = assignments.slice(i, i + 500);
-      const { error, count } = await supabaseAdmin
-        .from("contact_list_assignments")
-        .upsert(slice as any, { onConflict: "contact_list_id,company_id", ignoreDuplicates: true, count: "exact" });
-      if (error) throw new Error(error.message);
-      assigned += count ?? slice.length;
-    }
+    // Én aktiv liste pr. virksomhed: konflikter springes over, resten tilføjes.
+    const { tilfoejTilListe, konfliktTekst } = await import("@/lib/liste-konflikter");
+    const tilfoejResultat = await tilfoejTilListe(supabaseAdmin, list.id as string, assignments);
+    const assigned = tilfoejResultat.tilfoejet;
 
     return {
       list_id: list.id as string,
@@ -567,6 +562,7 @@ export const importAgreementProspects = createServerFn({ method: "POST" })
       created: createdCount,
       matched: incoming.length - createdCount,
       assigned,
+      sprunget_tekst: konfliktTekst(tilfoejResultat.sprunget),
       company_ids: Array.from(companyIdsForAssignment),
     };
   });

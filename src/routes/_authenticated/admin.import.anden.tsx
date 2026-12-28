@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import Papa from "papaparse";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { tilfoejTilListe } from "@/lib/liste-konflikter";
+import { meldKonflikter } from "@/components/kontaktliste/konflikt-toast";
 import { useServerFn } from "@tanstack/react-start";
 import {
   createImportBatch,
@@ -1103,23 +1105,27 @@ function ImportSide() {
             ? (importedSellerByCompany[id] ?? (chosenSeller || null))
             : chosenSeller,
         })).filter((a) => a.assigned_to);
-    let failed = 0;
-    for (let i = 0; i < assignments.length; i += 200) {
-      const { error } = await (supabase as any)
-        .from("contact_list_assignments")
-        .upsert(assignments.slice(i, i + 200), { onConflict: "contact_list_id,company_id", ignoreDuplicates: true });
-      if (error) failed++;
+    // Konflikter (anden aktiv liste m.m.) springes over; resten tilføjes.
+    let res: Awaited<ReturnType<typeof tilfoejTilListe<(typeof assignments)[number]>>> | null = null;
+    try {
+      res = await tilfoejTilListe(supabase as any, chosenList, assignments);
+    } catch {
+      res = null;
     }
     setAssigning(false);
-    if (failed) {
+    if (!res) {
       toast.error("Nogle tildelinger fejlede");
     } else {
-      const locCount = hasPerRowLocation ? assignments.filter((a) => a.location_id).length : 0;
+      const indsat = new Set(res.indsatte);
+      const locCount = hasPerRowLocation ? assignments.filter((a) => a.location_id && indsat.has(a.company_id)).length : 0;
       toast.success(
-        hasPerRowLocation
-          ? `${assignments.length} tildelinger oprettet (heraf ${locCount} på specifik afdeling)`
-          : `${assignments.length} virksomheder tildelt`,
+        (hasPerRowLocation
+          ? `${res.tilfoejet} tildelinger oprettet (heraf ${locCount} på specifik afdeling)`
+          : `${res.tilfoejet} virksomheder tildelt`) +
+          (res.laaAllerede ? `, ${res.laaAllerede} lå allerede på listen` : "") +
+          (res.paaPause ? ` (heraf ${res.paaPause} på pause, fordi de står på en egen liste)` : ""),
       );
+      meldKonflikter(supabase as any, chosenList, res, { erAdmin: true });
     }
     navigate({ to: "/virksomheder" });
   }

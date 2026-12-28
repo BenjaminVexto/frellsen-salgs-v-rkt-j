@@ -1198,6 +1198,13 @@
       "when": 1798472589170,
       "tag": "0170_kontaktlister_interne_emner",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798473517129,
+      "tag": "0171_en_aktiv_kontaktliste_pr_virksomhed",
+      "breakpoints": true
     }
   ]
 }

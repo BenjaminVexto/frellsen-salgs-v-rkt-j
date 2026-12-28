@@ -23,6 +23,8 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useViewAs } from "@/contexts/view-as-context";
+import { tilfoejTilListe } from "@/lib/liste-konflikter";
+import { meldListeResultat } from "@/components/kontaktliste/konflikt-toast";
 
 type Seller = { id: string; full_name: string; region: string | null };
 type ListOpt = { id: string; name: string };
@@ -168,35 +170,26 @@ export function AssignToListDialog({
       };
     });
 
-    // Insert in chunks to avoid payload limits
-    const chunkSize = 500;
-    let tilfoejet = 0;
-    for (let i = 0; i < rows.length; i += chunkSize) {
-      const chunk = rows.slice(i, i + chunkSize);
-      const { data: ins, error } = await supabase
-        .from("contact_list_assignments")
-        .upsert(chunk, { onConflict: "contact_list_id,company_id", ignoreDuplicates: true })
-        .select("id");
-      tilfoejet += ins?.length ?? 0;
-      if (error) {
-        toast.error("Fejl ved tildeling: " + error.message);
-        setSaving(false);
-        return;
-      }
+    // Konflikter (anden aktiv liste m.m.) springes over; resten tilføjes.
+    let res;
+    try {
+      res = await tilfoejTilListe(supabase, listId, rows);
+    } catch (e: any) {
+      toast.error("Fejl ved tildeling: " + (e?.message ?? e));
+      setSaving(false);
+      return;
     }
 
     setSaving(false);
-    toast.success(
-      `${tilfoejet} tilføjet, ${rows.length - tilfoejet} lå allerede på listen "${listName}"`,
-      {
-        action: {
-          label: "Gå til listen",
-          onClick: () =>
-            navigate({ to: "/kontaktlister/$id", params: { id: listId } }),
-        },
-        duration: 10000,
+    meldListeResultat(supabase, listId, res, {
+      erAdmin: true,
+      listeNavn: listName,
+      onDone: onAssigned,
+      action: {
+        label: "Gå til listen",
+        onClick: () => navigate({ to: "/kontaktlister/$id", params: { id: listId } }),
       },
-    );
+    });
     reset();
     onOpenChange(false);
     onAssigned();

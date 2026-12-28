@@ -109,6 +109,9 @@ type Row = {
   anledning_url: string | null;
   anledning_dato: string | null;
   oplaeg: string | null;
+  /** På pause: overtaget af en egen liste. Status bevares, men rækken tæller ikke med. */
+  overtaget_at: string | null;
+  overtaget_liste: string | null;
   kontakter: { id: string; navn: string; titel: string | null; telefon: string | null; email: string | null }[];
   priority: PriorityLevel;
   next_followup_date: string | null;
@@ -149,7 +152,7 @@ function KontaktlisteDetalje() {
     purpose: string | null;
     liste_type: string | null;
   } | null>(null);
-  const [overlap, setOverlap] = useState<Map<string, string>>(new Map());
+  const [overlap, setOverlap] = useState<Map<string, { navn: string; pause: boolean }>>(new Map());
   const [oplaegRow, setOplaegRow] = useState<Row | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -185,7 +188,7 @@ function KontaktlisteDetalje() {
         supabase
           .from("contact_list_assignments")
           .select(
-            "id, company_id, status, status_aarsag, antal_forsoeg, priority, next_followup_date, next_action_note, assigned_to, location_id, tilfoejet_af_ringer, tilfoejet_agent_code, anledning, anledning_url, anledning_dato, oplaeg, companies(name, city, employees, customer_type, phone, email, website, address, zip)",
+            "id, company_id, status, status_aarsag, antal_forsoeg, priority, next_followup_date, next_action_note, assigned_to, location_id, tilfoejet_af_ringer, tilfoejet_agent_code, anledning, anledning_url, anledning_dato, oplaeg, overtaget_at, overtaget_af_liste_id, companies(name, city, employees, customer_type, phone, email, website, address, zip)",
           )
           .eq("contact_list_id", id)
           .order("id")
@@ -196,13 +199,21 @@ function KontaktlisteDetalje() {
     // Egne lister: vis om emnet også står på en af bureauets aktive ringelister
     if ((listData as any)?.liste_type === "intern") {
       const { data: ov } = await (supabase as any).rpc("interne_emner_overlap", { _list: id });
-      setOverlap(new Map(((ov ?? []) as any[]).map((o) => [o.company_id as string, o.liste_navn as string])));
+      setOverlap(new Map(((ov ?? []) as any[]).map((o) => [o.company_id as string, { navn: o.liste_navn as string, pause: !!o.paa_pause }])));
     } else setOverlap(new Map());
     // Seneste aktivitet pr. virksomhed uanset kilde (samme kilde for alle roller)
     const { data: senesteData } = await (supabase as any).rpc("tm_seneste_aktivitet", { _list: id });
     const noteMap = new Map<string, { note: string | null; at: string; bruger: string | null; agent_code: string | null }>(
       Object.entries((senesteData ?? {}) as Record<string, any>),
     );
+
+    // Navne på de egne lister, der har overtaget rækker (kan være skjult for sælgeren → "en egen liste")
+    const overtagIds = Array.from(new Set((assigns ?? []).map((a: any) => a.overtaget_af_liste_id).filter(Boolean) as string[]));
+    const overtagNavn = new Map<string, string>();
+    if (overtagIds.length) {
+      const { data: ol } = await supabase.from("contact_lists").select("id, name").in("id", overtagIds);
+      (ol ?? []).forEach((l) => overtagNavn.set(l.id, l.name));
+    }
 
     const userIds = Array.from(
       new Set(
@@ -290,6 +301,8 @@ function KontaktlisteDetalje() {
       anledning_url: a.anledning_url ?? null,
       anledning_dato: a.anledning_dato ?? null,
       oplaeg: a.oplaeg ?? null,
+      overtaget_at: a.overtaget_at ?? null,
+      overtaget_liste: a.overtaget_at ? (overtagNavn.get(a.overtaget_af_liste_id) ?? "en egen liste") : null,
       kontakter: alleKontakter.get(a.company_id) ?? [],
       priority: a.priority,
       next_followup_date: a.next_followup_date,
@@ -365,11 +378,13 @@ function KontaktlisteDetalje() {
       arr = arr.filter((r) => r.assigned_to === auth.user?.id);
     if (fOverdue)
       arr = arr.filter(
-        (r) => r.next_followup_date && r.next_followup_date < today,
+        (r) => !r.overtaget_at && r.next_followup_date && r.next_followup_date < today,
       );
 
     const dir = sortDir === "asc" ? 1 : -1;
     arr = [...arr].sort((a, b) => {
+      // Rækker på pause står altid nederst
+      if (!!a.overtaget_at !== !!b.overtaget_at) return a.overtaget_at ? 1 : -1;
       const getKey = (r: Row): string | number => {
         switch (sortKey) {
           case "company":
@@ -418,7 +433,7 @@ function KontaktlisteDetalje() {
       r.kontakt?.title ?? "",
       r.company.employees ?? "",
       r.seller_name,
-      statusTekst(r.status, r.status_aarsag, r.antal_forsoeg),
+      r.overtaget_at ? `Overtaget af ${r.overtaget_liste}` : statusTekst(r.status, r.status_aarsag, r.antal_forsoeg),
       r.priority,
       r.next_followup_date ?? "",
     ]);
@@ -435,8 +450,11 @@ function KontaktlisteDetalje() {
     URL.revokeObjectURL(url);
   };
 
-  const total = rows.length;
-  const kontaktet = rows.filter(
+  // Rækker på pause tæller ikke i antal eller fremdrift
+  const aktive = rows.filter((r) => !r.overtaget_at);
+  const antalOvertaget = rows.length - aktive.length;
+  const total = aktive.length;
+  const kontaktet = aktive.filter(
     (r) => r.status !== "ny",
   ).length;
   const pct = total > 0 ? Math.round((kontaktet / total) * 100) : 0;
@@ -529,6 +547,7 @@ function KontaktlisteDetalje() {
               <Progress value={pct} className="h-2 flex-1 max-w-md" />
               <span className="text-sm text-muted-foreground whitespace-nowrap">
                 {kontaktet} af {total} kontaktet ({pct}%)
+                {antalOvertaget > 0 && <span className="ml-1.5 text-xs" title="På pause – overtaget af en egen liste">+{antalOvertaget} overtaget</span>}
               </span>
               {ensSaelgerNavn && (
                 <span className="text-sm text-muted-foreground whitespace-nowrap">
@@ -624,7 +643,8 @@ function KontaktlisteDetalje() {
                 Kun med telefon
               </label>
               <div className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-                {filtered.length} af {rows.length}
+                {filtered.filter((r) => !r.overtaget_at).length} af {total}
+                {antalOvertaget > 0 && <span className="text-xs">+{antalOvertaget} overtaget</span>}
                 <Button size="sm" variant="outline" onClick={eksporterCsv}>
                   <Download className="h-4 w-4 mr-1" /> CSV
                 </Button>
@@ -703,7 +723,7 @@ function KontaktlisteDetalje() {
                         r.next_followup_date && r.next_followup_date < today;
                       const statusTekstFull = statusTekst(r.status, r.status_aarsag, r.antal_forsoeg) + (r.agent_code ? ` · Agent ${r.agent_code}` : "");
                       return (
-                        <TableRow key={r.id}>
+                        <TableRow key={r.id} className={r.overtaget_at ? "text-muted-foreground bg-muted/40 [&_a]:text-muted-foreground" : undefined}>
                           <TableCell className="font-medium align-top">
                             <div className="line-clamp-2" title={r.company.name}>
                               <Link
@@ -739,8 +759,8 @@ function KontaktlisteDetalje() {
                               />
                             </div>
                             {erIntern && overlap.has(r.company_id) && (
-                              <div className="mt-0.5 text-xs font-normal text-muted-foreground truncate" title={overlap.get(r.company_id)}>
-                                Også på ringeliste: {overlap.get(r.company_id)}
+                              <div className="mt-0.5 text-xs font-normal text-muted-foreground truncate" title={overlap.get(r.company_id)!.navn}>
+                                {overlap.get(r.company_id)!.pause ? "Overtaget fra ringeliste" : "Også på ringeliste"}: {overlap.get(r.company_id)!.navn}
                               </div>
                             )}
                           </TableCell>
@@ -797,6 +817,12 @@ function KontaktlisteDetalje() {
                             </TableCell>
                           )}
                           <TableCell className="align-top">
+                            {r.overtaget_at ? (
+                              <div className="text-sm" title={`Status før overtagelsen: ${statusTekstFull}`}>
+                                <span className="font-medium break-words">Overtaget af {r.overtaget_liste}</span>
+                                <span className="block text-xs">{statusTekstFull}</span>
+                              </div>
+                            ) : (
                             <div className="flex flex-col items-start gap-2">
                               <span
                                 className="text-sm font-medium max-w-full break-words"
@@ -808,6 +834,7 @@ function KontaktlisteDetalje() {
                                 Registrér udfald
                               </Button>
                             </div>
+                            )}
                           </TableCell>
                           <TableCell className="align-top">
                             <Select
@@ -815,6 +842,7 @@ function KontaktlisteDetalje() {
                               onValueChange={(v) =>
                                 onPriorityChange(r, v as PriorityLevel)
                               }
+                              disabled={!!r.overtaget_at}
                             >
                               <SelectTrigger className="h-8 w-[96px]">
                                 <SelectValue />
@@ -829,7 +857,7 @@ function KontaktlisteDetalje() {
                             </Select>
                           </TableCell>
                           <TableCell className="text-xs align-top">
-                            {r.next_followup_date ? (
+                            {r.next_followup_date && !r.overtaget_at ? (
                               <div className={`inline-flex items-center gap-1 whitespace-nowrap ${overdue ? "text-destructive font-medium" : ""}`}>
                                 {overdue && <AlertTriangle className="h-3 w-3" />}
                                 Næste: {new Date(r.next_followup_date).toLocaleDateString("da-DK")}
@@ -839,7 +867,7 @@ function KontaktlisteDetalje() {
                               const linje = `${new Date(r.seneste_note.at).toLocaleDateString("da-DK")}${r.seneste_note.bruger ? ` · ${r.seneste_note.bruger}` : ""}${r.seneste_note.note ? ` · ${r.seneste_note.note}` : ""}`;
                               return <div className="line-clamp-2 text-muted-foreground" title={linje}>{linje}</div>;
                             })()}
-                            {!r.next_followup_date && !r.seneste_note && (
+                            {(!r.next_followup_date || r.overtaget_at) && !r.seneste_note && (
                               <span className="text-muted-foreground">—</span>
                             )}
                           </TableCell>

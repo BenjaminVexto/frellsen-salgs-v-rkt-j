@@ -116,7 +116,7 @@ function AdminOverblikPage() {
         supabase.from("profiles").select("id, full_name"),
         supabase.from("user_roles").select("user_id, role").eq("role", "saelger"),
         hentAlle((f, t) =>
-          supabase.from("contact_list_assignments").select("id, assigned_to, status").order("id").range(f, t),
+          supabase.from("contact_list_assignments").select("id, assigned_to, status").is("overtaget_at" as any, null).order("id").range(f, t),
         ).then((data) => ({ data, error: null })),
         supabase
           .from("activities")

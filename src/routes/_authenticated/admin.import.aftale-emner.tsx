@@ -200,6 +200,7 @@ function AftaleEmnerImportSide() {
       toast.success(
         `${res.assigned} virksomheder tildelt listen (${res.created} nye oprettet)`,
       );
+      if (res.sprunget_tekst) toast.warning(res.sprunget_tekst, { duration: 20000 });
       setStep(4);
     } catch (e: any) {
       toast.error("Import fejlede: " + (e?.message || "ukendt fejl"));

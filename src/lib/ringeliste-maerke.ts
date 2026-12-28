@@ -71,6 +71,8 @@ type AssignmentRow = {
   status: string;
   updated_at: string;
   contact_list_id: string;
+  /** Udfyldt = på pause (overtaget af en egen liste) – rækken ignoreres. */
+  overtaget_at?: string | null;
 };
 
 /**
@@ -85,6 +87,7 @@ export function bygRingelisteMap(
 ): Map<string, RingelisteInfo> {
   const map = new Map<string, RingelisteInfo>();
   for (const a of assignments) {
+    if (a.overtaget_at) continue; // på pause: det interne mærkat vises i stedet
     const listeType: ListeType = listeTyper.get(a.contact_list_id) === "intern" ? "intern" : "ringeliste";
     const cur = map.get(a.company_id);
     if (cur) {
@@ -118,7 +121,7 @@ export async function hentRingelisteMap(
     for (let i = 0; i < companyIds.length; i += 200) {
       const { data } = await supabase
         .from("contact_list_assignments")
-        .select("company_id, status, updated_at, contact_list_id")
+        .select("company_id, status, updated_at, contact_list_id, overtaget_at")
         .in("company_id", companyIds.slice(i, i + 200));
       assignments.push(...((data ?? []) as AssignmentRow[]));
     }
@@ -126,7 +129,7 @@ export async function hentRingelisteMap(
     for (let from = 0; ; from += 1000) {
       const { data } = await supabase
         .from("contact_list_assignments")
-        .select("company_id, status, updated_at, contact_list_id")
+        .select("company_id, status, updated_at, contact_list_id, overtaget_at")
         .order("id")
         .range(from, from + 999);
       assignments.push(...((data ?? []) as AssignmentRow[]));

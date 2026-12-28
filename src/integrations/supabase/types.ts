@@ -1577,6 +1577,9 @@ export type Database = {
           next_action_note: string | null
           next_followup_date: string | null
           oplaeg: string | null
+          overtag_dialog: boolean
+          overtaget_af_liste_id: string | null
+          overtaget_at: string | null
           priority: Database["public"]["Enums"]["priority_level"]
           status: Database["public"]["Enums"]["assignment_status"]
           status_aarsag: string | null
@@ -1599,6 +1602,9 @@ export type Database = {
           next_action_note?: string | null
           next_followup_date?: string | null
           oplaeg?: string | null
+          overtag_dialog?: boolean
+          overtaget_af_liste_id?: string | null
+          overtaget_at?: string | null
           priority?: Database["public"]["Enums"]["priority_level"]
           status?: Database["public"]["Enums"]["assignment_status"]
           status_aarsag?: string | null
@@ -1620,6 +1626,9 @@ export type Database = {
           next_action_note?: string | null
           next_followup_date?: string | null
           oplaeg?: string | null
+          overtag_dialog?: boolean
+          overtaget_af_liste_id?: string | null
+          overtaget_at?: string | null
           priority?: Database["public"]["Enums"]["priority_level"]
           status?: Database["public"]["Enums"]["assignment_status"]
           status_aarsag?: string | null
@@ -5873,6 +5882,16 @@ export type Database = {
           status: string
         }[]
       }
+      _liste_konflikt: {
+        Args: { _company: string; _list: string }
+        Returns: {
+          aarsag: string
+          liste_navn: string
+          pause_liste: string
+          status: string
+        }[]
+      }
+      _liste_status_klasse: { Args: { _status: string }; Returns: string }
       _maa_se_kontosalg: { Args: { _company_id: string }; Returns: boolean }
       _maalepunkt_db_detaljer_raw: {
         Args: {
@@ -5893,6 +5912,7 @@ export type Database = {
       }
       _map_kategori_from_pg2: { Args: { _pg2: string }; Returns: string }
       _remap_omraade: { Args: { m: Json; o: Json }; Returns: Json }
+      _samme_virksomhed: { Args: { _company: string }; Returns: string[] }
       _skm_refresh_keys: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -6492,6 +6512,7 @@ export type Database = {
         Returns: {
           company_id: string
           liste_navn: string
+          paa_pause: boolean
           status: string
         }[]
       }
@@ -6612,6 +6633,15 @@ export type Database = {
         }[]
       }
       kundetype: { Args: { _segment_3: string }; Returns: string }
+      liste_konflikter: {
+        Args: { _company_ids: string[]; _list: string }
+        Returns: {
+          aarsag: string
+          company_id: string
+          liste_navn: string
+          status: string
+        }[]
+      }
       location_sales_summary: {
         Args: { _location_ids: string[] }
         Returns: {

@@ -8,6 +8,9 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { CvrBulkSoegningDialog } from "@/components/cvr-bulk-soegning-dialog";
 import { adminIndsaetCvr, adminTilfoejFirmaer } from "@/lib/kundetjek.functions";
 import { parseCvrListe } from "@/lib/kundetjek";
+import { supabase } from "@/integrations/supabase/client";
+import { konfliktTekst, type ListeKonflikt } from "@/lib/liste-konflikter";
+import { meldKonflikter } from "@/components/kontaktliste/konflikt-toast";
 
 const RESULTAT: Record<string, string> = {
   tilfoejet: "Tilføjet", kunde: "Eksisterende kunde", paa_liste: "Lå allerede på listen", anden_liste: "Ligger på anden liste", ikke_fundet: "Ikke fundet", afvist: "Reklamebeskyttet, ophørt eller ønsker ikke kontakt",
@@ -22,11 +25,20 @@ export function TilfoejEmner({ listId, onDone }: { listId: string; onDone: () =>
   const indsaet = useServerFn(adminIndsaetCvr);
 
   const tilfoejFirmaer = useServerFn(adminTilfoejFirmaer);
+  /** Viser hvad der blev sprunget over; emner i dialog på en ringeliste kan overtages alligevel. */
+  const meld = (r: { sprunget: ListeKonflikt[]; overtagbare: string[]; saelger: string | null }) =>
+    meldKonflikter(
+      supabase,
+      listId,
+      { sprunget: r.sprunget, overtagbare: r.overtagbare.map((company_id) => ({ contact_list_id: listId, company_id, assigned_to: r.saelger, status: "ny" as const })) },
+      { erAdmin: true, onDone },
+    );
   const tilfoejIds = async (ids: string[]) => {
     if (!ids.length) return;
     try {
       const r = await tilfoejFirmaer({ data: { list_id: listId, company_ids: ids } });
-      toast.success(`${r.tilfoejet} tilføjet, ${r.paa_liste} lå allerede på listen, ${r.anden_liste} ligger på anden liste, ${r.kunde + r.afvist} fravalgt (kunde/ønsker ikke kontakt)`, { duration: 10000 });
+      toast.success(`${r.tilfoejet} tilføjet, ${r.paa_liste} lå allerede på listen, ${r.anden_liste} ligger på anden liste, ${r.kunde + r.afvist} fravalgt (kunde/ønsker ikke kontakt)${r.paa_pause ? ` · ${r.paa_pause} tilføjet på pause (står på egen liste)` : ""}`, { duration: 10000 });
+      meld(r);
       onDone();
     } catch (e: any) { toast.error("Fejl ved tilføjelse: " + (e?.message ?? e)); }
   };
@@ -39,6 +51,7 @@ export function TilfoejEmner({ listId, onDone }: { listId: string; onDone: () =>
     try {
       const r = await indsaet({ data: { list_id: listId, cvrs: p.cvrs } });
       setRes(r);
+      meld(r);
       if (r.tilfoejet) onDone();
     } catch (e: any) { toast.error(e?.message ?? "Fejl"); }
     finally { setBusy(false); }
@@ -65,7 +78,9 @@ export function TilfoejEmner({ listId, onDone }: { listId: string; onDone: () =>
                 <span>Ligger på anden liste: <b>{res.anden_liste}</b></span>
                 <span>Ikke fundet: <b>{res.ikke_fundet}</b></span>
                 {res.afvist > 0 && <span>Afvist: <b>{res.afvist}</b></span>}
+                {res.paa_pause > 0 && <span>Heraf på pause: <b>{res.paa_pause}</b></span>}
               </div>
+              {res.sprunget.length > 0 && <p className="text-muted-foreground">{konfliktTekst(res.sprunget)}</p>}
               <div className="max-h-60 overflow-y-auto border rounded divide-y">
                 {res.detaljer.map(d => (
                   <div key={d.cvr} className="flex gap-2 px-2 py-1"><span className="tabular-nums w-20">{d.cvr}</span><span className="flex-1 truncate">{d.navn ?? "–"}</span><span className="text-muted-foreground">{RESULTAT[d.resultat]}</span></div>

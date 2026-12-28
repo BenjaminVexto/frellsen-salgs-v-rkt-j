@@ -1,6 +1,8 @@
 import { CvrDirektoerPanel } from "@/components/cvr-direktoer-panel";
 import { CvrBulkSoegningDialog } from "@/components/cvr-bulk-soegning-dialog";
 import { RingerVaelger } from "@/components/telemarketing/ringer-vaelger";
+import { tilfoejTilListe } from "@/lib/liste-konflikter";
+import { meldKonflikter } from "@/components/kontaktliste/konflikt-toast";
 import { TmListeOversigt } from "@/components/telemarketing/tm-liste-oversigt";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -58,6 +60,8 @@ type ListRow = {
   created_at: string;
   total: number;
   kontaktet: number;
+  /** Rækker på pause (overtaget af en egen liste) – tæller ikke i total/fremdrift. */
+  overtaget: number;
   sellers: { id: string; name: string }[];
 };
 
@@ -90,13 +94,13 @@ function KontaktlisterOversigt() {
       return;
     }
     const ids = lists.map((l) => l.id);
-    let assigns: { contact_list_id: string; status: string; assigned_to: string | null }[] = [];
+    let assigns: { contact_list_id: string; status: string; assigned_to: string | null; overtaget_at: string | null }[] = [];
     try {
       assigns = ids.length
         ? await hentAlle((fra, til) =>
             supabase
               .from("contact_list_assignments")
-              .select("id, contact_list_id, status, assigned_to")
+              .select("id, contact_list_id, status, assigned_to, overtaget_at")
               .in("contact_list_id", ids)
               .order("id")
               .range(fra, til),
@@ -115,7 +119,8 @@ function KontaktlisterOversigt() {
     const pMap = new Map((profiles ?? []).map((p) => [p.id, p.full_name]));
 
     const out: ListRow[] = lists.map((l) => {
-      const items = (assigns ?? []).filter((a) => a.contact_list_id === l.id);
+      const alle = (assigns ?? []).filter((a) => a.contact_list_id === l.id);
+      const items = alle.filter((a) => !a.overtaget_at);
       const total = items.length;
       const kontaktet = items.filter(
         (a) => a.status !== "ny",
@@ -127,6 +132,7 @@ function KontaktlisterOversigt() {
         ...l,
         total,
         kontaktet,
+        overtaget: alle.length - items.length,
         sellers: sellerIds.map((id) => ({ id, name: pMap.get(id) ?? "Ukendt" })),
       };
     });
@@ -272,7 +278,7 @@ function KontaktlisterOversigt() {
                     <div className="flex items-center gap-2 mb-1.5">
                       <Progress value={pct} className="h-1.5 flex-1" />
                       <span className="text-[11px] text-muted-foreground tabular-nums">
-                        {r.kontaktet}/{r.total} · {pct}%
+                        {r.kontaktet}/{r.total} · {pct}%{r.overtaget > 0 ? ` · +${r.overtaget} overtaget` : ""}
                       </span>
                     </div>
                     {r.sellers.length > 0 && (
@@ -354,7 +360,10 @@ function KontaktlisterOversigt() {
                         <TableCell className="text-muted-foreground max-w-xs truncate">
                           {r.description || "—"}
                         </TableCell>
-                        <TableCell className="text-right">{r.total}</TableCell>
+                        <TableCell className="text-right whitespace-nowrap">
+                          {r.total}
+                          {r.overtaget > 0 && <span className="ml-1 text-xs text-muted-foreground" title="På pause – overtaget af en egen liste">+{r.overtaget} overtaget</span>}
+                        </TableCell>
                         <TableCell className="min-w-[160px]">
                           <div className="flex items-center gap-2">
                             <Progress value={pct} className="h-2" />
@@ -667,6 +676,8 @@ function OpretListeDialog({
       await (supabase as any).from("kontaktliste_ringer").insert(ringere.map((user_id) => ({ contact_list_id: list.id, user_id })));
     }
     let udenDistrikt = 0;
+    let tilfoejet = 0;
+    let paaPause = 0;
     if (ids.length) {
       // Telemarketing + "distriktssælger": tildel pr. virksomhed via distriktskortet.
       // Opslaget (postnr. → flade → distrikt → sælger) sker i databasen.
@@ -692,19 +703,16 @@ function OpretListeDialog({
         assigned_to: distriktTildeling ? (saelgerFor.get(company_id) ?? (responsibleSeller || null)) : responsibleSeller,
         status: "ny" as const,
       }));
-      for (let i = 0; i < rows.length; i += 500) {
-        const slice = rows.slice(i, i + 500);
-        const { error: aErr } = await supabase
-          .from("contact_list_assignments")
-          .upsert(slice, { onConflict: "contact_list_id,company_id", ignoreDuplicates: true });
-        if (aErr) {
-          toast.error(
-            "Liste oprettet, men kunne ikke tildele alle: " + aErr.message,
-          );
-          setSaving(false);
-          onCreated();
-          return;
-        }
+      try {
+        const res = await tilfoejTilListe(supabase, list.id, rows);
+        tilfoejet = res.tilfoejet;
+        paaPause = res.paaPause;
+        meldKonflikter(supabase, list.id, res, { erAdmin: true, onDone: onCreated });
+      } catch (e: any) {
+        toast.error("Liste oprettet, men kunne ikke tildele alle: " + (e?.message ?? e));
+        setSaving(false);
+        onCreated();
+        return;
       }
     }
     if (udenDistrikt > 0) {
@@ -714,7 +722,7 @@ function OpretListeDialog({
         { duration: 15000 },
       );
     }
-    toast.success(`Kontaktliste oprettet med ${ids.length} virksomheder`);
+    toast.success(`Kontaktliste oprettet med ${tilfoejet} virksomheder${paaPause ? ` (heraf ${paaPause} på pause, fordi de står på en egen liste)` : ""}`);
     setSaving(false);
     onCreated();
   };

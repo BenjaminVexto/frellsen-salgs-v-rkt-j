@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { cvrHentEnkelt, cvrSoegNavn, cvrHentMange, type CvrCompany } from "@/lib/cvr-lookup.functions";
 import { intervalTilAntal, erAktivCvr, type KundetjekStatus, type KundetjekHit } from "@/lib/kundetjek";
+import { tilfoejTilListe } from "@/lib/liste-konflikter";
 
 /** Ringer på listen eller admin — tjekkes med brugerens egen klient. */
 async function kraevListeAdgang(sb: any, userId: string, listId: string) {
@@ -175,19 +176,15 @@ export const adminTilfoejFirmaer = createServerFn({ method: "POST" })
       const r = f ? afgoer(f, data.list_id) : "ok";
       if (r === "ok") ok.push(id); else ud[r]++;
     }
+    // Én aktiv liste pr. virksomhed: konflikter springes over, resten tilføjes.
+    const res = await tilfoejTilListe(sb, data.list_id, ok.map(company_id => ({ contact_list_id: data.list_id, company_id, assigned_to: saelger, status: "ny" })));
+    ud.tilfoejet = res.tilfoejet;
+    ud.paa_liste += res.laaAllerede;
+    ud.anden_liste += res.sprunget.length;
     // Nye emner uden sælger får listens sælger, som ved CVR-importen
-    for (let i = 0; i < ok.length && saelger; i += 200)
-      await sb.from("companies").update({ assigned_to: saelger }).in("id", ok.slice(i, i + 200)).eq("customer_type", "nyt_emne").is("assigned_to", null);
-    for (let i = 0; i < ok.length; i += 500) {
-      const { data: ins, error } = await sb.from("contact_list_assignments").upsert(
-        ok.slice(i, i + 500).map(company_id => ({ contact_list_id: data.list_id, company_id, assigned_to: saelger, status: "ny" })),
-        { onConflict: "contact_list_id,company_id", ignoreDuplicates: true },
-      ).select("id");
-      if (error) throw new Error(error.message);
-      ud.tilfoejet += ins?.length ?? 0;
-    }
-    ud.paa_liste += ok.length - ud.tilfoejet;
-    return ud;
+    for (let i = 0; i < res.indsatte.length && saelger; i += 200)
+      await sb.from("companies").update({ assigned_to: saelger }).in("id", res.indsatte.slice(i, i + 200)).eq("customer_type", "nyt_emne").is("assigned_to", null);
+    return { ...ud, paa_pause: res.paaPause, sprunget: res.sprunget, overtagbare: res.overtagbare.map(r => r.company_id), saelger: saelger as string | null };
   });
 
 /** Admin: indsæt CVR-numre direkte på en liste. Kun nye/ikke-kunder tilføjes. */
@@ -241,18 +238,14 @@ export const adminIndsaetCvr = createServerFn({ method: "POST" })
       for (const r of ins ?? []) idPrCvr.set(r.cvr, r.id);
     }
     const kandidater = [...genbrug.map(g => ({ cvr: g.cvr, navn: g.navn })), ...nye.map(c => ({ cvr: c.cvr, navn: c.name }))];
-    for (let i = 0; i < kandidater.length; i += 200) {
-      const del = kandidater.slice(i, i + 200);
-      const { data: ins, error } = await sb.from("contact_list_assignments").upsert(
-        del.map(k => ({ contact_list_id: data.list_id, company_id: idPrCvr.get(k.cvr)!, assigned_to: saelger, status: "ny" })),
-        { onConflict: "contact_list_id,company_id", ignoreDuplicates: true },
-      ).select("company_id");
-      if (error) throw new Error(error.message);
-      const tilf = new Set((ins ?? []).map((r: any) => r.company_id));
-      for (const k of del) {
-        const r: Resultat = tilf.has(idPrCvr.get(k.cvr)) ? "tilfoejet" : "paa_liste";
-        ud[r]++; detaljer.push({ cvr: k.cvr, navn: k.navn, resultat: r });
-      }
+    // Én aktiv liste pr. virksomhed: konflikter springes over, resten tilføjes.
+    const res = await tilfoejTilListe(sb, data.list_id, kandidater.map(k => ({ contact_list_id: data.list_id, company_id: idPrCvr.get(k.cvr)! as string, assigned_to: saelger, status: "ny" })));
+    const tilf = new Set(res.indsatte);
+    const spr = new Set(res.sprunget.map(s => s.company_id));
+    for (const k of kandidater) {
+      const id = idPrCvr.get(k.cvr)!;
+      const r: Resultat = tilf.has(id) ? "tilfoejet" : spr.has(id) ? "anden_liste" : "paa_liste";
+      ud[r]++; detaljer.push({ cvr: k.cvr, navn: k.navn, resultat: r });
     }
-    return { ...ud, detaljer };
+    return { ...ud, detaljer, paa_pause: res.paaPause, sprunget: res.sprunget, overtagbare: res.overtagbare.map(r => r.company_id), saelger: saelger as string | null };
   });
