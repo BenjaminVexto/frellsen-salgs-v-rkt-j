@@ -1331,6 +1331,13 @@
       "when": 1798494915771,
       "tag": "0189_ugens_emner_godkend",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1798495101932,
+      "tag": "0190_ugens_emner_godkend_by",
+      "breakpoints": true
     }
   ]
 }

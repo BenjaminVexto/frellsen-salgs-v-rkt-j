@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { beskaeftigelse, senesteFlytning, startdato } from "@/lib/cvr-penhed-felter";
-import { ansatteTekst, erAfvist, frafaldTekst, nyAdresse, regelTraeffer, reklame, trinOgBegrundelse, ugeStart, vaekst, vaelgEmner, type Brancheregel, type Kandidat } from "./emner";
+import { ansatteTekst, erAfvist, frafaldTekst, godkendResultat, nyAdresse, regelTraeffer, reklame, trinOgBegrundelse, ugeStart, vaekst, vaelgEmner, type Brancheregel, type Kandidat } from "./emner";
 import { koerUgensEmner, kraevEmneAdgang, type EmneDb, type GemArgs, type UgeRaekke } from "./emner-koersel";
 
 const IDAG = "2026-12-28";
@@ -148,6 +148,15 @@ describe("Agent 1A: udvælgelse", () => {
     expect(vaelgEmner(liste, [], [], { idag: IDAG }).forslag).toHaveLength(10);
     const fyld = vaelgEmner(liste, [], [], { idag: IDAG, optaget: { [D1]: 9 }, udelukP: liste.slice(0, 9).map((x) => x.p), brugteCvr: liste.slice(0, 9).map((x) => `${x.cvr}|${D1}`) });
     expect(fyld.forslag.map((f) => f.p_nummer)).toEqual(["n09"]);
+  });
+  it("godkendelse: sprungne emner får altid en forklaring, og kun godkendte tæller", () => {
+    const r = (o: object) => ({ forslag_id: "f", navn: "Firma", godkendt: true, grund: null, company_id: "c", oprettet: false, sat_paa_pause: 0, ...o });
+    const ud = godkendResultat([
+      r({ navn: "Kort findes" }), r({ navn: "Nyt kort", oprettet: true }), r({ navn: "På ringeliste", sat_paa_pause: 1 }),
+      r({ navn: "Blevet kunde", godkendt: false, grund: "er blevet kunde i mellemtiden", company_id: null }),
+      r({ navn: "Uden grund", godkendt: false, grund: " ", company_id: null }),
+    ]);
+    expect(ud).toEqual({ godkendt: 3, nye_kort: 1, paa_pause: 1, sprunget: [{ navn: "Blevet kunde", grund: "er blevet kunde i mellemtiden" }, { navn: "Uden grund", grund: "kunne ikke lægges på listen" }] });
   });
   it("linjen øverst nævner kun årsager med antal", () => {
     expect(frafaldTekst(1234, { kunde: 1000, ukendt_ansatte: 34, branche: 0 })).toBe("1.234 adresser vurderet. Faldt fra: 1.000 nuværende kunder · 34 ukendt antal ansatte.");

@@ -274,3 +274,17 @@ export function frafaldTekst(vurderet: number, frafald: Record<string, number>):
   for (const [a, n] of Object.entries(frafald)) if (n > 0 && !FRAFALD_ORDEN.includes(a)) dele.push(`${tal(n)} ${a}`);
   return `${tal(vurderet)} adresser vurderet.${dele.length ? ` Faldt fra: ${dele.join(" · ")}.` : ""}`;
 }
+
+/** Én række fra databasens ugens_emner_godkend. */
+export type GodkendRaekke = { forslag_id: string; navn: string; godkendt: boolean; grund: string | null; company_id: string | null; oprettet: boolean; sat_paa_pause: number };
+
+/** Svaret til siden: hvor mange der kom på listen, og hvem der blev sprunget over – altid med en forklaring. */
+export function godkendResultat(rows: GodkendRaekke[]): { godkendt: number; sprunget: { navn: string; grund: string }[]; nye_kort: number; paa_pause: number } {
+  const ok = rows.filter((r) => r.godkendt);
+  return {
+    godkendt: ok.length,
+    sprunget: rows.filter((r) => !r.godkendt).map((r) => ({ navn: r.navn, grund: r.grund?.trim() || "kunne ikke lægges på listen" })),
+    nye_kort: ok.filter((r) => r.oprettet).length,
+    paa_pause: ok.reduce((n, r) => n + (r.sat_paa_pause > 0 ? 1 : 0), 0),
+  };
+}

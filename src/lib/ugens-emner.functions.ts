@@ -1,8 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
-import { tilfoejTilListe, hentListeKonflikter, konfliktTekst, type ListeKonflikt } from "@/lib/liste-konflikter";
-import { danskDato, ugeStart, type Reklame } from "@/lib/salesbot/emner";
+import { godkendResultat, ugeStart, type GodkendRaekke, type Reklame } from "@/lib/salesbot/emner";
 import { emneDb, koerUgensEmner, kraevEmneAdgang } from "@/lib/salesbot/emner-koersel";
 
 /**
@@ -159,7 +158,9 @@ export const afvisEmne = createServerFn({ method: "POST" })
 
 /**
  * "Godkend valgte": lægger adresserne på listen SalesBot-emner, tildelt distriktets sælger, med begrundelsen som anledning.
- * Bruger den eksisterende vej (tilfoejTilListe), så reglen om én aktiv liste gælder. Starter ikke agent 2.
+ * Alt sker i databasen (ugens_emner_godkend), ét emne ad gangen i ét trin: tjek af kunde/ikke kontakt, reglen om én aktiv
+ * liste, evt. nyt kort med P-enhedens adresse, rækken på listen og forslagets status. Så efterlades der aldrig et halvt
+ * resultat, og et dobbeltklik giver ingen dubletter. Starter ikke agent 2.
  */
 export const godkendEmner = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
@@ -171,56 +172,9 @@ export const godkendEmner = createServerFn({ method: "POST" })
     fejl(indFejl);
     const listeId = ind?.liste_id as string | undefined;
     if (!listeId) throw new Error("Listen SalesBot-emner er ikke valgt i SalesBots indstillinger");
-    const { data: fs, error } = await sb
-      .from("salesbot_emneforslag")
-      .select("id, navn, begrundelse, saelger_user_id, status")
-      .in("id", data.ids).eq("status", "foreslaaet");
+    const { data: rows, error } = await sb.rpc("ugens_emner_godkend", { _ids: data.ids });
     fejl(error);
-
-    const sprunget: { navn: string; grund: string }[] = [];
-    const klar: { contact_list_id: string; company_id: string; assigned_to: string | null; anledning: string; anledning_dato: string; forslag_id: string; navn: string }[] = [];
-    const idag = danskDato(new Date());
-    for (const f of (fs ?? []) as any[]) {
-      try {
-        // 1) Findes der et emne-kort på præcis samme adresse, bruges det. Ellers oprettes et nyt kort med P-enhedens adresse –
-        //    men først efter at et søsterkort (samme CVR og postnr.) er tjekket for listekonflikt, så intet kort oprettes forgæves.
-        const { data: v, error: vFejl } = await sb.rpc("ugens_emner_virksomhed", { _forslag: f.id, _opret: false });
-        fejl(vFejl);
-        let companyId = (v?.[0]?.company_id ?? null) as string | null;
-        if (!companyId) {
-          const soester = (v?.[0]?.soester_id ?? null) as string | null;
-          if (soester) {
-            const k = (await hentListeKonflikter(sb, listeId, [soester])).filter((x: ListeKonflikt) => x.aarsag !== "pause");
-            if (k.length) { sprunget.push({ navn: f.navn, grund: konfliktTekst(k).replace(/^\d+ sprunget over: \d+ /, "") }); continue; }
-          }
-          const { data: ny, error: nyFejl } = await sb.rpc("ugens_emner_virksomhed", { _forslag: f.id, _opret: true });
-          fejl(nyFejl);
-          companyId = (ny?.[0]?.company_id ?? null) as string | null;
-        }
-        if (!companyId) throw new Error("Virksomhedskortet kunne ikke findes eller oprettes");
-        klar.push({ contact_list_id: listeId, company_id: companyId, assigned_to: f.saelger_user_id ?? null, anledning: f.begrundelse, anledning_dato: idag, forslag_id: f.id, navn: f.navn });
-      } catch (e) {
-        sprunget.push({ navn: f.navn, grund: e instanceof Error ? e.message : "Ukendt fejl" });
-      }
-    }
-
-    const res = await tilfoejTilListe(sb, listeId, klar.map(({ forslag_id: _f, navn: _n, ...r }) => r));
-    const indsat = new Set(res.indsatte);
-    for (const k of res.sprunget) {
-      const r = klar.find((x) => x.company_id === k.company_id);
-      if (r) sprunget.push({ navn: r.navn, grund: konfliktTekst([k]).replace(/^\d+ sprunget over: \d+ /, "") });
-    }
-    const godkendte = klar.filter((r) => indsat.has(r.company_id));
-    const laa = klar.filter((r) => !indsat.has(r.company_id) && !res.sprunget.some((k) => k.company_id === r.company_id));
-    for (const r of laa) sprunget.push({ navn: r.navn, grund: "lå allerede på listen" });
-    for (const r of godkendte) {
-      const { error: uFejl } = await sb
-        .from("salesbot_emneforslag")
-        .update({ status: "godkendt", company_id: r.company_id, behandlet_at: new Date().toISOString(), behandlet_af: context.userId })
-        .eq("id", r.forslag_id).eq("status", "foreslaaet");
-      fejl(uFejl);
-    }
-    return { godkendt: godkendte.length, sprunget, liste_id: listeId };
+    return { ...godkendResultat((rows ?? []) as GodkendRaekke[]), liste_id: listeId };
   });
 
 const regelSchema = z.object({
