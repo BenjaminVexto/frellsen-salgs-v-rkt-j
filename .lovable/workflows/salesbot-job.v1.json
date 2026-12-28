@@ -1,0 +1,83 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "1.4.0",
+  "workflowId": "salesbot-job",
+  "description": "Kører ét bestilt SalesBot-job for ét emne på en egen liste.",
+  "workflowVersion": "v1",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "jobId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "jobId"
+    ],
+    "type": "object"
+  },
+  "triggers": [],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "Kør det bestilte job",
+        "step": {
+          "stepId": "koer-job",
+          "description": "Lader den bestilte agent arbejde med ét emne: find kontaktperson eller skriv oplæg.\n- Gør intet, hvis SalesBot eller agenten er slukket, månedsloftet er nået eller døgnkvoten er brugt; jobbet får så status Stoppet.\n- Sender kun virksomhedens navn, CVR, adresse, branche, ansatte, website, hovednummer, anledning og kontaktpersoners navn og titel.\n- En fundet kontaktperson med høj eller middel sikkerhed oprettes på virksomheden, hvis navnet ikke findes i forvejen.\n- Et eksisterende oplæg overskrives kun, når der er bestilt \"Lav nyt oplæg\".\n- Sender aldrig mail eller sms og kontakter ingen.\n- Prøver højst to gange.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 30000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 600000
+          }
+        }
+      },
+      {
+        "id": "node-1",
+        "label": "Emnet mangler et oplæg, og oplægs-agenten er tændt",
+        "branch": {
+          "branchId": "oplaeg-mangler",
+          "condition": "naeste",
+          "description": "Emnet mangler et oplæg, og oplægs-agenten er tændt"
+        }
+      },
+      {
+        "id": "node-2",
+        "label": "Skriv oplæg bagefter",
+        "step": {
+          "stepId": "koer-oplaeg",
+          "description": "Skriver et oplæg til emnet, lige efter at kontaktpersonen er fundet. De samme grænser for loft, kvote og slukkede agenter gælder.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 30000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 600000
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "node-0",
+        "target": "node-1",
+        "order": {}
+      },
+      {
+        "source": "node-1",
+        "target": "node-2",
+        "branch": {
+          "outcome": true
+        }
+      }
+    ],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}
