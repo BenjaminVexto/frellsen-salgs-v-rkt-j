@@ -16,25 +16,18 @@ import {
   Building2,
   ListChecks,
   Target,
-  Upload,
-  BarChart3,
-  Users,
-  History,
   LogOut,
   Loader2,
   ShieldAlert,
   Lightbulb,
   FileText,
-  BookOpen,
   FileSignature,
   TrendingUp,
   KeyRound,
   ChevronDown,
   Eye,
   MoreHorizontal,
-  Copy,
   Leaf,
-  MapPin,
   Wrench,
 } from "lucide-react";
 import {
@@ -60,6 +53,8 @@ import { AfdelingProvider, useAfdeling } from "@/contexts/afdeling-context";
 import { AfdelingVaelger } from "@/components/afdeling-vaelger";
 import { ViewAsBanner } from "@/components/view-as-banner";
 import { ViewAsPickerDialog } from "@/components/view-as-picker-dialog";
+import { AdminSideMenu } from "@/components/admin-side-menu";
+import { showAdminMenu } from "@/lib/admin-menu";
 
 
 export const Route = createFileRoute("/_authenticated")({
@@ -187,30 +182,13 @@ function AuthenticatedShell() {
   ];
 
 
-  const adminItems = [
-    { to: "/admin/tilbudskatalog", label: "Tilbudskatalog", icon: FileText },
-    { to: "/admin/materialer", label: "Materialer", icon: BookOpen },
-    { to: "/admin/import", label: "Import", icon: Upload },
-    { to: "/admin/importhistorik", label: "Importhistorik", icon: History },
-    { to: "/admin/brugere", label: "Brugerstyring", icon: Users },
-    { to: "/admin/dubletter", label: "Dubletter", icon: Copy },
-    { to: "/admin/soesterkonti", label: "Søsterkonti", icon: Copy },
-    { to: "/admin/efterfoelgere", label: "Mulige efterfølgere", icon: Copy },
-    { to: "/admin/koblingsforslag", label: "P-enheder: koblingsforslag", icon: MapPin },
-    { to: "/admin/maskiner-uden-afdeling", label: "Maskiner uden afdeling", icon: Copy },
-    { to: "/admin/maskiner-uden-aftale", label: "Maskiner uden aftale og aflæsning", icon: Copy },
-    { to: "/admin/overblik", label: "Admin-overblik", icon: BarChart3 },
-    { to: "/admin/salesbot", label: "SalesBot", icon: Lightbulb },
-    { to: "/admin/postnumre", label: "Postnumre og regioner", icon: MapPin },
-  ];
-
   const handleLogout = async () => {
     await supabase.auth.signOut();
     navigate({ to: "/login" });
   };
 
   // Skjul admin-værktøjer fra sidemenuen mens admin "ser som" sælger.
-  const showAdminNav = isAdmin && !viewAs.isImpersonating;
+  const showAdminNav = showAdminMenu(auth.role, viewAs.isImpersonating);
 
 
   return (
@@ -304,29 +282,8 @@ function AuthenticatedShell() {
               </Link>
             );
           })}
-          {showAdminNav && (
-            <>
-              <div className="pt-4 pb-1 px-3 text-xs uppercase tracking-wider text-primary-foreground/40">
-                Admin
-              </div>
-              {adminItems.map((item) => {
-                const active = location.pathname.startsWith(item.to);
-                return (
-                  <Link
-                    key={item.to}
-                    to={item.to}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${
-                      active
-                        ? "bg-primary-foreground/15 text-primary-foreground"
-                        : "text-primary-foreground/75 hover:bg-primary-foreground/10"
-                    }`}
-                  >
-                    <item.icon className="h-4 w-4" />
-                    {item.label}
-                  </Link>
-                );
-              })}
-            </>
+          {showAdminNav && auth.user?.id && (
+            <AdminSideMenu pathname={location.pathname} userId={auth.user.id} />
           )}
         </nav>
       </aside>

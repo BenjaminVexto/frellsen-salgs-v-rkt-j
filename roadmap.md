@@ -78,3 +78,10 @@
 - [x] Browser: testsælger, fire resultater, note/dato-krav, annullering, Fortryd, kop/tæller/næste, dobbeltklik, samtidige faner, ny runde/to resterende, tom kø, kalender og adminteam. Mobil: talt/book/Fortryd og tom kø; ikke hele desktopmatricen på mobil.
 - [x] Testsælger/login, syv kunder og alt testudstyr/aktiviteter/status/kopper slettet; de ni ønskede tabeller tilbage på startantal. 47 målrettede tests (11 med faktisk SQL i isoleret PostgreSQL); hele sættet 416 bestået/19 sprunget over; build/typecheck OK. Ikke publiceret.
 - Begrænsning: oprettelse/sletning af testkunder udløste automatisk bonuskøen for 144 sælger/måned-nøgler; den normale cron drænede køen til 0. Testen skulle være stoppet før live testdata. Bonuscache før/efter blev ikke sammenlignet, og midlertidig påvirkning af andre brugeres visninger kan ikke afvises. Ingen bonuskode, import, menu, kontaktlister eller SalesBot ændret.
+
+## Aktuelt: Admin-sidemenu
+- [x] Fem hovedpunkter, grupper, præcis aktivmarkering og brugerbundet browservalg; kun desktop-Admin ændret.
+- [x] Samlet adminbeskyttet menuhentning med eksisterende RPC-optællinger og fem minutters cache; tunge kandidatberegninger udeladt.
+- [x] Browser: alle 14 menupunkter + maskinimport, tastatur, udfoldning og genindlæst valg; Se som sælger skjuler Admin. Sælger/support kontrolleret med simulerede rollesvar, ikke andre brugeres login. Sidernes tal matcher 177 søsterkonti, 5 maskiner uden afdeling og 0 uden aftale (skjult); samlet 182.
+- [x] Endelig typecheck OK, produktionsbuild OK (genkørt med større Node-hukommelsesgrænse efter OOM), 438 tests bestået / 19 eksisterende sprunget over; 22 nye menutests.
+- Afvigelser: eksisterende maskinside er /admin/maskiner-uden-lokation; den bevares. Dubletter (navnelighed/kategorisering), efterfølgere (historisk salgsberegning) og P-enheder (normaliseret adresseligning over alle P-enheder) udelades fra menutal. Summen gælder kun de tal, menuen viser. Ingen side-, data- eller skemaændringer; ikke publiceret.
