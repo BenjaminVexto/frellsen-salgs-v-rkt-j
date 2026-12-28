@@ -13,6 +13,8 @@ export type MachineAgreementStatusRow = {
   serienr: string;
   status: MachineAgreementStatusValue;
   note: string | null;
+  /** Den bindingsdato, statussen blev sat på (null = gælder den nuværende). */
+  binding_ophor: string | null;
   updated_by: string;
   updated_at: string;
 };
@@ -28,7 +30,7 @@ export const getMachineAgreementStatuses = createServerFn({ method: "POST" })
       const slice = data.serienrs.slice(i, i + CHUNK);
       const { data: rows, error } = await context.supabase
         .from("machine_agreement_status")
-        .select("serienr, status, note, updated_by, updated_at")
+        .select("serienr, status, note, binding_ophor, updated_by, updated_at")
         .in("serienr", slice);
       if (error) throw error;
       out.push(...((rows ?? []) as MachineAgreementStatusRow[]));
@@ -36,46 +38,8 @@ export const getMachineAgreementStatuses = createServerFn({ method: "POST" })
     return { statuses: out };
   });
 
-export const setMachineAgreementStatus = createServerFn({ method: "POST" })
-  .middleware([kraevIntern])
-  .inputValidator(
-    (input: {
-      serienr: string;
-      locationId: string | null;
-      companyId: string;
-      status: MachineAgreementStatusValue;
-      note?: string | null;
-    }) => input,
-  )
-  .handler(async ({ data, context }) => {
-    const { error } = await context.supabase
-      .from("machine_agreement_status")
-      .upsert(
-        {
-          serienr: data.serienr,
-          location_id: data.locationId,
-          company_id: data.companyId,
-          status: data.status,
-          note: data.note ?? null,
-          updated_by: context.userId,
-        },
-        { onConflict: "serienr" },
-      );
-    if (error) throw error;
-    return { ok: true };
-  });
-
-export const clearMachineAgreementStatus = createServerFn({ method: "POST" })
-  .middleware([kraevIntern])
-  .inputValidator((input: { serienr: string }) => input)
-  .handler(async ({ data, context }) => {
-    const { error } = await context.supabase
-      .from("machine_agreement_status")
-      .delete()
-      .eq("serienr", data.serienr);
-    if (error) throw error;
-    return { ok: true };
-  });
+// Status sættes fra forsiden via setForlaengelseStatus (aftale-forlaengelse.functions.ts),
+// som gemmer bindingsdatoen sammen med statussen.
 
 export const MACHINE_AGREEMENT_STATUS_LABELS: Record<MachineAgreementStatusValue, string> = {
   i_gang: "I gang",

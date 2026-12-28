@@ -35,6 +35,7 @@ import { maskinAftale, reservedeleStatus } from "@/lib/maskinliste";
 import { PlaceringFelt, hentPlaceringer, type PlaceringInfo } from "@/components/placering-felt";
 import { LocationSalesStrip } from "@/components/sales/location-sales-strip";
 import { getLocationSalesSummary } from "@/lib/sales.functions";
+import { gaeldendeStatus } from "@/lib/aftale-forlaengelse";
 import { getMasterAgreementSuppression } from "@/lib/agreements.functions";
 import {
   isMachineWarningSuppressed,
@@ -1674,10 +1675,21 @@ function EquipmentBox({
   const [enrichBySerial, setEnrichBySerial] = useState<Map<string, EnrichmentInfo>>(new Map());
   const [udlaan, setUdlaan] = useState<Map<string, string>>(new Map());
   const [harLeje, setHarLeje] = useState(false);
-  const [agreementStatusBySerial, setAgreementStatusBySerial] = useState<
-    Map<string, MachineAgreementStatusValue>
+  // Rå statusrækker; en status gælder kun den bindingsdato, den blev sat på.
+  const [agreementStatusRaa, setAgreementStatusBySerial] = useState<
+    Map<string, { status: MachineAgreementStatusValue; binding: string | null }>
   >(new Map());
   const fetchAgreementStatuses = useServerFn(getMachineAgreementStatuses);
+  const agreementStatusBySerial = useMemo(() => {
+    const m = new Map<string, MachineAgreementStatusValue>();
+    for (const [serienr, r] of agreementStatusRaa) {
+      const binding = enrichBySerial.get(serienr)?.binding_ophor;
+      if (!binding) continue;
+      const st = gaeldendeStatus(r.status, r.binding, binding);
+      if (st) m.set(serienr, st);
+    }
+    return m;
+  }, [agreementStatusRaa, enrichBySerial]);
   const [placeringer, setPlaceringer] = useState<Map<string, PlaceringInfo>>(new Map());
   useEffect(() => {
     const sn = Array.from(new Set((units ?? []).filter((u) => !u.is_filter && u.serial_no?.trim()).map((u) => u.serial_no!.trim())));
@@ -1797,9 +1809,9 @@ function EquipmentBox({
       try {
         const res = await fetchAgreementStatuses({ data: { serienrs: serials } });
         if (cancelled) return;
-        const m = new Map<string, MachineAgreementStatusValue>();
+        const m = new Map<string, { status: MachineAgreementStatusValue; binding: string | null }>();
         for (const r of res.statuses) {
-          m.set(r.serienr, r.status as MachineAgreementStatusValue);
+          m.set(r.serienr, { status: r.status as MachineAgreementStatusValue, binding: r.binding_ophor });
         }
         setAgreementStatusBySerial(m);
       } catch {

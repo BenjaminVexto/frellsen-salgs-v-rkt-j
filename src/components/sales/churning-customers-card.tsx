@@ -18,13 +18,19 @@ const SIDE = 20;
 
 export function ChurningCustomersCard({
   teamScope = false,
-}: { initialVisible?: number; teamScope?: boolean } = {}) {
+  saelgerId = null,
+}: {
+  teamScope?: boolean;
+  /** Valgt sælger i Min salgsstatistik; tom = ingen valgt. */
+  saelgerId?: string | null;
+} = {}) {
   const fetchFn = useServerFn(getFaldendeKunder);
   const { viewAsUserId } = useViewAs();
   const { afdelingFilter } = useAfdeling();
   const q = useQuery({
-    queryKey: ["faldende-kunder", viewAsUserId, teamScope, afdelingFilter],
-    queryFn: () => fetchFn({ data: { viewAsUserId, teamScope, afdelingNr: afdelingFilter } }),
+    queryKey: ["faldende-kunder", viewAsUserId, teamScope, afdelingFilter, saelgerId],
+    queryFn: () =>
+      fetchFn({ data: { viewAsUserId, teamScope, afdelingNr: afdelingFilter, saelgerId } }),
   });
 
   const [dismiss, setDismiss] = useState<{ id: string; name: string } | null>(null);

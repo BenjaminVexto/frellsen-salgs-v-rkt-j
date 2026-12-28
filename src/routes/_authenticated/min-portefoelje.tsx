@@ -43,6 +43,7 @@ import { MaalepunkterFane } from "@/components/maalepunkter/maalepunkter-fane";
 import { BonusFane } from "@/components/bonus/bonus-fane";
 import { SalgskortFane } from "@/components/salgskort/salgskort-fane";
 import { AfregningFane } from "@/components/bonus/afregning-fane";
+import { ChurningCustomersCard } from "@/components/sales/churning-customers-card";
 import { getPortfolioKontakter } from "@/lib/portfolio-kontakter.functions";
 import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
@@ -135,7 +136,7 @@ function PortfolioPage() {
   const [visibleCount, setVisibleCount] = useState(FOERSTE_VISNING);
   const [rankingsExpanded, setRankingsExpanded] = useState(false);
   const urlFane = Route.useSearch().fane;
-  const [tabState, setTabState] = useState<"portefoelje" | "analyse" | "maalepunkter" | "bonus" | "salgskort" | "afregning">(() =>
+  const [tabState, setTabState] = useState<"portefoelje" | "fald" | "analyse" | "maalepunkter" | "bonus" | "salgskort" | "afregning">(() =>
     auth.afdelinger.includes(11) && (afdelingFilter === 11 || afdelingFilter === null)
       ? "maalepunkter"
       : "portefoelje",
@@ -160,7 +161,7 @@ function PortfolioPage() {
   // Salgssupport har ikke bonusordning — skjul bonusfanen for dem.
   const visBonus = visMaalepunkter && auth.role !== "salgssupport";
   const visSalgskort = auth.role === "admin" && !isImpersonating;
-  const tilladte = new Set<string>(["portefoelje", ...(visAnalyse ? ["analyse"] : []), ...(visMaalepunkter ? ["maalepunkter"] : []), ...(visBonus ? ["bonus"] : []), ...(visSalgskort ? ["salgskort", "afregning"] : [])]);
+  const tilladte = new Set<string>(["portefoelje", "fald", ...(visAnalyse ? ["analyse"] : []), ...(visMaalepunkter ? ["maalepunkter"] : []), ...(visBonus ? ["bonus"] : []), ...(visSalgskort ? ["salgskort", "afregning"] : [])]);
   const tab = (urlFane && tilladte.has(urlFane) ? urlFane : tilladte.has(tabState) ? tabState : "bonus") as typeof tabState;
   const setTab = (v: typeof tabState) => {
     setTabState(v);
@@ -912,7 +913,7 @@ function PortfolioPage() {
 
       </div>
 
-      {visAnalyse || visMaalepunkter || visBonus || visSalgskort ? (
+      {(
         <Tabs
           value={tab}
           onValueChange={(v) => {
@@ -924,6 +925,7 @@ function PortfolioPage() {
           <TabsList className="mb-4">
             {visMaalepunkter && <TabsTrigger value="maalepunkter">Målepunkter</TabsTrigger>}
             <TabsTrigger value="portefoelje">Portefølje</TabsTrigger>
+            <TabsTrigger value="fald">Kunder i fald</TabsTrigger>
             {visAnalyse && <TabsTrigger value="analyse">Analyse</TabsTrigger>}
             {visBonus && <TabsTrigger value="bonus">Bonus</TabsTrigger>}
             {visSalgskort && <TabsTrigger value="salgskort">Salgskort</TabsTrigger>}
@@ -931,6 +933,15 @@ function PortfolioPage() {
           </TabsList>
 
           <TabsContent value="portefoelje">{portefoeljeIndhold}</TabsContent>
+          {tab === "fald" && (
+            <TabsContent value="fald">
+              {/* Følger sidens sælgervalg; under "Se som" vises den valgte sælgers kunder. */}
+              <ChurningCustomersCard
+                teamScope={maaVaelgeSaelger && sellerId === "all"}
+                saelgerId={maaVaelgeSaelger && sellerId !== "all" ? sellerId : null}
+              />
+            </TabsContent>
+          )}
           {visAnalyse && (
             <TabsContent value="analyse">
               <AnalyseFane
@@ -966,9 +977,6 @@ function PortfolioPage() {
             </TabsContent>
           )}
         </Tabs>
-      ) : (
-
-        portefoeljeIndhold
       )}
 
 

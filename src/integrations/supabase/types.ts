@@ -3424,6 +3424,7 @@ export type Database = {
       machine_agreement_status: {
         Row: {
           afdeling_nr: number
+          binding_ophor: string | null
           company_id: string
           created_at: string
           id: string
@@ -3437,6 +3438,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           afdeling_nr?: number
+          binding_ophor?: string | null
           company_id: string
           created_at?: string
           id?: string
@@ -3449,6 +3451,7 @@ export type Database = {
         }
         Update: {
           afdeling_nr?: number
+          binding_ophor?: string | null
           company_id?: string
           created_at?: string
           id?: string
@@ -6475,6 +6478,36 @@ export type Database = {
           faktura_dato: string
           kunde_navn: string
           visma_delivery_no: string
+        }[]
+      }
+      forlaengelse_maskiner: {
+        Args: { _serienrs?: string[]; _til: string }
+        Returns: {
+          afdeling_nr: number
+          agreement_type: string
+          binding_ophor: string
+          company_by: string
+          company_id: string
+          company_navn: string
+          company_saelger: string
+          location_id: string
+          lok_adresse: string
+          lok_by: string
+          lok_saelger: string
+          lok_zip: string
+          machine_type: string
+          segment_1: string
+          segment_2: string
+          serienr: string
+          status: string
+          status_binding: string
+        }[]
+      }
+      forlaengelse_omsaetning: {
+        Args: { _company_ids: string[]; _saelger?: string }
+        Returns: {
+          company_id: string
+          omsaetning: number
         }[]
       }
       get_public_quote: { Args: { _token: string }; Returns: Json }
