@@ -1,6 +1,6 @@
 import { hentAlle } from "@/lib/hent-alle";
 import { danskDato, type Brancheregel, type Kandidat } from "./emner";
-import { bygOplagte, type Beslutning, type OplagteListe } from "./oplagte";
+import { bygOplagte, nytDistrikt, type Beslutning, type DistriktInfo, type OplagteListe } from "./oplagte";
 import { cvrSignaler, maanederFoer, samlEmner, type CvrKandidat, type Signal } from "./signaler";
 import { fristBesked, fristPlan, type AabentEmne } from "./arbejdsdage";
 
@@ -19,7 +19,7 @@ const portioner = <T>(liste: T[], n: number): T[][] => {
   return ud;
 };
 
-const SIGNAL_FELTER = "id, company_id, cvr, p_nummer, navn, type, haendelse_dato, planlagt, kilde, kilde_url, kilde_dato, tekst, data, vurdering, oprettet_at";
+export const SIGNAL_FELTER = "id, company_id, cvr, p_nummer, navn, type, haendelse_dato, planlagt, kilde, kilde_url, kilde_dato, tekst, data, vurdering, oprettet_at";
 
 export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { regler: Brancheregel[] }> {
   const idag = danskDato(nu);
@@ -37,7 +37,20 @@ export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { reg
     const b = await hentAlle<any>((f, t) => sb.from("salesbot_emne").select("id, p_nummer, cvr, status, aarsag, behandlet_at").in("cvr", del).order("id").range(f, t));
     beslutninger.push(...b.map((x) => ({ p: x.p_nummer, cvr: x.cvr, status: x.status, aarsag: x.aarsag, at: x.behandlet_at })));
   }
-  return { ...bygOplagte({ signaler, penheder, regler, beslutninger, idag }), regler };
+  // Signaler, der kender den nye adresse, flytter emnet til det distrikt: hent de distrikters sælgere.
+  const distrikter: Record<string, DistriktInfo> = {};
+  const nye = [...new Set(signaler.map((s) => nytDistrikt([s])).filter((d): d is string => !!d))];
+  if (nye.length) {
+    const d = (tjek<any[]>(await sb.from("distrikter").select("id, navn, saelger_user_id, daekkes_af_user_id").in("id", nye)) ?? []) as any[];
+    const ids = [...new Set(d.map((x) => x.saelger_user_id ?? x.daekkes_af_user_id).filter(Boolean))];
+    const p = ids.length ? ((tjek<any[]>(await sb.from("profiles").select("id, full_name, is_active").in("id", ids)) ?? []) as any[]) : [];
+    for (const x of d) {
+      const saelger = (x.saelger_user_id ?? x.daekkes_af_user_id ?? null) as string | null;
+      const pr = p.find((y) => y.id === saelger);
+      distrikter[x.id] = { navn: x.navn ?? null, saelger, saelger_navn: pr?.full_name ?? null, saelger_aktiv: pr?.is_active === true };
+    }
+  }
+  return { ...bygOplagte({ signaler, penheder, regler, beslutninger, idag, distrikter }), regler };
 }
 
 /** Finder nye signaler i CVR-data og gemmer dem. Samme signal gemmes aldrig to gange (entydig nøgle). */

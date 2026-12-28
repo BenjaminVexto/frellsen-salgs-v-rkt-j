@@ -1373,6 +1373,20 @@
       "when": 1798497438087,
       "tag": "0195_emne_filter_bureau_pr_adresse",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1798498385662,
+      "tag": "0196_salesbot_agent_1b_nyheder",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1798499103479,
+      "tag": "0197_salesbot_soegerotation_indeks",
+      "breakpoints": true
     }
   ]
 }

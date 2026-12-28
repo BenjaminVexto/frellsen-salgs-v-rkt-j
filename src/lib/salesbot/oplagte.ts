@@ -38,7 +38,16 @@ export type OplagtEmne = {
 
 export type OplagteListe = { a: OplagtEmne[]; b: OplagtEmne[]; frafald: Record<string, number> };
 
-export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler: Brancheregel[]; beslutninger: Beslutning[]; idag: string }): OplagteListe {
+/** Et distrikts sælger – bruges, når et signal kender den NYE adresse, og distriktet derfor følger den. */
+export type DistriktInfo = { navn: string | null; saelger: string | null; saelger_navn: string | null; saelger_aktiv: boolean };
+
+/** Distriktet følger den nye adresse, hvis et signal kender den (sat af koden ved koblingen), ellers den nuværende. */
+export function nytDistrikt(signaler: Signal[]): string | null {
+  for (const s of signaler) if (typeof s.data?.["distrikt_id"] === "string" && s.data["distrikt_id"]) return s.data["distrikt_id"] as string;
+  return null;
+}
+
+export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler: Brancheregel[]; beslutninger: Beslutning[]; idag: string; distrikter?: Record<string, DistriktInfo> }): OplagteListe {
   const prP = new Map(i.penheder.map((k) => [k.p, k]));
   const prCvr = new Map<string, Kandidat[]>();
   for (const k of i.penheder) prCvr.set(k.cvr, [...(prCvr.get(k.cvr) ?? []), k]);
@@ -50,10 +59,13 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
 
   for (const e of samlEmner(i.signaler, i.idag)) {
     // Kender signalet kun CVR-nummeret, bruges virksomhedens største adresse, der ikke falder fra i databasen.
-    const k = e.p
+    const k0 = e.p
       ? prP.get(e.p)
       : [...(prCvr.get(e.cvr) ?? [])].sort((x, y) => Number(!!x.frafald) - Number(!!y.frafald) || (y.ansatte ?? -1) - (x.ansatte ?? -1) || x.p.localeCompare(y.p))[0];
-    if (!k) { tael("ikke_fundet"); continue; }
+    if (!k0) { tael("ikke_fundet"); continue; }
+    const nyt = nytDistrikt(e.signaler);
+    const d = nyt && nyt !== k0.distrikt_id ? i.distrikter?.[nyt] : undefined;
+    const k: Kandidat = d ? { ...k0, distrikt_id: nyt, distrikt_navn: d.navn, saelger: d.saelger, saelger_navn: d.saelger_navn, saelger_aktiv: d.saelger_aktiv } : k0;
     if (brugt.has(k.p)) continue;
     // Allerede godkendt eller fjernet som støj: vises først igen, når der er kommet et nyt signal siden.
     const seneste = i.beslutninger.filter((b) => b.p === k.p && (b.status === "godkendt" || b.aarsag === "stoej")).map((b) => b.at).sort().at(-1);

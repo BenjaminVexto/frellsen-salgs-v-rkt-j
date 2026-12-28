@@ -207,11 +207,13 @@ function KodeAgentKort({ a }: { a: AgentRaekke }) {
 
 function AgentKort({ a, modeller, visModeller }: { a: AgentRaekke; modeller: Data["modeller"]; visModeller: () => void }) {
   const { gem, gemmer } = useGem(useServerFn(gemSalesbotAgent));
-  const [f, setF] = useState({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
+  const [f, setF] = useState({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), nat: String(a.max_soegninger_nat), instruks: a.instruks });
   useEffect(() => {
-    setF({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
-  }, [a.model, a.max_soegninger, a.max_hentninger, a.max_tokens, a.instruks]);
-  const tal = { soeg: Number(f.soeg), hent: Number(f.hent), tokens: Number(f.tokens) };
+    setF({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), nat: String(a.max_soegninger_nat), instruks: a.instruks });
+  }, [a.model, a.max_soegninger, a.max_hentninger, a.max_tokens, a.max_soegninger_nat, a.instruks]);
+  const tal = { soeg: Number(f.soeg), hent: Number(f.hent), tokens: Number(f.tokens), nat: Number(f.nat) };
+  // Agent 1B søger pr. distrikt: "Højst søgninger" gælder hvert kald, og der er et loft for hele natten.
+  const erSoeger = a.kode === "1B";
   const valgt = findModel(modeller.klar, f.model);
   // Status for den gemte model. Modellen skiftes aldrig automatisk – admin vælger selv en ny.
   const gemtStatus = agentModelStatus(modeller, a.model);
@@ -220,8 +222,9 @@ function AgentKort({ a, modeller, visModeller }: { a: AgentRaekke; modeller: Dat
     status === "ok" &&
     Number.isInteger(tal.soeg) && tal.soeg >= 0 && tal.soeg <= 20 &&
     Number.isInteger(tal.hent) && tal.hent >= 0 && tal.hent <= 20 &&
-    Number.isInteger(tal.tokens) && tal.tokens >= 100 && tal.tokens <= 16000;
-  const aendret = f.model.trim() !== a.model || tal.soeg !== a.max_soegninger || tal.hent !== a.max_hentninger || tal.tokens !== a.max_tokens || f.instruks !== a.instruks;
+    Number.isInteger(tal.tokens) && tal.tokens >= 100 && tal.tokens <= 16000 &&
+    Number.isInteger(tal.nat) && tal.nat >= 0 && tal.nat <= 100;
+  const aendret = tal.nat !== a.max_soegninger_nat || f.model.trim() !== a.model || tal.soeg !== a.max_soegninger || tal.hent !== a.max_hentninger || tal.tokens !== a.max_tokens || f.instruks !== a.instruks;
 
   return (
     <Collapsible className="rounded-md border">
@@ -285,9 +288,15 @@ function AgentKort({ a, modeller, visModeller }: { a: AgentRaekke; modeller: Dat
             </div>
           </div>
           <div>
-            <Label htmlFor={`s-${a.kode}`} className="text-xs">Højst søgninger</Label>
+            <Label htmlFor={`s-${a.kode}`} className="text-xs">{erSoeger ? "Højst søgninger pr. distrikt" : "Højst søgninger"}</Label>
             <Input id={`s-${a.kode}`} inputMode="numeric" className="w-[120px]" value={f.soeg} onChange={(e) => setF({ ...f, soeg: e.target.value })} />
           </div>
+          {erSoeger && (
+            <div>
+              <Label htmlFor={`n-${a.kode}`} className="text-xs">Højst søgninger pr. nat</Label>
+              <Input id={`n-${a.kode}`} inputMode="numeric" className="w-[120px]" value={f.nat} onChange={(e) => setF({ ...f, nat: e.target.value })} />
+            </div>
+          )}
           <div>
             <Label htmlFor={`h-${a.kode}`} className="text-xs">Højst hentninger</Label>
             <Input id={`h-${a.kode}`} inputMode="numeric" className="w-[120px]" value={f.hent} onChange={(e) => setF({ ...f, hent: e.target.value })} />
@@ -300,12 +309,15 @@ function AgentKort({ a, modeller, visModeller }: { a: AgentRaekke; modeller: Dat
         <div>
           <Label htmlFor={`i-${a.kode}`} className="text-xs">Instruks</Label>
           <Textarea id={`i-${a.kode}`} rows={a.instruks ? 12 : 4} value={f.instruks} onChange={(e) => setF({ ...f, instruks: e.target.value })} />
-          <p className="mt-1 text-xs text-muted-foreground">Den tidligere instruks gemmes, hver gang du ændrer den.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Den tidligere instruks gemmes, hver gang du ændrer den.
+            {erSoeger && <> Søgeområder, "Søg nu" og loggen findes på <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Oplagte emner</Link>.</>}
+          </p>
         </div>
         <Button
           size="sm"
           disabled={!gyldig || !aendret || gemmer}
-          onClick={() => void gem({ kode: a.kode as "2", model: f.model.trim(), max_soegninger: tal.soeg, max_hentninger: tal.hent, max_tokens: tal.tokens, instruks: f.instruks }, `Agent ${a.kode} er gemt`)}
+          onClick={() => void gem({ kode: a.kode as "2", model: f.model.trim(), max_soegninger: tal.soeg, max_hentninger: tal.hent, max_tokens: tal.tokens, ...(erSoeger ? { max_soegninger_nat: tal.nat } : {}), instruks: f.instruks }, `Agent ${a.kode} er gemt`)}
         >
           Gem agent {a.kode}
         </Button>

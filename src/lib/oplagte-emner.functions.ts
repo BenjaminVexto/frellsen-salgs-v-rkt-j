@@ -4,6 +4,7 @@ import { kraevIntern } from "@/lib/kraev-intern";
 import { godkendResultat, kraevEmneAdgang, type GodkendRaekke } from "@/lib/salesbot/emner";
 import { modtagerFor, type OplagtEmne } from "@/lib/salesbot/oplagte";
 import { hentListe, opdaterCvrSignaler } from "@/lib/salesbot/oplagte-db";
+import { STOEJ_AARSAGER } from "@/lib/salesbot/soegning";
 
 /**
  * Oplagte emner – serverfunktioner. Kun administrator; alt læses og skrives med administratorens egen adgang (RLS),
@@ -128,13 +129,19 @@ export const godkendOplagte = createServerFn({ method: "POST" })
       rows = (r.data ?? []) as GodkendRaekke[];
     }
     const res = godkendResultat(rows);
+    // Læring: de godkendte emners signaler er vurderet som gode.
+    const gode = rows.filter((r) => r.godkendt).flatMap((r) => prP.get(r.p_nummer)?.signal_ids ?? []);
+    if (gode.length) {
+      const { error: gFejl } = await sb.from("salesbot_signal").update({ vurderet_at: new Date().toISOString(), vurderet_af: context.userId }).in("id", gode);
+      if (gFejl) console.error("[oplagte] vurderingen kunne ikke gemmes", gFejl.code ?? "fejl");
+    }
     return { ...res, sprunget: [...sprunget, ...res.sprunget], liste_id: (ind.data?.liste_id ?? null) as string | null };
   });
 
 /** Fjerner emner med en årsag. "Forkert eller støj" mærker også selve signalerne som støj, så de ikke tæller igen. */
 export const fjernOplagte = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
-  .inputValidator((i: unknown) => z.object({ p: z.array(z.string().regex(/^\d{1,12}$/)).min(1).max(200), aarsag: z.enum(["ikke_relevant", "ikke_nu", "kunde_konkurrent", "stoej"]) }).parse(i))
+  .inputValidator((i: unknown) => z.object({ p: z.array(z.string().regex(/^\d{1,12}$/)).min(1).max(200), aarsag: z.enum(["ikke_relevant", "ikke_nu", "kunde_konkurrent", "stoej"]), stoej_aarsag: z.enum(Object.keys(STOEJ_AARSAGER) as [keyof typeof STOEJ_AARSAGER, ...(keyof typeof STOEJ_AARSAGER)[]]).optional() }).parse(i))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
@@ -150,7 +157,7 @@ export const fjernOplagte = createServerFn({ method: "POST" })
     if (!r?.length) throw new Error("Emnerne blev ikke fjernet");
     if (data.aarsag === "stoej") {
       const ids = valgte.flatMap((e) => e.signal_ids);
-      const { error: sFejl } = await sb.from("salesbot_signal").update({ vurdering: "stoej", vurdering_aarsag: "Fjernet af administrator som forkert eller støj" }).in("id", ids);
+      const { error: sFejl } = await sb.from("salesbot_signal").update({ vurdering: "stoej", vurdering_aarsag: STOEJ_AARSAGER[data.stoej_aarsag ?? "andet"], vurderet_at: new Date().toISOString(), vurderet_af: context.userId }).in("id", ids);
       fejl(sFejl);
     }
     return { fjernet: r.length };

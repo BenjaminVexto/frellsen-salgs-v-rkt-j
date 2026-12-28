@@ -16,6 +16,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fjernOplagte, gemBrancheregel, godkendOplagte, hentCvrSignalerNu, hentOplagteEmner, saetEmneGenopfriskning, sletBrancheregel, type OplagtEmne } from "@/lib/oplagte-emner.functions";
+import { Nyhedssoegning, SkalAfklares, useNyhedssoegning } from "@/components/salesbot/nyheds-soegning";
+import { STOEJ_AARSAGER, type StoejAarsag } from "@/lib/salesbot/soegning";
 import { AARSAG_FORKLARING, AARSAG_TEKST, REKLAME_TEKST, frafaldTekst, type AfvisAarsag } from "@/lib/salesbot/emner";
 
 type Fane = "oplagte" | "naesten";
@@ -60,6 +62,8 @@ function OplagteEmnerSide() {
   const [valgt, setValgt] = useState<Set<string>>(new Set());
   const [modtager, setModtager] = useState<Record<string, string>>({});
   const [fjernAabn, setFjernAabn] = useState(false);
+  const [stoejTrin, setStoejTrin] = useState(false);
+  const soeg = useNyhedssoegning(erAdmin);
   const [resultat, setResultat] = useState<{ godkendt: number; sprunget: { navn: string; grund: string }[] } | null>(null);
 
   if (auth.loading) return null;
@@ -86,6 +90,12 @@ function OplagteEmnerSide() {
       setArbejder(null);
     }
   };
+  const fjernMed = (a: AfvisAarsag, stoej?: StoejAarsag) =>
+    void koer("fjern", async () => {
+      const r = await fjern({ data: { p: valgte.map((e) => e.p), aarsag: a, ...(stoej ? { stoej_aarsag: stoej } : {}) } });
+      setFjernAabn(false); setStoejTrin(false); setResultat(null);
+      toast.success(`${r.fjernet} ${r.fjernet === 1 ? "emne" : "emner"} fjernet`);
+    });
   const skift = (p: string, til: boolean) => setValgt((s) => { const n = new Set(s); if (til) n.add(p); else n.delete(p); return n; });
   const saet = (ny: Soeg) => { setValgt(new Set()); void navigate({ to: ".", search: ny, replace: true }); };
 
@@ -108,8 +118,10 @@ function OplagteEmnerSide() {
           <Card className="p-4 space-y-1 text-sm">
             <p>{frafaldTekst(d.frafald)}</p>
             <p className="text-muted-foreground">Økonomi: ikke tjekket. Reklamebeskyttede fjernes ikke, men er mærket.</p>
-            {!d.hoved_aktiv && <p className="text-muted-foreground">SalesBot er slukket: der hentes kun nye signaler fra CVR, når du trykker på knappen under "Emner fra CVR".</p>}
+            {!d.hoved_aktiv && <p className="text-muted-foreground">SalesBot er slukket: der søges ikke efter nyheder, og der hentes kun nye signaler fra CVR, når du trykker på knappen under "Emner fra CVR".</p>}
           </Card>
+
+          {soeg.data && <SkalAfklares d={soeg.data} listeKey={KEY} />}
 
           {resultat && (
             <Card className="p-4 text-sm space-y-1" role="status">
@@ -220,39 +232,43 @@ function OplagteEmnerSide() {
             </div>
           </Card>
 
+          {soeg.data && <Nyhedssoegning d={soeg.data} />}
+          {soeg.isError && <Card className="p-4 text-sm text-destructive">Søgningen efter nyheder kunne ikke hentes: {besked(soeg.error)}</Card>}
           <Regelkort d={d} />
           <Genopfriskning d={d} />
         </>
       )}
 
-      <Dialog open={fjernAabn} onOpenChange={(o) => { if (!o) setFjernAabn(false); }}>
+      <Dialog open={fjernAabn} onOpenChange={(o) => { if (!o) { setFjernAabn(false); setStoejTrin(false); } }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Fjern {valgte.length === 1 ? valgte[0]?.navn : `${valgte.length} emner`}</DialogTitle>
-            <DialogDescription>Vælg en årsag.</DialogDescription>
+            <DialogDescription>{stoejTrin ? "Hvad var forkert? Svaret bruges til at undgå lignende fund i de næste søgninger." : "Vælg en årsag."}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
-            {(Object.keys(AARSAG_TEKST) as AfvisAarsag[]).map((a) => (
-              <Button
-                key={a}
-                variant="outline"
-                className="h-auto justify-start whitespace-normal py-2 text-left"
-                disabled={!!arbejder}
-                onClick={() => void koer("fjern", async () => {
-                  const r = await fjern({ data: { p: valgte.map((e) => e.p), aarsag: a } });
-                  setFjernAabn(false); setResultat(null);
-                  toast.success(`${r.fjernet} ${r.fjernet === 1 ? "emne" : "emner"} fjernet`);
-                })}
-              >
-                <span>
-                  <span className="block font-medium">{AARSAG_TEKST[a]}</span>
-                  <span className="block text-xs font-normal text-muted-foreground">{AARSAG_FORKLARING[a]}</span>
-                </span>
-              </Button>
-            ))}
+            {stoejTrin
+              ? (Object.keys(STOEJ_AARSAGER) as StoejAarsag[]).map((a) => (
+                  <Button key={a} variant="outline" className="h-auto justify-start whitespace-normal py-2 text-left" disabled={!!arbejder} onClick={() => fjernMed("stoej", a)}>
+                    {STOEJ_AARSAGER[a]}
+                  </Button>
+                ))
+              : (Object.keys(AARSAG_TEKST) as AfvisAarsag[]).map((a) => (
+                  <Button
+                    key={a}
+                    variant="outline"
+                    className="h-auto justify-start whitespace-normal py-2 text-left"
+                    disabled={!!arbejder}
+                    onClick={() => (a === "stoej" ? setStoejTrin(true) : fjernMed(a))}
+                  >
+                    <span>
+                      <span className="block font-medium">{AARSAG_TEKST[a]}</span>
+                      <span className="block text-xs font-normal text-muted-foreground">{AARSAG_FORKLARING[a]}</span>
+                    </span>
+                  </Button>
+                ))}
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setFjernAabn(false)}>Behold</Button>
+            <Button variant="ghost" onClick={() => { setFjernAabn(false); setStoejTrin(false); }}>Behold</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -273,7 +289,7 @@ function Emnelinje({ e }: { e: OplagtEmne }) {
         <span>{e.ansatte_tekst}</span>
         <span aria-hidden>·</span>
         {kilde ? <a href={kilde} target="_blank" rel="noreferrer" className="text-primary hover:underline">Kilde</a> : <span>Ingen kilde</span>}
-        {e.kilde_dato && <span>{dato(e.kilde_dato)}</span>}
+        <span>{e.kilde_dato ? dato(e.kilde_dato) : "dato ukendt"}</span>
         <span aria-hidden>·</span>
         <span>Reklamebeskyttet: {REKLAME_TEKST[e.reklame]}</span>
         {e.saelger_aktiv && e.saelger_navn && <><span aria-hidden>·</span><span>Til {e.saelger_navn}</span></>}

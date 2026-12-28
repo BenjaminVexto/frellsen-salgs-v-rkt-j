@@ -125,7 +125,7 @@ export const AFLEVER_SIDE = "aflever_side";
 
 const str = (description: string) => ({ type: ["string", "null"], description });
 
-const soegevaerktoej = (max: number) => ({ type: "web_search_20250305", name: "web_search", max_uses: max, user_location: { type: "approximate", country: "DK" } });
+export const soegevaerktoej = (max: number) => ({ type: "web_search_20250305", name: "web_search", max_uses: max, user_location: { type: "approximate", country: "DK" } });
 
 const KONTAKT_FELTER = {
   navn: str("Personens fulde navn."),

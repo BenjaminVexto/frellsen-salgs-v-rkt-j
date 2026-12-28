@@ -5,7 +5,12 @@ import { z } from "zod";
 export const AGENT_KODER = ["1A", "1B", "2", "3", "4"] as const;
 export type AgentKode = (typeof AGENT_KODER)[number];
 /** Agenter, motoren kan køre. De øvrige findes kun som slukkede rækker. */
-export const BYGGEDE_AGENTER: readonly AgentKode[] = ["2", "3"];
+export const BYGGEDE_AGENTER: readonly AgentKode[] = ["1B", "2", "3"];
+/** Agenter, der arbejder med ét emne på en liste (bestilles pr. emne). 1B søger pr. distrikt og har intet emne. */
+export const EMNE_AGENTER: readonly AgentKode[] = ["2", "3"];
+export const erEmneAgent = (kode: string): boolean => (EMNE_AGENTER as readonly string[]).includes(kode);
+/** "Sammenlign modeller" kører den samme søgning på disse to, når de har en pris. */
+export const SAMMENLIGN_MODELLER: readonly string[] = ["claude-haiku-5-5", "claude-sonnet-5-6"];
 export const erBygget = (kode: string): boolean => (BYGGEDE_AGENTER as readonly string[]).includes(kode);
 /** Agenter uden afbryder: 1A er et filter i ren kode (ingen model, 0 USD), som kører sammen med 1B. */
 export const KODE_AGENTER: readonly AgentKode[] = ["1A"];
@@ -30,6 +35,8 @@ export type Agent = {
   max_hentninger: number;
   max_tokens: number;
   aktiv: boolean;
+  /** Kun 1B: højst søgninger pr. nat i alt. */
+  max_soegninger_nat?: number;
 };
 
 export type Profil = {
@@ -70,6 +77,8 @@ const dato = z.unknown().transform((v) => {
   const d = new Date(`${s}T00:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s ? null : s;
 });
+/** Til de øvrige afleveringer (agent 1B): samme rensning af tekst, link og dato. */
+export const felt = { tekst, url, dato };
 const mail = z.unknown().transform((v) => {
   const s = rens(v, 200);
   return s && /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(s) ? s : null;

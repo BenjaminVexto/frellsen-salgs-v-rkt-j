@@ -85,11 +85,13 @@ export const hentSalesbot = createServerFn({ method: "GET" })
     const [ind, profil, agenter, oversigt, job, modeller] = await Promise.all([
       sb.from("salesbot_indstillinger").select("aktiv, maanedsloft_usd, max_emner_pr_doegn, liste_id, stop_aarsag").maybeSingle(),
       sb.from("salesbot_profil").select("id, firma, maalgruppe, roller, budskaber, maa_ikke_loves, tone, naeste_skridt, afsender").eq("aktiv", true).maybeSingle(),
-      sb.from("salesbot_agenter").select("kode, navn, instruks, model, max_soegninger, max_hentninger, max_tokens, aktiv").order("kode"),
+      sb.from("salesbot_agenter").select("kode, navn, instruks, model, max_soegninger, max_hentninger, max_tokens, aktiv, max_soegninger_nat").order("kode"),
       sb.rpc("salesbot_oversigt"),
       sb
         .from("salesbot_job")
         .select("id, agent_kode, assignment_id, status, fejltekst, model, pris_usd, soegninger, input_tokens, output_tokens, oprettet_at, afsluttet_at, resultat, proeve")
+        // Søgninger efter nyheder (uden emne) har deres egen log på siden Oplagte emner.
+        .not("assignment_id", "is", null)
         .order("oprettet_at", { ascending: false })
         .limit(50),
       modeloversigt(modelDep(sb, context.userId), "auto"),
@@ -134,6 +136,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
         max_soegninger: Number(a.max_soegninger),
         max_hentninger: Number(a.max_hentninger),
         max_tokens: Number(a.max_tokens),
+        max_soegninger_nat: Number(a.max_soegninger_nat ?? 0),
         aktiv: !!a.aktiv,
         bygget: erBygget(a.kode),
         kode_agent: erKodeAgent(a.kode),
@@ -197,6 +200,7 @@ export const gemSalesbotAgent = createServerFn({ method: "POST" })
         aktiv: z.boolean().optional(),
         model: z.string().trim().min(1).max(100).optional(),
         max_soegninger: z.number().int().min(0).max(20).optional(),
+        max_soegninger_nat: z.number().int().min(0).max(100).optional(),
         max_hentninger: z.number().int().min(0).max(20).optional(),
         max_tokens: z.number().int().min(100).max(16000).optional(),
         instruks: z.string().max(20000).optional(),

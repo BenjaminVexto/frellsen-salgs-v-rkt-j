@@ -53,16 +53,21 @@ export function erVaekst(fra: number | null | undefined, til: number | null | un
 
 export const signalGruppe = (type: string): string => (STED_TYPER.includes(type) ? "sted" : type);
 
+/** Kilden har ingen dato ("dato ukendt"): signalet kan højst tælle som middel, og emnet kan højst blive B. */
+export const udenKildedato = (s: Pick<Signal, "kilde_dato">): boolean => !s.kilde_dato;
+
 export function signalStyrke(s: Signal, idag: string): Styrke {
   if (s.vurdering === "stoej") return "intet";
   const sted = STED_TYPER.includes(s.type);
   // En dato afgør det altid; uden dato tæller kun det, der tydeligt er planlagt.
   const kommende = sted && (s.haendelse_dato ? s.haendelse_dato > idag : s.planlagt === true);
-  // Kilden må højst være 6 måneder gammel – 12 ved byggeri, der ikke er færdigt.
+  // Kilden må højst være 6 måneder gammel – 12 ved byggeri, der ikke er færdigt. Uden dato på kilden kan alderen ikke
+  // kontrolleres: signalet tæller da højst som middel.
   const maks = kommende && BYGGERI.includes(s.type) ? 12 : 6;
-  if (!s.kilde_dato || s.kilde_dato < maanederFoer(idag, maks)) return "intet";
+  if (s.kilde_dato && s.kilde_dato < maanederFoer(idag, maks)) return "intet";
+  const loft = (st: Styrke): Styrke => (udenKildedato(s) && st === "staerk" ? "middel" : st);
   if (sted) {
-    if (kommende) return "staerk";
+    if (kommende) return loft("staerk");
     return s.haendelse_dato && s.haendelse_dato >= maanederFoer(idag, 2) ? "middel" : "intet";
   }
   if (s.type === "vaekst") {
@@ -75,11 +80,12 @@ export function signalStyrke(s: Signal, idag: string): Styrke {
 /** Klassen for et emne ud fra dets signaler, og de signaler der tæller (stærkeste og nyeste først). */
 export function emneKlasse(signaler: Signal[], idag: string): { klasse: Klasse | null; taeller: Signal[] } {
   const med = signaler.map((s) => ({ s, styrke: signalStyrke(s, idag) })).filter((x) => x.styrke !== "intet");
-  med.sort((a, b) => Number(b.styrke === "staerk") - Number(a.styrke === "staerk") || b.s.oprettet_at.localeCompare(a.s.oprettet_at));
+  med.sort((a, b) => Number(b.styrke === "staerk") - Number(a.styrke === "staerk") || Number(udenKildedato(a.s)) - Number(udenKildedato(b.s)) || b.s.oprettet_at.localeCompare(a.s.oprettet_at));
   const taeller = med.map((x) => x.s);
   if (med.some((x) => x.styrke === "staerk")) return { klasse: "A", taeller };
-  const slags = new Set(med.map((x) => signalGruppe(x.s.type)));
-  return { klasse: slags.size >= 2 ? "A" : slags.size === 1 ? "B" : null, taeller };
+  // To forskellige slags giver kun A, når begge har en dateret kilde: et fund med "dato ukendt" kan højst give B.
+  const daterede = new Set(med.filter((x) => !udenKildedato(x.s)).map((x) => signalGruppe(x.s.type)));
+  return { klasse: daterede.size >= 2 ? "A" : med.length ? "B" : null, taeller };
 }
 
 export type SignalEmne = {

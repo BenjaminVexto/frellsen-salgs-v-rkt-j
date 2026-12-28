@@ -148,7 +148,7 @@ describe("Signaler: styrken beregnes i kode", () => {
     expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-05-01" }), IDAG)).toBe("staerk");
     expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2025-11-01" }), IDAG)).toBe("intet");
     expect(signalStyrke(sig({ type: "nyt_domicil", haendelse_dato: "2026-12-01", kilde_dato: "2026-05-01" }), IDAG)).toBe("intet"); // færdigt byggeri: 6 måneder
-    expect(signalStyrke(sig({ planlagt: true, kilde_dato: null }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ planlagt: true, kilde_dato: null }), IDAG)).toBe("middel"); // dato ukendt: højst middel
   });
   it("vækst kræver mindst 30 % OG mindst 10 flere; ny ansvarlig og opkøb er middel", () => {
     const v = (fra: number, til: number) => signalStyrke(sig({ type: "vaekst", data: { fra, til } }), IDAG);

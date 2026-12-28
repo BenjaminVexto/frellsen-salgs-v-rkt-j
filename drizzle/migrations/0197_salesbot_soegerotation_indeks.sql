@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS salesbot_soegerotation_emne_idx ON public.salesbot_soegerotation (emne_id);

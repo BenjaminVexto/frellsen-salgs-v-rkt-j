@@ -5383,6 +5383,7 @@ export type Database = {
           kode: string
           max_hentninger: number
           max_soegninger: number
+          max_soegninger_nat: number
           max_tokens: number
           model: string
           navn: string
@@ -5396,6 +5397,7 @@ export type Database = {
           kode: string
           max_hentninger?: number
           max_soegninger?: number
+          max_soegninger_nat?: number
           max_tokens?: number
           model: string
           navn: string
@@ -5408,6 +5410,7 @@ export type Database = {
           kode?: string
           max_hentninger?: number
           max_soegninger?: number
+          max_soegninger_nat?: number
           max_tokens?: number
           model?: string
           navn?: string
@@ -5746,7 +5749,7 @@ export type Database = {
         Row: {
           afsluttet_at: string | null
           agent_kode: string
-          assignment_id: string
+          assignment_id: string | null
           bestilt_af: string | null
           cache_read_tokens: number
           cache_write_tokens: number
@@ -5755,7 +5758,10 @@ export type Database = {
           id: string
           input_tokens: number
           kald: number
+          koersel_id: string | null
+          koersel_type: string | null
           model: string | null
+          model_valg: string | null
           nyt_oplaeg: boolean
           oprettet_at: string
           output_tokens: number
@@ -5771,7 +5777,7 @@ export type Database = {
         Insert: {
           afsluttet_at?: string | null
           agent_kode: string
-          assignment_id: string
+          assignment_id?: string | null
           bestilt_af?: string | null
           cache_read_tokens?: number
           cache_write_tokens?: number
@@ -5780,7 +5786,10 @@ export type Database = {
           id?: string
           input_tokens?: number
           kald?: number
+          koersel_id?: string | null
+          koersel_type?: string | null
           model?: string | null
+          model_valg?: string | null
           nyt_oplaeg?: boolean
           oprettet_at?: string
           output_tokens?: number
@@ -5795,7 +5804,7 @@ export type Database = {
         Update: {
           afsluttet_at?: string | null
           agent_kode?: string
-          assignment_id?: string
+          assignment_id?: string | null
           bestilt_af?: string | null
           cache_read_tokens?: number
           cache_write_tokens?: number
@@ -5804,7 +5813,10 @@ export type Database = {
           id?: string
           input_tokens?: number
           kald?: number
+          koersel_id?: string | null
+          koersel_type?: string | null
           model?: string | null
+          model_valg?: string | null
           nyt_oplaeg?: boolean
           oprettet_at?: string
           output_tokens?: number
@@ -5920,6 +5932,7 @@ export type Database = {
           data: NonNullable<Json>
           haendelse_dato: string | null
           id: string
+          job_id: string | null
           kilde: string
           kilde_dato: string | null
           kilde_url: string | null
@@ -5930,6 +5943,8 @@ export type Database = {
           planlagt: boolean | null
           tekst: string
           type: string
+          vurderet_af: string | null
+          vurderet_at: string | null
           vurdering: string
           vurdering_aarsag: string | null
         }
@@ -5940,6 +5955,7 @@ export type Database = {
           data?: NonNullable<Json>
           haendelse_dato?: string | null
           id?: string
+          job_id?: string | null
           kilde: string
           kilde_dato?: string | null
           kilde_url?: string | null
@@ -5950,6 +5966,8 @@ export type Database = {
           planlagt?: boolean | null
           tekst: string
           type: string
+          vurderet_af?: string | null
+          vurderet_at?: string | null
           vurdering?: string
           vurdering_aarsag?: string | null
         }
@@ -5959,6 +5977,7 @@ export type Database = {
           data?: NonNullable<Json>
           haendelse_dato?: string | null
           id?: string
+          job_id?: string | null
           kilde?: string
           kilde_dato?: string | null
           kilde_url?: string | null
@@ -5969,6 +5988,8 @@ export type Database = {
           planlagt?: boolean | null
           tekst?: string
           type?: string
+          vurderet_af?: string | null
+          vurderet_at?: string | null
           vurdering?: string
           vurdering_aarsag?: string | null
         }
@@ -5993,6 +6014,107 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "salgsintelligens_mersalg_v2"
             referencedColumns: ["company_id"]
+          },
+        ]
+      }
+      salesbot_soegeemne: {
+        Row: {
+          aktiv: boolean
+          id: string
+          sort: number
+          tekst: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aktiv?: boolean
+          id?: string
+          sort?: number
+          tekst: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          aktiv?: boolean
+          id?: string
+          sort?: number
+          tekst?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      salesbot_soegeomraade: {
+        Row: {
+          aktiv: boolean
+          byer: string[]
+          distrikt_id: string
+          id: string
+          sort: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aktiv?: boolean
+          byer: string[]
+          distrikt_id: string
+          id?: string
+          sort?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          aktiv?: boolean
+          byer?: string[]
+          distrikt_id?: string
+          id?: string
+          sort?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_soegeomraade_distrikt_id_fkey"
+            columns: ["distrikt_id"]
+            isOneToOne: false
+            referencedRelation: "distrikter"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      salesbot_soegerotation: {
+        Row: {
+          emne_id: string
+          omraade_id: string
+          sidst_soegt_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          emne_id: string
+          omraade_id: string
+          sidst_soegt_at?: string
+        }
+        Update: {
+          emne_id?: string
+          omraade_id?: string
+          sidst_soegt_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_soegerotation_emne_id_fkey"
+            columns: ["emne_id"]
+            isOneToOne: false
+            referencedRelation: "salesbot_soegeemne"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "salesbot_soegerotation_omraade_id_fkey"
+            columns: ["omraade_id"]
+            isOneToOne: false
+            referencedRelation: "salesbot_soegeomraade"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -8553,7 +8675,7 @@ export type Database = {
         Returns: {
           afsluttet_at: string | null
           agent_kode: string
-          assignment_id: string
+          assignment_id: string | null
           bestilt_af: string | null
           cache_read_tokens: number
           cache_write_tokens: number
@@ -8562,7 +8684,10 @@ export type Database = {
           id: string
           input_tokens: number
           kald: number
+          koersel_id: string | null
+          koersel_type: string | null
           model: string | null
+          model_valg: string | null
           nyt_oplaeg: boolean
           oprettet_at: string
           output_tokens: number
@@ -8613,9 +8738,22 @@ export type Database = {
         Args: { _job: string; _r: Json }
         Returns: undefined
       }
+      salesbot_gem_soegning: {
+        Args: { _job: string; _r: Json; _rotation: Json }
+        Returns: boolean
+      }
       salesbot_noegle_afvist: { Args: { _job: string }; Returns: undefined }
       salesbot_oversigt: { Args: Record<PropertyKey, never>; Returns: Json }
       salesbot_ryd_koe: { Args: Record<PropertyKey, never>; Returns: number }
+      salesbot_soeg_opret: {
+        Args: {
+          _bestilt_af: string
+          _job: Json
+          _koersel: string
+          _type: string
+        }
+        Returns: Json
+      }
       salg_uden_kunde: {
         Args: { _afd?: number }
         Returns: {
@@ -8674,6 +8812,8 @@ export type Database = {
       }
       show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      signal_distrikt: { Args: { _by: string; _postnr: string }; Returns: Json }
+      signal_match_kandidater: { Args: { _kerne: string }; Returns: Json }
       skm_genberegn_alt: { Args: { _afdeling_nr?: number }; Returns: number }
       snapshot_forbrug_signal: {
         Args: Record<PropertyKey, never>

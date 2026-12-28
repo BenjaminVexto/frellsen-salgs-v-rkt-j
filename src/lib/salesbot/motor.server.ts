@@ -1,7 +1,7 @@
 import { beregnPris, forbrugFraUsage, laegSammen, overPrisgraense, reservation, TOMT_FORBRUG, type Forbrug, type Modelpris } from "./pris";
 import { bygBruger, bygEmneData, bygRunde1Vaerktoejer, bygRunde2Vaerktoejer, bygRundeBruger, bygSoegeData, bygSystem, bygVaerktoejer } from "./prompt";
 import { erGodKontakt, justerSikkerhed, runde1Graense, runde2Graense, TOM_KONTAKT, vaelgKontakt } from "./runder";
-import { erBygget, formatOplaeg, kontaktSvarSchema, oplaegSvarSchema, sideSvarSchema, type Agent, type KontaktSvar, type Profil, type SideSvar } from "./typer";
+import { erEmneAgent, formatOplaeg, kontaktSvarSchema, oplaegSvarSchema, sideSvarSchema, type Agent, type KontaktSvar, type Profil, type SideSvar } from "./typer";
 
 /**
  * SalesBot-motoren. Kører ét job ad gangen og kender hverken databasen eller firmaet:
@@ -18,7 +18,7 @@ const MAX_VENT = 2; // 429/529 pr. job-kørsel
 const MAX_VENT_MS = 90_000;
 const KALD_TIMEOUT_MS = 240_000;
 
-export type Job = { id: string; agent_kode: string; assignment_id: string; nyt_oplaeg: boolean; forsoeg: number; proeve?: boolean };
+export type Job = { id: string; agent_kode: string; assignment_id: string | null; nyt_oplaeg: boolean; forsoeg: number; proeve?: boolean };
 
 export type Kontekst = {
   agent: Agent | null;
@@ -60,7 +60,7 @@ export type JobResultat = {
   prisUsd: number;
 };
 
-class JobFejl extends Error {
+export class JobFejl extends Error {
   constructor(
     message: string,
     readonly proevIgen: boolean,
@@ -68,8 +68,8 @@ class JobFejl extends Error {
     super(message);
   }
 }
-class NoegleAfvist extends Error {}
-class Stoppet extends Error {}
+export class NoegleAfvist extends Error {}
+export class Stoppet extends Error {}
 
 function ventetid(res: Response): number {
   const h = Number(res.headers.get("retry-after"));
@@ -87,6 +87,112 @@ async function apiFejltekst(res: Response): Promise<string> {
     /* intet brugbart svar */
   }
   return `API-fejl ${res.status}${detalje ? ` (${detalje.slice(0, 300)})` : ""}`;
+}
+
+export const OVER_GRAENSE_TEKST = "Prompten er større end det, modelprisen gælder for";
+export type Vaerktoejer = ReturnType<typeof bygVaerktoejer>;
+export type SpoergSvar = { input: unknown; indhold: Record<string, unknown>[]; overGraense: boolean };
+export type Spoerg = (bruger: string, v: Vaerktoejer, g: { soegninger: number; hentninger: number }, o?: { afleverTrodsGraense?: boolean }) => Promise<SpoergSvar>;
+
+/**
+ * Ét selvstændigt forløb mod Messages API (med fortsættelser og ventetid). Loft og kvote tjekkes før hvert kald.
+ * Deles af alle agenter: emne-agenterne (2 og 3) og søgningen efter nyheder (1B).
+ */
+export function lavSpoerg(a: {
+  deps: Pick<MotorDeps, "fetch" | "apiKey" | "vent"> & { db: Pick<MotorDb, "foerKald" | "efterKald"> };
+  jobId: string;
+  agent: Pick<Agent, "max_tokens">;
+  model: string;
+  pris: Modelpris | null;
+  system: string;
+  paaForbrug: (f: Forbrug, prisUsd: number) => void;
+}): Spoerg {
+  const { system, model } = a;
+  return async (bruger, v, g, o) => {
+      const alt: Record<string, unknown>[] = [];
+      const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: bruger }];
+      // Ukendt modelpris = intet kald: uden pris reserveres 0, og databasen stopper jobbet i foerKald.
+      const reserver = a.pris
+        ? reservation({ promptTegn: system.length + bruger.length, maxTokens: a.agent.max_tokens, maxSoegninger: g.soegninger, maxHentninger: g.hentninger }, a.pris)
+        : 0;
+      let fortsat = 0;
+      let ventet = 0;
+      for (;;) {
+        const grund = await a.deps.db.foerKald(a.jobId, reserver);
+        if (grund) throw new Stoppet(grund);
+        const pris = a.pris;
+        if (!pris) throw new JobFejl(`Ukendt modelpris for ${model}`, false);
+        if (!a.deps.apiKey) throw new JobFejl("API-nøglen mangler", false);
+
+        let res: Response;
+        try {
+          res = await a.deps.fetch(API_URL, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-api-key": a.deps.apiKey,
+              "anthropic-version": API_VERSION,
+              ...(v.beta ? { "anthropic-beta": v.beta } : {}),
+            },
+            body: JSON.stringify({
+              model: model,
+              max_tokens: a.agent.max_tokens,
+              system,
+              messages,
+              tools: v.tools,
+              ...(v.tool_choice ? { tool_choice: v.tool_choice } : {}),
+            }),
+            signal: AbortSignal.timeout(KALD_TIMEOUT_MS),
+          });
+        } catch (e) {
+          await a.deps.db.efterKald(a.jobId, TOMT_FORBRUG, 0);
+          throw new JobFejl(`Ingen forbindelse til API'et (${e instanceof Error ? e.name : "fejl"})`, true);
+        }
+
+        if (!res.ok) {
+          await a.deps.db.efterKald(a.jobId, TOMT_FORBRUG, 0);
+          if (res.status === 401 || res.status === 403) throw new NoegleAfvist();
+          if (res.status === 429 || res.status === 529) {
+            if (ventet >= MAX_VENT) throw new JobFejl(`API'et er optaget (${res.status})`, true);
+            ventet++;
+            await a.deps.vent(ventetid(res));
+            continue;
+          }
+          throw new JobFejl(await apiFejltekst(res), res.status >= 500);
+        }
+
+        let svar: { stop_reason?: unknown; content?: unknown; usage?: unknown };
+        try {
+          svar = (await res.json()) as typeof svar;
+        } catch {
+          await a.deps.db.efterKald(a.jobId, TOMT_FORBRUG, 0);
+          throw new JobFejl("Ulæseligt svar fra API'et", true);
+        }
+
+        // Forbruget tælles altid med – også når svaret bagefter viser sig ubrugeligt.
+        const f = forbrugFraUsage(svar.usage);
+        const p = beregnPris(f, pris);
+        a.paaForbrug(f, p);
+        await a.deps.db.efterKald(a.jobId, f, p);
+        // Over tokengrænsen: normalt en fejl. Med afleverTrodsGraense afleveres det, der er fundet, og der kaldes ikke igen.
+        const over = overPrisgraense(f, pris);
+        if (over && !o?.afleverTrodsGraense) throw new JobFejl(OVER_GRAENSE_TEKST, false);
+
+        const indhold = Array.isArray(svar.content) ? (svar.content as Record<string, unknown>[]) : [];
+        alt.push(...indhold);
+        if (svar.stop_reason === "pause_turn") {
+          if (over) throw new JobFejl(OVER_GRAENSE_TEKST, false);
+          if (fortsat >= MAX_FORTSAET) throw new JobFejl("Agenten blev ikke færdig (for mange fortsættelser)", false);
+          fortsat++;
+          messages.push({ role: "assistant", content: indhold });
+          continue;
+        }
+        if (svar.stop_reason === "max_tokens") throw new JobFejl("Svaret blev afkortet (max_tokens)", false);
+        const blok = indhold.find((b) => b["type"] === "tool_use" && b["name"] === v.aflever);
+        if (!blok) throw new JobFejl("Ugyldigt svar: agenten afleverede ikke med værktøjet", false);
+        return { input: blok["input"], indhold: alt, overGraense: over };
+      }
+  };
 }
 
 export async function koerJob(jobId: string, deps: MotorDeps): Promise<JobResultat> {
@@ -107,94 +213,18 @@ export async function koerJob(jobId: string, deps: MotorDeps): Promise<JobResult
   try {
     const k = await db.hentKontekst(job);
     const agent = k.agent;
-    if (!agent || !erBygget(agent.kode)) throw new JobFejl("Agenten er ikke bygget endnu", false);
+    // Kun emne-agenterne kører her; søgningen efter nyheder (1B) har sin egen kørsel i soeg-motor.server.ts.
+    if (!agent || !erEmneAgent(agent.kode) || !job.assignment_id) throw new JobFejl("Agenten er ikke bygget endnu", false);
     if (!k.profil) throw new JobFejl("Der er ingen aktiv profil", false);
     if (!k.virksomhed || !k.emne) throw new JobFejl("Emnet findes ikke længere", false);
 
     const system = bygSystem(agent, k.profil);
 
-    /** Ét selvstændigt forløb mod Messages API (med fortsættelser og ventetid). Loft og kvote tjekkes før hvert kald. */
-    const spoerg = async (bruger: string, v: ReturnType<typeof bygVaerktoejer>, g: { soegninger: number; hentninger: number }): Promise<unknown> => {
-      const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: bruger }];
-      // Ukendt modelpris = intet kald: uden pris reserveres 0, og databasen stopper jobbet i foerKald.
-      const reserver = k.pris
-        ? reservation({ promptTegn: system.length + bruger.length, maxTokens: agent.max_tokens, maxSoegninger: g.soegninger, maxHentninger: g.hentninger }, k.pris)
-        : 0;
-      let fortsat = 0;
-      let ventet = 0;
-      for (;;) {
-        const grund = await db.foerKald(job.id, reserver);
-        if (grund) throw new Stoppet(grund);
-        const pris = k.pris;
-        if (!pris) throw new JobFejl(`Ukendt modelpris for ${agent.model}`, false);
-        if (!deps.apiKey) throw new JobFejl("API-nøglen mangler", false);
-
-        let res: Response;
-        try {
-          res = await deps.fetch(API_URL, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "x-api-key": deps.apiKey,
-              "anthropic-version": API_VERSION,
-              ...(v.beta ? { "anthropic-beta": v.beta } : {}),
-            },
-            body: JSON.stringify({
-              model: agent.model,
-              max_tokens: agent.max_tokens,
-              system,
-              messages,
-              tools: v.tools,
-              ...(v.tool_choice ? { tool_choice: v.tool_choice } : {}),
-            }),
-            signal: AbortSignal.timeout(KALD_TIMEOUT_MS),
-          });
-        } catch (e) {
-          await db.efterKald(job.id, TOMT_FORBRUG, 0);
-          throw new JobFejl(`Ingen forbindelse til API'et (${e instanceof Error ? e.name : "fejl"})`, true);
-        }
-
-        if (!res.ok) {
-          await db.efterKald(job.id, TOMT_FORBRUG, 0);
-          if (res.status === 401 || res.status === 403) throw new NoegleAfvist();
-          if (res.status === 429 || res.status === 529) {
-            if (ventet >= MAX_VENT) throw new JobFejl(`API'et er optaget (${res.status})`, true);
-            ventet++;
-            await deps.vent(ventetid(res));
-            continue;
-          }
-          throw new JobFejl(await apiFejltekst(res), res.status >= 500);
-        }
-
-        let svar: { stop_reason?: unknown; content?: unknown; usage?: unknown };
-        try {
-          svar = (await res.json()) as typeof svar;
-        } catch {
-          await db.efterKald(job.id, TOMT_FORBRUG, 0);
-          throw new JobFejl("Ulæseligt svar fra API'et", true);
-        }
-
-        // Forbruget tælles altid med – også når svaret bagefter viser sig ubrugeligt.
-        const f = forbrugFraUsage(svar.usage);
-        const p = beregnPris(f, pris);
-        forbrug = laegSammen(forbrug, f);
-        prisUsd += p;
-        await db.efterKald(job.id, f, p);
-        if (overPrisgraense(f, pris)) throw new JobFejl("Prompten er større end det, modelprisen gælder for", false);
-
-        const indhold = Array.isArray(svar.content) ? (svar.content as Record<string, unknown>[]) : [];
-        if (svar.stop_reason === "pause_turn") {
-          if (fortsat >= MAX_FORTSAET) throw new JobFejl("Agenten blev ikke færdig (for mange fortsættelser)", false);
-          fortsat++;
-          messages.push({ role: "assistant", content: indhold });
-          continue;
-        }
-        if (svar.stop_reason === "max_tokens") throw new JobFejl("Svaret blev afkortet (max_tokens)", false);
-        const blok = indhold.find((b) => b["type"] === "tool_use" && b["name"] === v.aflever);
-        if (!blok) throw new JobFejl("Ugyldigt svar: agenten afleverede ikke med værktøjet", false);
-        return blok["input"];
-      }
-    };
+    const spoergAlt = lavSpoerg({
+      deps, jobId: job.id, agent, model: agent.model, pris: k.pris, system,
+      paaForbrug: (f, p) => { forbrug = laegSammen(forbrug, f); prisUsd += p; },
+    });
+    const spoerg = async (bruger: string, v: Vaerktoejer, g: { soegninger: number; hentninger: number }): Promise<unknown> => (await spoergAlt(bruger, v, g)).input;
 
     if (agent.kode === "2") {
       const proeve = job.proeve === true;
