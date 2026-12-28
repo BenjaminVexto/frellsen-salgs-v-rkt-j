@@ -16,6 +16,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ChevronDown, Loader2 } from "lucide-react";
 import { gemSalesbotAgent, gemSalesbotIndstillinger, gemSalesbotProfil, hentSalesbot } from "@/lib/salesbot.functions";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { findModel, gyldigModel, modelOverskrift, type ModelValg } from "@/lib/salesbot-modeller";
 import { JOB_STATUS_TEKST, type JobStatus } from "@/lib/salesbot/typer";
 
 export const Route = createFileRoute("/_authenticated/admin/salesbot")({
@@ -78,7 +80,7 @@ function SalesbotSide() {
           <Card className="p-4">
             <h2 className="font-semibold mb-3">Agenter</h2>
             <div className="space-y-3">
-              {q.data.agenter.map((a) => <AgentKort key={a.kode} a={a} />)}
+              {q.data.agenter.map((a) => <AgentKort key={a.kode} a={a} modeller={q.data.modeller} />)}
             </div>
           </Card>
           <ProfilKort d={q.data} />
@@ -172,15 +174,16 @@ function Hovedkort({ d }: { d: Data }) {
   );
 }
 
-function AgentKort({ a }: { a: AgentRaekke }) {
+function AgentKort({ a, modeller }: { a: AgentRaekke; modeller: ModelValg[] }) {
   const { gem, gemmer } = useGem(useServerFn(gemSalesbotAgent));
   const [f, setF] = useState({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
   useEffect(() => {
     setF({ model: a.model, soeg: String(a.max_soegninger), hent: String(a.max_hentninger), tokens: String(a.max_tokens), instruks: a.instruks });
   }, [a.model, a.max_soegninger, a.max_hentninger, a.max_tokens, a.instruks]);
   const tal = { soeg: Number(f.soeg), hent: Number(f.hent), tokens: Number(f.tokens) };
+  const valgt = findModel(modeller, f.model);
   const gyldig =
-    f.model.trim().length > 0 &&
+    gyldigModel(modeller, f.model) &&
     Number.isInteger(tal.soeg) && tal.soeg >= 0 && tal.soeg <= 20 &&
     Number.isInteger(tal.hent) && tal.hent >= 0 && tal.hent <= 20 &&
     Number.isInteger(tal.tokens) && tal.tokens >= 100 && tal.tokens <= 16000;
@@ -194,7 +197,7 @@ function AgentKort({ a }: { a: AgentRaekke }) {
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
             <span className="block truncate text-xs text-muted-foreground">
-              {a.bygget ? `${a.model} · ${a.max_soegninger} søgninger · ${a.max_hentninger} hentninger` : "Ikke bygget endnu"}
+              {a.bygget ? `${modelOverskrift(modeller, a.model)} · ${a.max_soegninger} søgninger · ${a.max_hentninger} hentninger` : "Ikke bygget endnu"}
             </span>
           </span>
         </CollapsibleTrigger>
@@ -212,7 +215,21 @@ function AgentKort({ a }: { a: AgentRaekke }) {
         <div className="flex flex-wrap gap-3">
           <div>
             <Label htmlFor={`m-${a.kode}`} className="text-xs">Model</Label>
-            <Input id={`m-${a.kode}`} className="w-[220px]" value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} />
+            <Select value={valgt ? valgt.id : ""} onValueChange={(v) => setF({ ...f, model: v })}>
+              <SelectTrigger id={`m-${a.kode}`} className="w-[min(100%,380px)] min-w-[240px]" aria-invalid={!valgt} aria-describedby={`mh-${a.kode}`}>
+                <SelectValue placeholder="Ukendt model" />
+              </SelectTrigger>
+              <SelectContent>
+                {modeller.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>{m.tekst}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <div id={`mh-${a.kode}`} className="mt-1 max-w-[380px] text-xs text-muted-foreground">
+              <p>{valgt ? valgt.id : f.model.trim()}</p>
+              {!valgt && <p className="text-destructive">Den gemte model er ikke på listen. Vælg en gyldig model, før agenten kan gemmes.</p>}
+              {valgt?.hjaelp && <p>{valgt.hjaelp}</p>}
+            </div>
           </div>
           <div>
             <Label htmlFor={`s-${a.kode}`} className="text-xs">Højst søgninger</Label>

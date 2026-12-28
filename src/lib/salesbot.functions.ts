@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { AGENT_KODER, erBygget, resultatTekst } from "@/lib/salesbot/typer";
+import { gyldigModel, modelValg, type ModelprisRaekke } from "@/lib/salesbot-modeller";
 
 /** SalesBot – serverfunktioner. Kun admin; læsning og ændringer sker med brugerens egen adgang (RLS). */
 
@@ -14,6 +15,13 @@ async function kraevAdmin(sb: any, userId: string) {
 const fejl = (e: { message: string } | null) => {
   if (e) throw new Error(e.message);
 };
+
+/** De modeller, en agent kan bruge: kun dem med pris i salesbot_modelpriser. */
+async function hentModelValg(sb: any) {
+  const { data, error } = await sb.from("salesbot_modelpriser").select("model, input_usd, output_usd, max_prompt_tokens");
+  fejl(error);
+  return modelValg((data ?? []) as ModelprisRaekke[]);
+}
 
 export type SalesbotJobLinje = {
   id: string;
@@ -38,7 +46,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     await kraevAdmin(sb, context.userId);
-    const [ind, profil, agenter, oversigt, job] = await Promise.all([
+    const [ind, profil, agenter, oversigt, job, modeller] = await Promise.all([
       sb.from("salesbot_indstillinger").select("aktiv, maanedsloft_usd, max_emner_pr_doegn, liste_id, stop_aarsag").maybeSingle(),
       sb.from("salesbot_profil").select("id, firma, maalgruppe, roller, budskaber, maa_ikke_loves, tone, naeste_skridt, afsender").eq("aktiv", true).maybeSingle(),
       sb.from("salesbot_agenter").select("kode, navn, instruks, model, max_soegninger, max_hentninger, max_tokens, aktiv").order("kode"),
@@ -48,6 +56,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
         .select("id, agent_kode, assignment_id, status, fejltekst, model, pris_usd, soegninger, input_tokens, output_tokens, oprettet_at, afsluttet_at, resultat")
         .order("oprettet_at", { ascending: false })
         .limit(50),
+      hentModelValg(sb),
     ]);
     for (const r of [ind, profil, agenter, oversigt, job]) fejl(r.error);
 
@@ -92,6 +101,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
         aktiv: !!a.aktiv,
         bygget: erBygget(a.kode),
       })),
+      modeller,
       forbrug_usd: Number(o["forbrug_usd"] ?? 0),
       reserveret_usd: Number(o["reserveret_usd"] ?? 0),
       emner_i_dag: Number(o["emner_i_dag"] ?? 0),
@@ -159,6 +169,8 @@ export const gemSalesbotAgent = createServerFn({ method: "POST" })
     await kraevAdmin(sb, context.userId);
     const { kode, ...felter } = data;
     if (felter.aktiv && !erBygget(kode)) throw new Error("Agenten er ikke bygget endnu");
+    // En agent kan kun få en model, der står i salesbot_modelpriser med pris.
+    if (felter.model !== undefined && !gyldigModel(await hentModelValg(sb), felter.model)) throw new Error("Modellen findes ikke på listen over modeller med pris. Vælg en gyldig model.");
     if (Object.keys(felter).length === 0) return { ok: true };
     const { data: r, error } = await sb.from("salesbot_agenter").update(felter).eq("kode", kode).select("kode");
     fejl(error);
