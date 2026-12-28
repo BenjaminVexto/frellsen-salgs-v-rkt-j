@@ -9,6 +9,12 @@
  * af 200 indtil vi får færre end 200 hits — med et loft på from=2000.
  */
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { beskaeftigelse, parseIntervalKode, senesteFlytning, startdato } from "@/lib/cvr-penhed-felter";
+
+export { parseIntervalKode };
+
+const CVR_VIRKSOMHED_URL =
+  "http://distribution.virk.dk/cvr-permanent/virksomhed/_search";
 
 const CVR_PENHED_URL =
   "http://distribution.virk.dk/cvr-permanent/produktionsenhed/_search";
@@ -47,46 +53,15 @@ type PenhedRow = {
   ansatte_praecis: number | null;
   ansatte_estimat: number | null;
   beskaeftigelse_periode: string | null;
+  ansatte_serie: string | null;
+  ansatte_foer: number | null;
+  ansatte_foer_interval: string | null;
+  ansatte_foer_periode: string | null;
+  startdato: string | null;
+  flyttet_dato: string | null;
+  reklamebeskyttet: boolean | null;
+  reklame_tjekket_at: string | null;
 };
-
-/** "ANTAL_10_19" -> {label "10-19", lo 10, hi 19}; åbne intervaller -> "1000+" */
-export function parseIntervalKode(kode: string | null | undefined) {
-  if (!kode) return null;
-  const m = String(kode).match(/(\d+)\D+(\d+)/);
-  if (!m) {
-    const one = String(kode).match(/(\d+)/);
-    if (!one) return null;
-    const lo = parseInt(one[1], 10);
-    return { label: `${lo}+`, lo, hi: null as number | null };
-  }
-  const lo = parseInt(m[1], 10);
-  const hi = parseInt(m[2], 10);
-  if (hi >= 99999) return { label: `${lo}+`, lo, hi: null as number | null };
-  return { label: lo === hi ? String(lo) : `${lo}-${hi}`, lo, hi };
-}
-
-function pickBeskaeftigelse(p: any) {
-  const cands: { key: string; periode: string; e: any }[] = [];
-  for (const e of [...(p?.maanedsbeskaeftigelse ?? []), ...(p?.erstMaanedsbeskaeftigelse ?? [])])
-    cands.push({ key: `${e.aar}-${String(e.maaned).padStart(2, "0")}`, periode: `${e.aar}-${String(e.maaned).padStart(2, "0")}`, e });
-  for (const e of p?.kvartalsbeskaeftigelse ?? [])
-    cands.push({ key: `${e.aar}-${String((e.kvartal ?? 1) * 3).padStart(2, "0")}`, periode: `${e.aar}-K${e.kvartal}`, e });
-  for (const e of p?.aarsbeskaeftigelse ?? [])
-    cands.push({ key: `${e.aar}-12`, periode: String(e.aar), e });
-  if (!cands.length) return { ansatte_interval: null, ansatte_praecis: null, ansatte_estimat: null, beskaeftigelse_periode: null };
-  cands.sort((a, b) => b.key.localeCompare(a.key));
-  const { e, periode } = cands[0];
-  const praecis = e?.antalAnsatte != null ? Math.round(Number(e.antalAnsatte)) : null;
-  const iv = parseIntervalKode(e?.intervalKodeAntalAnsatte);
-  let estimat: number | null = praecis;
-  if (estimat == null && iv) estimat = iv.hi == null ? iv.lo : Math.round((iv.lo + iv.hi) / 2);
-  return {
-    ansatte_interval: iv?.label ?? null,
-    ansatte_praecis: praecis,
-    ansatte_estimat: estimat,
-    beskaeftigelse_periode: periode,
-  };
-}
 
 function mapPenhed(p: any, syncedAt: string): PenhedRow | null {
   const pNumber = p?.pNummer != null ? String(p.pNummer) : "";
@@ -123,8 +98,51 @@ function mapPenhed(p: any, syncedAt: string): PenhedRow | null {
     status: p?.produktionsEnhedMetadata?.sammensatStatus ?? null,
     is_active: true,
     synced_at: syncedAt,
-    ...pickBeskaeftigelse(p),
+    ...beskaeftigelse(p),
+    startdato: startdato(p?.livsforloeb),
+    flyttet_dato: senesteFlytning(p?.beliggenhedsadresse),
+    // CVR har reklamebeskyttelse både på P-enheden (her) og på virksomheden (gemmes pr. CVR i cvr_penhed_sync_status).
+    reklamebeskyttet: typeof p?.reklamebeskyttet === "boolean" ? p.reklamebeskyttet : null,
+    reklame_tjekket_at: typeof p?.reklamebeskyttet === "boolean" ? syncedAt : null,
   };
+}
+
+/**
+ * Virksomhedens egne oplysninger pr. CVR: reklamebeskyttelse, status og hovedbranche.
+ * En fejl her må aldrig vælte synkroniseringen af P-enhederne: felterne bliver da stående som "ikke tjekket".
+ */
+async function gemVirksomhedsfelter(cvrInts: number[], auth: string, tjekket: string): Promise<void> {
+  try {
+    const res = await fetch(CVR_VIRKSOMHED_URL, {
+      method: "POST",
+      headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        _source: [
+          "Vrvirksomhed.cvrNummer",
+          "Vrvirksomhed.reklamebeskyttet",
+          "Vrvirksomhed.virksomhedMetadata.sammensatStatus",
+          "Vrvirksomhed.virksomhedMetadata.nyesteHovedbranche.branchekode",
+        ],
+        query: { terms: { "Vrvirksomhed.cvrNummer": cvrInts } },
+        size: cvrInts.length,
+      }),
+    });
+    if (!res.ok) return;
+    const json: any = await res.json();
+    const rows = ((json?.hits?.hits ?? []) as any[])
+      .map((h) => h?._source?.Vrvirksomhed)
+      .filter((v) => v?.cvrNummer != null)
+      .map((v) => ({
+        cvr: String(v.cvrNummer).padStart(8, "0"),
+        reklamebeskyttet: typeof v.reklamebeskyttet === "boolean" ? v.reklamebeskyttet : null,
+        reklame_tjekket_at: typeof v.reklamebeskyttet === "boolean" ? tjekket : null,
+        cvr_status: v.virksomhedMetadata?.sammensatStatus ?? null,
+        branchekode: v.virksomhedMetadata?.nyesteHovedbranche?.branchekode != null ? String(v.virksomhedMetadata.nyesteHovedbranche.branchekode) : null,
+      }));
+    if (rows.length) await supabaseAdmin.from("cvr_penhed_sync_status").upsert(rows as any, { onConflict: "cvr" });
+  } catch {
+    // Bevidst tavs: se kommentaren ovenfor.
+  }
 }
 
 export async function syncPenhederByCvrs(
@@ -163,6 +181,8 @@ export async function syncPenhederByCvrs(
           "VrproduktionsEnhed.navne",
           "VrproduktionsEnhed.beliggenhedsadresse",
           "VrproduktionsEnhed.hovedbranche",
+          "VrproduktionsEnhed.livsforloeb",
+          "VrproduktionsEnhed.reklamebeskyttet",
           "VrproduktionsEnhed.aarsbeskaeftigelse",
           "VrproduktionsEnhed.kvartalsbeskaeftigelse",
           "VrproduktionsEnhed.maanedsbeskaeftigelse",
@@ -245,6 +265,7 @@ export async function syncPenhederByCvrs(
     const { error: deErr } = await deactivate;
     if (deErr) return { synced, perCvr, error: `Deaktivering fejl: ${deErr.message}` };
     for (const [c, n] of sliceCounts) perCvr[c] = n;
+    await gemVirksomhedsfelter(cvrInts, auth, syncedAt);
   }
 
   // Auto-kobling (kun entydige match; manuelle/afviste røres aldrig)

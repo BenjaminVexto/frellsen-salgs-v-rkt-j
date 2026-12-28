@@ -92,7 +92,9 @@ function SalesbotSide() {
           <Card className="p-4">
             <h2 className="font-semibold mb-3">Agenter</h2>
             <div className="space-y-3">
-              {q.data.agenter.map((a) => <AgentKort key={a.kode} a={a} modeller={q.data.modeller} visModeller={visModeller} />)}
+              {q.data.agenter.map((a) => a.kode_agent
+                ? <KodeAgentKort key={a.kode} a={a} />
+                : <AgentKort key={a.kode} a={a} modeller={q.data.modeller} visModeller={visModeller} />)}
             </div>
           </Card>
           <Logkort d={q.data} />
@@ -184,6 +186,31 @@ function Hovedkort({ d }: { d: Data }) {
         </Button>
       </div>
     </Card>
+  );
+}
+
+/** Agent i ren kode (1A): ingen model, ingen kald. Kun afbryder og link til siden, hvor forslagene godkendes. */
+function KodeAgentKort({ a }: { a: AgentRaekke }) {
+  const { gem, gemmer } = useGem(useServerFn(gemSalesbotAgent));
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border p-3">
+      <div className="min-w-0">
+        <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
+        <span className="block text-xs text-muted-foreground">
+          Ren kode: ingen kald til Claude, 0 USD. Foreslår emner mandag kl. 06, når den er tændt.{" "}
+          <Link to="/admin/ugens-emner" className="text-primary underline underline-offset-2">Ugens emner</Link>
+        </span>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <span className="text-xs text-muted-foreground">{a.aktiv ? "Tændt" : "Slukket"}</span>
+        <Switch
+          aria-label={`Tænd eller sluk agent ${a.kode}`}
+          checked={a.aktiv}
+          disabled={gemmer}
+          onCheckedChange={(v) => void gem({ kode: a.kode as "2", aktiv: v }, `Agent ${a.kode} er ${v ? "tændt" : "slukket"}`)}
+        />
+      </div>
+    </div>
   );
 }
 

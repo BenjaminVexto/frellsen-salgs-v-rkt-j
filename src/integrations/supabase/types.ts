@@ -1973,31 +1973,43 @@ export type Database = {
       cvr_penhed_sync_status: {
         Row: {
           antal_penheder: number | null
+          branchekode: string | null
           created_at: string
           cvr: string
+          cvr_status: string | null
           last_error: string | null
           last_status: string | null
           last_synced_at: string | null
           prioritet_override_at: string | null
+          reklame_tjekket_at: string | null
+          reklamebeskyttet: boolean | null
         }
         ComputedFields: never
         Insert: {
           antal_penheder?: number | null
+          branchekode?: string | null
           created_at?: string
           cvr: string
+          cvr_status?: string | null
           last_error?: string | null
           last_status?: string | null
           last_synced_at?: string | null
           prioritet_override_at?: string | null
+          reklame_tjekket_at?: string | null
+          reklamebeskyttet?: boolean | null
         }
         Update: {
           antal_penheder?: number | null
+          branchekode?: string | null
           created_at?: string
           cvr?: string
+          cvr_status?: string | null
           last_error?: string | null
           last_status?: string | null
           last_synced_at?: string | null
           prioritet_override_at?: string | null
+          reklame_tjekket_at?: string | null
+          reklamebeskyttet?: boolean | null
         }
         Relationships: []
       }
@@ -2005,15 +2017,23 @@ export type Database = {
         Row: {
           address: string | null
           ansatte_estimat: number | null
+          ansatte_foer: number | null
+          ansatte_foer_interval: string | null
+          ansatte_foer_periode: string | null
           ansatte_interval: string | null
           ansatte_praecis: number | null
+          ansatte_serie: string | null
           beskaeftigelse_periode: string | null
           branch_code: string | null
           city: string | null
           cvr: string
+          flyttet_dato: string | null
           is_active: boolean
           name: string | null
           p_number: string
+          reklame_tjekket_at: string | null
+          reklamebeskyttet: boolean | null
+          startdato: string | null
           status: string | null
           synced_at: string
           zip: string | null
@@ -2022,15 +2042,23 @@ export type Database = {
         Insert: {
           address?: string | null
           ansatte_estimat?: number | null
+          ansatte_foer?: number | null
+          ansatte_foer_interval?: string | null
+          ansatte_foer_periode?: string | null
           ansatte_interval?: string | null
           ansatte_praecis?: number | null
+          ansatte_serie?: string | null
           beskaeftigelse_periode?: string | null
           branch_code?: string | null
           city?: string | null
           cvr: string
+          flyttet_dato?: string | null
           is_active?: boolean
           name?: string | null
           p_number: string
+          reklame_tjekket_at?: string | null
+          reklamebeskyttet?: boolean | null
+          startdato?: string | null
           status?: string | null
           synced_at?: string
           zip?: string | null
@@ -2038,15 +2066,23 @@ export type Database = {
         Update: {
           address?: string | null
           ansatte_estimat?: number | null
+          ansatte_foer?: number | null
+          ansatte_foer_interval?: string | null
+          ansatte_foer_periode?: string | null
           ansatte_interval?: string | null
           ansatte_praecis?: number | null
+          ansatte_serie?: string | null
           beskaeftigelse_periode?: string | null
           branch_code?: string | null
           city?: string | null
           cvr?: string
+          flyttet_dato?: string | null
           is_active?: boolean
           name?: string | null
           p_number?: string
+          reklame_tjekket_at?: string | null
+          reklamebeskyttet?: boolean | null
+          startdato?: string | null
           status?: string | null
           synced_at?: string
           zip?: string | null
@@ -5165,9 +5201,175 @@ export type Database = {
         }
         Relationships: []
       }
+      salesbot_brancheregel: {
+        Row: {
+          aktiv: boolean
+          created_at: string
+          handling: string
+          id: string
+          maerke: string | null
+          note: string | null
+          type: string
+          updated_by: string | null
+          vaerdi: string
+        }
+        ComputedFields: never
+        Insert: {
+          aktiv?: boolean
+          created_at?: string
+          handling: string
+          id?: string
+          maerke?: string | null
+          note?: string | null
+          type: string
+          updated_by?: string | null
+          vaerdi: string
+        }
+        Update: {
+          aktiv?: boolean
+          created_at?: string
+          handling?: string
+          id?: string
+          maerke?: string | null
+          note?: string | null
+          type?: string
+          updated_by?: string | null
+          vaerdi?: string
+        }
+        Relationships: []
+      }
+      salesbot_emneforslag: {
+        Row: {
+          aarsag: string | null
+          adresse: string | null
+          advarsler: string[]
+          ansatte: number | null
+          ansatte_tekst: string
+          begrundelse: string
+          behandlet_af: string | null
+          behandlet_at: string | null
+          branchekode: string | null
+          by: string | null
+          company_id: string | null
+          cvr: string
+          distrikt_id: string
+          distrikt_navn: string | null
+          id: string
+          maerker: string[]
+          navn: string
+          oprettet_at: string
+          p_nummer: string
+          postnr: string | null
+          raekke: number
+          reklame: string
+          ringeliste: string | null
+          saelger_user_id: string | null
+          status: string
+          trin: number
+          uge: string
+        }
+        ComputedFields: never
+        Insert: {
+          aarsag?: string | null
+          adresse?: string | null
+          advarsler?: string[]
+          ansatte?: number | null
+          ansatte_tekst?: string
+          begrundelse: string
+          behandlet_af?: string | null
+          behandlet_at?: string | null
+          branchekode?: string | null
+          by?: string | null
+          company_id?: string | null
+          cvr: string
+          distrikt_id: string
+          distrikt_navn?: string | null
+          id?: string
+          maerker?: string[]
+          navn: string
+          oprettet_at?: string
+          p_nummer: string
+          postnr?: string | null
+          raekke?: number
+          reklame?: string
+          ringeliste?: string | null
+          saelger_user_id?: string | null
+          status?: string
+          trin: number
+          uge: string
+        }
+        Update: {
+          aarsag?: string | null
+          adresse?: string | null
+          advarsler?: string[]
+          ansatte?: number | null
+          ansatte_tekst?: string
+          begrundelse?: string
+          behandlet_af?: string | null
+          behandlet_at?: string | null
+          branchekode?: string | null
+          by?: string | null
+          company_id?: string | null
+          cvr?: string
+          distrikt_id?: string
+          distrikt_navn?: string | null
+          id?: string
+          maerker?: string[]
+          navn?: string
+          oprettet_at?: string
+          p_nummer?: string
+          postnr?: string | null
+          raekke?: number
+          reklame?: string
+          ringeliste?: string | null
+          saelger_user_id?: string | null
+          status?: string
+          trin?: number
+          uge?: string
+        }
+        Relationships: []
+      }
+      salesbot_emnekoersel: {
+        Row: {
+          foreslaaet: number
+          frafald: NonNullable<Json>
+          id: string
+          kilde: string
+          oprettet_at: string
+          regler: NonNullable<Json>
+          startet_af: string | null
+          uge: string
+          vurderet: number
+        }
+        ComputedFields: never
+        Insert: {
+          foreslaaet?: number
+          frafald?: NonNullable<Json>
+          id?: string
+          kilde: string
+          oprettet_at?: string
+          regler?: NonNullable<Json>
+          startet_af?: string | null
+          uge: string
+          vurderet?: number
+        }
+        Update: {
+          foreslaaet?: number
+          frafald?: NonNullable<Json>
+          id?: string
+          kilde?: string
+          oprettet_at?: string
+          regler?: NonNullable<Json>
+          startet_af?: string | null
+          uge?: string
+          vurderet?: number
+        }
+        Relationships: []
+      }
       salesbot_indstillinger: {
         Row: {
           aktiv: boolean
+          emne_sync_fra: string | null
           id: boolean
           liste_id: string | null
           maanedsloft_usd: number
@@ -5181,6 +5383,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           aktiv?: boolean
+          emne_sync_fra?: string | null
           id?: boolean
           liste_id?: string | null
           maanedsloft_usd?: number
@@ -5193,6 +5396,7 @@ export type Database = {
         }
         Update: {
           aktiv?: boolean
+          emne_sync_fra?: string | null
           id?: boolean
           liste_id?: string | null
           maanedsloft_usd?: number
@@ -6337,6 +6541,10 @@ export type Database = {
       _udfald_tekst: {
         Args: { _aarsag: string; _note: string; _udfald: string }
         Returns: string
+      }
+      _ugens_emner_adgang: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
       }
       _ugens_fem_version: { Args: { _saelger: string }; Returns: string }
       addr_base: { Args: { _addr: string }; Returns: string }
@@ -8016,6 +8224,25 @@ export type Database = {
         Returns: string
       }
       udstyr_type_tekst: { Args: { _t: string }; Returns: string }
+      ugens_emner_gem: {
+        Args: {
+          _erstat: boolean
+          _koersel: Json
+          _maks: number
+          _raekker: Json
+          _uge: string
+        }
+        Returns: number
+      }
+      ugens_emner_grundlag: { Args: Record<PropertyKey, never>; Returns: Json }
+      ugens_emner_virksomhed: {
+        Args: { _forslag: string; _opret: boolean }
+        Returns: {
+          company_id: string
+          oprettet: boolean
+          soester_id: string
+        }[]
+      }
       ugens_fem_anvend: {
         Args: { _forventet: string; _plan: Json; _saelger: string }
         Returns: boolean

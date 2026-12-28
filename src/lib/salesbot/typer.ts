@@ -7,6 +7,10 @@ export type AgentKode = (typeof AGENT_KODER)[number];
 /** Agenter, motoren kan køre. De øvrige findes kun som slukkede rækker. */
 export const BYGGEDE_AGENTER: readonly AgentKode[] = ["2", "3"];
 export const erBygget = (kode: string): boolean => (BYGGEDE_AGENTER as readonly string[]).includes(kode);
+/** Agenter i ren kode: ingen model, ingen kald, 0 USD. De kan tændes og slukkes, men køres aldrig af motoren. */
+export const KODE_AGENTER: readonly AgentKode[] = ["1A"];
+export const erKodeAgent = (kode: string): boolean => (KODE_AGENTER as readonly string[]).includes(kode);
+export const kanTaendes = (kode: string): boolean => erBygget(kode) || erKodeAgent(kode);
 
 export type JobStatus = "koe" | "koerer" | "faerdig" | "fejl" | "stoppet";
 export const JOB_STATUS_TEKST: Record<JobStatus, string> = {

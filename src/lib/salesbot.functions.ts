@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
-import { AGENT_KODER, erBygget, resultatDetaljer, resultatTekst, type ResultatDetaljer } from "@/lib/salesbot/typer";
+import { AGENT_KODER, erBygget, erKodeAgent, kanTaendes, resultatDetaljer, resultatTekst, type ResultatDetaljer } from "@/lib/salesbot/typer";
 import { agentModelStatus, maaFaaPris, prisFejl, MODEL_STATUS_TEKST, type ApiModel, type ModelprisRaekke } from "@/lib/salesbot-modeller";
 import { modeloversigt, type ModelDb } from "@/lib/salesbot/modeller.server";
 
@@ -136,6 +136,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
         max_tokens: Number(a.max_tokens),
         aktiv: !!a.aktiv,
         bygget: erBygget(a.kode),
+        kode_agent: erKodeAgent(a.kode),
       })),
       modeller,
       forbrug_usd: Number(o["forbrug_usd"] ?? 0),
@@ -206,7 +207,7 @@ export const gemSalesbotAgent = createServerFn({ method: "POST" })
     const sb = context.supabase as any;
     await kraevAdmin(sb, context.userId);
     const { kode, ...felter } = data;
-    if (felter.aktiv && !erBygget(kode)) throw new Error("Agenten er ikke bygget endnu");
+    if (felter.aktiv && !kanTaendes(kode)) throw new Error("Agenten er ikke bygget endnu");
     // En agent kan kun få en model, der er klar til brug: har pris og findes (når listen er kendt) i Models API.
     if (felter.model !== undefined) {
       const status = agentModelStatus(await modeloversigt(modelDep(sb, context.userId), "aldrig"), felter.model);
