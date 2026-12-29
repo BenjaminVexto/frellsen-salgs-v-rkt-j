@@ -166,6 +166,8 @@ export type KamKundeRaa = {
   niveau: "cvr" | "konto"; noegle: string; konto_id: string | null; navn: string; bynavn: string | null;
   /** Reglens årsag (Kæde/koncern, Kantine, Indkøbsforening, Flere afdelinger, Over 500.000 kr.) eller null. */
   aarsag: string | null; offentlig: boolean; oms: number; saelgere: string[];
+  /** Navnet i CVR-registret (kun på niveau cvr). */
+  cvr_navn?: string | null;
   konti: { s1: string | null; s2: string | null; s3: string | null }[];
   har_raekke: boolean; kam_user_id: string | null; ingen_kam: boolean; sat_af_os: boolean;
 };
@@ -174,7 +176,19 @@ export type KamKundeKilde = "auto" | "os" | "aftale";
 export type KamKundeLinje = {
   niveau: "cvr" | "konto"; noegle: string; konto_id: string | null; navn: string; by: string | null;
   kam_id: string | null; uden_kam: boolean; aarsag: string; kilde: KamKundeKilde; saelgere: string[]; oms: number;
+  /** CVR-registrets navn, kun når det reelt afviger fra kundenavnet. */
+  cvr_navn: string | null;
 };
+
+export const LAAST_UDEN_KAM = "Låst uden KAM";
+const SELSKABSFORM = new Set(["as", "aps", "is", "ks", "ps", "ivs", "amba", "smba", "fmba"]);
+const navneKerne = (v: string) =>
+  v.toLowerCase().split(/\s+/).map((o) => o.replace(/[^\p{L}\p{N}]/gu, "")).filter((o) => o && !SELSKABSFORM.has(o)).join(" ");
+/** CVR-navnet, når det reelt afviger fra kundenavnet – uden hensyn til store/små bogstaver, tegnsætning og selskabsform. */
+export function afvigendeCvrNavn(navn: string, cvrNavn: string | null | undefined): string | null {
+  const c = (cvrNavn ?? "").trim();
+  return c && navneKerne(c) !== navneKerne(navn) ? c : null;
+}
 
 const aftaleNavn = (tekst: string | null, niveau: "KP1" | "KP2") => tekst?.match(/\[\s*(.+?)\s*\]/)?.[1] ?? `${niveau} ${kpKode(tekst) ?? ""}`.trim();
 
@@ -185,9 +199,9 @@ const aftaleNavn = (tekst: string | null, niveau: "KP1" | "KP2") => tekst?.match
 export function kamKundeLinjer(raa: KamKundeRaa[], aftaler: AftaleKam[], grupper: KamRaekke[]): KamKundeLinje[] {
   const ud: KamKundeLinje[] = [];
   for (const r of raa) {
-    const faelles = { niveau: r.niveau, noegle: r.noegle, konto_id: r.konto_id, navn: r.navn, by: r.bynavn, saelgere: r.saelgere ?? [], oms: Number(r.oms) || 0 };
+    const faelles = { niveau: r.niveau, noegle: r.noegle, konto_id: r.konto_id, navn: r.navn, by: r.bynavn, saelgere: r.saelgere ?? [], oms: Number(r.oms) || 0, cvr_navn: afvigendeCvrNavn(r.navn, r.cvr_navn) };
     if (r.har_raekke) {
-      ud.push({ ...faelles, kam_id: r.ingen_kam ? null : r.kam_user_id, uden_kam: r.ingen_kam, aarsag: r.aarsag ?? "", kilde: r.sat_af_os ? "os" : "auto" });
+      ud.push({ ...faelles, kam_id: r.ingen_kam ? null : r.kam_user_id, uden_kam: r.ingen_kam, aarsag: r.ingen_kam ? LAAST_UDEN_KAM : (r.aarsag ?? ""), kilde: r.sat_af_os ? "os" : "auto" });
       continue;
     }
     if (r.offentlig) continue;
@@ -203,7 +217,7 @@ export function kamKundeLinjer(raa: KamKundeRaa[], aftaler: AftaleKam[], grupper
 }
 
 export type KamKundeFilter = { q?: string; kam?: string; aarsag?: string; kilde?: string };
-/** Søgning på navn, CVR og by, og filtre på KAM ("uden" = låst uden KAM), årsag og automatisk/sat af os. Rækkefølgen bevares. */
+/** Søgning på navn, CVR-navn, CVR og by, og filtre på KAM ("uden" = låst uden KAM), årsag og automatisk/sat af os. Rækkefølgen bevares. */
 export function filtrerKamKunder(linjer: KamKundeLinje[], f: KamKundeFilter): KamKundeLinje[] {
   const q = (f.q ?? "").trim().toLowerCase();
   return linjer.filter((l) => {
@@ -211,7 +225,7 @@ export function filtrerKamKunder(linjer: KamKundeLinje[], f: KamKundeFilter): Ka
     if (f.aarsag && l.aarsag !== f.aarsag) return false;
     if (f.kilde === "auto" && l.kilde === "os") return false;
     if (f.kilde === "os" && l.kilde !== "os") return false;
-    return !q || l.navn.toLowerCase().includes(q) || (l.niveau === "cvr" && l.noegle.includes(q)) || (l.by ?? "").toLowerCase().includes(q);
+    return !q || l.navn.toLowerCase().includes(q) || (l.cvr_navn ?? "").toLowerCase().includes(q) || (l.niveau === "cvr" && l.noegle.includes(q)) || (l.by ?? "").toLowerCase().includes(q);
   });
 }
 

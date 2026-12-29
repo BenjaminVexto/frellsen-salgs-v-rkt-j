@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { hentKamKunder, saetKamKunde, soegKamKunde } from "@/lib/kam.functions";
 import { filtrerKamKunder, kamKundeAntal, type KamKundeLinje } from "@/lib/kam";
 
@@ -44,6 +44,10 @@ const PR_SIDE = 50;
 const ALLE = "__alle";
 const kr = (n: number) => `${Math.round(n).toLocaleString("da-DK")} kr.`;
 const KILDE: Record<KamKundeLinje["kilde"], string> = { auto: "Automatisk", os: "Sat af os", aftale: "Fra aftale" };
+const UDEN = "uden";
+const SYSTEM = "system";
+/** Samme kolonner på overskriften og på alle linjer, så bredderne aldrig afhænger af indholdet. */
+const KOLONNER = "lg:grid lg:grid-cols-[minmax(0,1fr)_190px_200px_130px_170px] lg:gap-3 lg:items-center";
 type Handling = { handling: "kam"; kam_user_id: string } | { handling: "ingen" } | { handling: "system" };
 
 function Side() {
@@ -144,7 +148,7 @@ function Side() {
         <Select value={soeg.kilde ?? ALLE} onValueChange={(v) => saet({ kilde: v === ALLE ? undefined : v })}>
           <SelectTrigger aria-label="Automatisk eller sat af os"><SelectValue /></SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALLE}>Alle</SelectItem>
+            <SelectItem value={ALLE}>Automatisk og sat af os</SelectItem>
             <SelectItem value="auto">Automatisk</SelectItem>
             <SelectItem value="os">Sat af os</SelectItem>
           </SelectContent>
@@ -159,51 +163,74 @@ function Side() {
         ) : !paaSiden.length ? (
           <p className="p-4 text-sm text-muted-foreground">Ingen kunder.</p>
         ) : (
-          <ul className="divide-y">
-            {paaSiden.map((l) => {
-              const travl = optaget === l.konto_id;
-              return (
-                <li key={`${l.niveau}:${l.noegle}`} className="p-3 grid gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1.2fr)_auto] md:items-center text-sm">
-                  <div className="min-w-0">
-                    {l.konto_id ? (
-                      <Link to="/virksomheder/$id" params={{ id: l.konto_id }} className="font-medium hover:underline block truncate">{l.navn}</Link>
-                    ) : (
-                      <span className="font-medium block truncate">{l.navn}</span>
-                    )}
-                    <div className="text-xs text-muted-foreground truncate">
-                      {[l.by, l.niveau === "cvr" ? `CVR ${l.noegle}` : null].filter(Boolean).join(" · ") || "—"}
-                    </div>
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate">{l.uden_kam ? <span className="text-muted-foreground">Uden KAM</span> : navn(l.kam_id)}</div>
-                    <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-1.5">
-                      <span className="truncate">{l.aarsag || "—"}</span>
-                      <Badge variant="outline" className="font-normal text-[10px] py-0 px-1.5">{KILDE[l.kilde]}</Badge>
-                    </div>
-                  </div>
-                  <div className="min-w-0">
-                    <div className="tabular-nums">{kr(l.oms)}</div>
-                    <div className="text-xs text-muted-foreground truncate" title={l.saelgere.join(", ")}>{l.saelgere.join(", ") || "Ingen sælger"}</div>
-                  </div>
-                  {l.konto_id && (
-                    <div className="flex flex-wrap gap-1.5 md:justify-end">
-                      {valgbare.filter((k) => l.uden_kam || k.id !== l.kam_id || l.kilde === "aftale").map((k) => (
-                        <Button key={k.id} size="sm" variant="outline" disabled={travl} onClick={() => udfoer(l.konto_id!, { handling: "kam", kam_user_id: k.id }, `${l.navn}: ${k.navn}`, l)}>
-                          {k.navn.split(" ")[0]}
-                        </Button>
-                      ))}
-                      {!l.uden_kam && (
-                        <Button size="sm" variant="ghost" disabled={travl} onClick={() => udfoer(l.konto_id!, { handling: "ingen" }, `${l.navn}: uden KAM`, l)}>Fjern KAM</Button>
+          <>
+            <div className={`hidden ${KOLONNER} px-3 py-2 border-b text-xs font-medium text-muted-foreground`}>
+              <div>Kunde</div>
+              <div>KAM</div>
+              <div>Årsag</div>
+              <div className="text-right">Omsætning 12 mdr.</div>
+              <div>Sælgere</div>
+            </div>
+            <ul className="divide-y">
+              {paaSiden.map((l) => {
+                const nu = l.uden_kam ? UDEN : (l.kam_id ?? "");
+                const vist = l.uden_kam ? "Uden KAM" : navn(l.kam_id);
+                const kontoId = l.konto_id;
+                const vaelg = (v: string) => {
+                  if (!kontoId || v === nu) return;
+                  if (v === UDEN) void udfoer(kontoId, { handling: "ingen" }, `${l.navn}: uden KAM`, l);
+                  else if (v === SYSTEM) void udfoer(kontoId, { handling: "system" }, `${l.navn}: systemet bestemmer`, l);
+                  else void udfoer(kontoId, { handling: "kam", kam_user_id: v }, `${l.navn}: ${navn(v)}`, l);
+                };
+                const foerste = l.saelgere[0];
+                const alle = l.saelgere.join(", ");
+                return (
+                  <li key={`${l.niveau}:${l.noegle}`} className={`p-3 grid gap-2 ${KOLONNER} text-sm`}>
+                    <div className="min-w-0">
+                      {kontoId ? (
+                        <Link to="/virksomheder/$id" params={{ id: kontoId }} className="font-medium hover:underline block truncate">{l.navn}</Link>
+                      ) : (
+                        <span className="font-medium block truncate">{l.navn}</span>
                       )}
-                      {l.kilde === "os" && (
-                        <Button size="sm" variant="ghost" disabled={travl} onClick={() => udfoer(l.konto_id!, { handling: "system" }, `${l.navn}: systemet bestemmer`, l)}>Lad systemet bestemme</Button>
-                      )}
+                      <div className="text-xs text-muted-foreground truncate" title={l.cvr_navn ?? undefined}>
+                        {[l.cvr_navn, l.by, l.niveau === "cvr" ? `CVR ${l.noegle}` : null].filter(Boolean).join(" · ") || "—"}
+                      </div>
                     </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+                    <div className="min-w-0">
+                      <Select value={nu} onValueChange={vaelg} disabled={!kontoId || optaget !== null}>
+                        <SelectTrigger aria-label={`KAM for ${l.navn}`} className={`h-8 w-full ${l.uden_kam ? "text-muted-foreground" : ""}`}>
+                          <span className="truncate">{vist}</span>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {valgbare.map((k) => <SelectItem key={k.id} value={k.id}>{k.navn}</SelectItem>)}
+                          <SelectItem value={UDEN}>Uden KAM</SelectItem>
+                          {l.kilde === "os" && (
+                            <>
+                              <SelectSeparator />
+                              <SelectItem value={SYSTEM}>Lad systemet bestemme</SelectItem>
+                            </>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="min-w-0 text-xs lg:text-sm flex flex-wrap lg:flex-nowrap items-center gap-1.5">
+                      <span className="truncate" title={l.aarsag || undefined}>{l.aarsag || "—"}</span>
+                      <Badge variant="outline" className="shrink-0 font-normal text-[10px] py-0 px-1.5">{KILDE[l.kilde]}</Badge>
+                    </div>
+                    <div className="tabular-nums lg:text-right whitespace-nowrap">{kr(l.oms)}</div>
+                    <div className="min-w-0 text-xs lg:text-sm text-muted-foreground truncate" title={alle || undefined}>
+                      {foerste ? (
+                        <>
+                          <span aria-hidden="true">{foerste}{l.saelgere.length > 1 ? ` +${l.saelgere.length - 1}` : ""}</span>
+                          <span className="sr-only">{alle}</span>
+                        </>
+                      ) : "Ingen sælger"}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
         )}
       </Card>
 

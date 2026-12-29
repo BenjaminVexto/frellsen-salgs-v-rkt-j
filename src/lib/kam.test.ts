@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cvrNorm, erOffentligSegment, filtrerKamKunder, findKam, gruppeFaellesKam, kamKundeAntal, kamKundeLinjer, kamOpslag, virksomhedKam, virksomhedUdenKam, type KamKundeRaa, gruppeKam, kamGemMaal, kamMaerke, unikkeKandidater, virksomhedNoegle, type AftaleKam, type KamKonto, type KamRaekke } from "./kam";
+import { cvrNorm, erOffentligSegment, afvigendeCvrNavn, filtrerKamKunder, findKam, gruppeFaellesKam, kamKundeAntal, kamKundeLinjer, kamOpslag, virksomhedKam, virksomhedUdenKam, type KamKundeRaa, gruppeKam, kamGemMaal, kamMaerke, unikkeKandidater, virksomhedNoegle, type AftaleKam, type KamKonto, type KamRaekke } from "./kam";
 import { aftaleAntal, aftaleMaerke, aftaleVismaNavn, erGenerelKode, gruppeNavn, kodeTekst, vismaIndeks, type GruppePar } from "./aftale-visma";
 import { undertrykkelseForKunde, type AftaleRegel } from "./master-agreement";
 
@@ -255,7 +255,20 @@ describe("Siden KAM-kunder", () => {
     expect(linjer[2]).toMatchObject({ kam_id: CLAUS, kilde: "aftale", aarsag: "Meyer Kantiner 25", uden_kam: false });
     expect(linjer[0]).toMatchObject({ kilde: "auto", kam_id: ANDERS });
     expect(linjer[1]).toMatchObject({ kilde: "os" });
-    expect(linjer[3]).toMatchObject({ uden_kam: true, kam_id: null, kilde: "os" });
+    expect(linjer[3]).toMatchObject({ uden_kam: true, kam_id: null, kilde: "os", aarsag: "Låst uden KAM" });
+    expect(filtrerKamKunder(linjer, { aarsag: "Låst uden KAM" }).map((l) => l.navn)).toEqual(["Skolen"]);
+    expect(filtrerKamKunder(linjer, { aarsag: "Indkøbsforening" })).toEqual([]);
+  });
+  it("CVR-registrets navn vises kun, når det reelt afviger, og kan søges frem", () => {
+    expect(afvigendeCvrNavn("Danish Crown A/S", "Serwiz Plus A/S")).toBe("Serwiz Plus A/S");
+    expect(afvigendeCvrNavn("Dansk Brand &", "Dansk Brand- og sikringsteknisk Institut")).toBe("Dansk Brand- og sikringsteknisk Institut");
+    expect(afvigendeCvrNavn("EG DANMARK A/S", "Eg Danmark ApS.")).toBeNull();
+    expect(afvigendeCvrNavn("Rambøll Danmark A/S", "RAMBØLL DANMARK, A/S")).toBeNull();
+    expect(afvigendeCvrNavn("Solar", null)).toBeNull();
+    const l = kamKundeLinjer([raa({ noegle: "12643047", navn: "Danish Crown A/S", cvr_navn: "Serwiz Plus A/S", har_raekke: true, kam_user_id: ANDERS, sat_af_os: true })], [], []);
+    expect(l[0]?.cvr_navn).toBe("Serwiz Plus A/S");
+    expect(filtrerKamKunder(l, { q: "serwiz" })).toHaveLength(1);
+    expect(linjer.every((x) => x.cvr_navn === null)).toBe(true);
   });
   it("offentlige kunder og offentlige konti får ikke KAM fra en aftale", () => {
     expect(linjer.some((l) => l.navn === "Kommunen" || l.navn === "Blandet A/S")).toBe(false);

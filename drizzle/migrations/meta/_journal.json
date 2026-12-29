@@ -1485,6 +1485,13 @@
       "when": 1798582763039,
       "tag": "0211_kam_kunder_auto",
       "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1798583657266,
+      "tag": "0212_kam_kunder_visning",
+      "breakpoints": true
     }
   ]
 }
