@@ -3,6 +3,7 @@ import { salesbotJob } from "./salesbot-job";
 import { oplagteEmner } from "./oplagte-emner";
 import { salesbotSoegning } from "./salesbot-soegning";
 import { salesbotAflevering } from "./salesbot-aflevering";
+import { kamTildeling } from "./kam-tildeling";
 
 /** Hver dag kl. 06 dansk tid (starter et fast tidspunkt mellem 06.00 og 06.59). */
 const oplagteEmnerDagligt = defineSchedule({
@@ -37,4 +38,14 @@ const salesbotAfleveringNat = defineSchedule({
   overlapPolicy: "skip",
 });
 
-export default registerWorkflows({ workflows: [salesbotJob, oplagteEmner, salesbotSoegning, salesbotAflevering], triggers: [oplagteEmnerDagligt, salesbotSoegningNat, salesbotAfleveringNat] });
+/** Hver dag kl. 06 dansk tid: før SalesBot afleverer kl. 07, så dagens beskeder går til den rigtige KAM. */
+const kamTildelingDagligt = defineSchedule({
+  id: "kam-tildeling-dagligt",
+  workflow: kamTildeling,
+  cadence: daily({ at: [6] }),
+  timeZone: "Europe/Copenhagen",
+  input: {},
+  overlapPolicy: "skip",
+});
+
+export default registerWorkflows({ workflows: [salesbotJob, oplagteEmner, salesbotSoegning, salesbotAflevering, kamTildeling], triggers: [oplagteEmnerDagligt, salesbotSoegningNat, salesbotAfleveringNat, kamTildelingDagligt] });

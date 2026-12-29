@@ -1478,6 +1478,13 @@
       "when": 1798574371430,
       "tag": "0210_salesbot_distriktsliste_ved_brug",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1798582763039,
+      "tag": "0211_kam_kunder_auto",
+      "breakpoints": true
     }
   ]
 }

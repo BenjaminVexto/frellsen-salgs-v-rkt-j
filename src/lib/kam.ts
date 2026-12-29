@@ -1,13 +1,15 @@
 /**
  * KAM er kun et mærke i CRM'et: den tildelte sælger følger altid Visma og ændres aldrig herfra.
  * Prioritet, når flere passer: KAM sat på virksomheden (CVR, ellers kontoen) → KP2-aftalens KAM → KP1-aftalens KAM.
- * Der beregnes eller foreslås aldrig en KAM automatisk. Ren logik uden database.
+ * En række med ingen_kam på virksomheden betyder "skal ikke have KAM" – heller ikke via KP2- eller KP1-aftalen.
+ * Offentlige kunder (kundesegment 3 = 40 eller 45) får aldrig KAM. KAM på virksomheden sættes også automatisk hver nat
+ * af SQL kam_auto_tildel (opdateret_af NULL = automatisk; udfyldt = sat af et menneske og røres aldrig). Ren logik uden database.
  */
 import { kpKode } from "./master-agreement";
 import { parseSegment3 } from "./customer-segment-mapping";
 
 export type KamNiveau = "kp1" | "kp2" | "cvr" | "konto";
-export type KamRaekke = { niveau: KamNiveau; noegle: string; kam_user_id: string };
+export type KamRaekke = { niveau: KamNiveau; noegle: string; kam_user_id: string | null; ingen_kam?: boolean | null };
 export type AftaleKam = { id: string; kp1_code: string | null; kp2_code: string | null; ansvarlig_id?: string | null };
 export type KamKonto = { id: string; cvr: string | null; segment1: string | null; segment2: string | null };
 export type KamKilde = "virksomhed" | "kp2" | "kp1";
@@ -51,13 +53,25 @@ export function virksomhedNoegle(konto: Pick<KamKonto, "id" | "cvr">): { niveau:
   return cvr ? { niveau: "cvr", noegle: cvr } : { niveau: "konto", noegle: konto.id };
 }
 
-/** KAM sat direkte på virksomheden (uden om aftalerne). */
-export function virksomhedKam(konto: Pick<KamKonto, "id" | "cvr">, rows: KamRaekke[]): string | null {
+const egenRaekke = (konto: Pick<KamKonto, "id" | "cvr">, rows: KamRaekke[]) => {
   const n = virksomhedNoegle(konto);
-  return raekke(rows, n.niveau, n.noegle);
+  return rows.find((r) => r.niveau === n.niveau && r.noegle === n.noegle) ?? null;
+};
+
+/** Er virksomheden låst som "uden KAM"? Så gælder heller ikke aftalens KAM. */
+export function virksomhedUdenKam(konto: Pick<KamKonto, "id" | "cvr">, rows: KamRaekke[]): boolean {
+  return egenRaekke(konto, rows)?.ingen_kam === true;
+}
+
+/** KAM sat direkte på virksomheden (uden om aftalerne). Låst uden KAM giver null. */
+export function virksomhedKam(konto: Pick<KamKonto, "id" | "cvr">, rows: KamRaekke[]): string | null {
+  const r = egenRaekke(konto, rows);
+  return r && r.ingen_kam !== true ? r.kam_user_id || null : null;
 }
 
 export function findKam(konto: KamKonto, aftaler: AftaleKam[], rows: KamRaekke[]): { userId: string; kilde: KamKilde } | null {
+  // Låst uden KAM: der faldes ikke videre til KP2 eller KP1.
+  if (virksomhedUdenKam(konto, rows)) return null;
   const egen = virksomhedKam(konto, rows);
   if (egen) return { userId: egen, kilde: "virksomhed" };
   const k1 = kpKode(konto.segment1);
@@ -80,10 +94,17 @@ export function erUdbudskunde(segment3: string | null | undefined): boolean {
   return parseSegment3(segment3).code === "40";
 }
 
-/** Mærket øverst på virksomhedskortet. Udbudskunder får aldrig teksten "KAM", og der vises kun ét mærke. */
+/** Offentlig kunde (kundesegment 3 = 40 eller 45): får aldrig KAM. */
+export function erOffentligSegment(segment3: string | null | undefined): boolean {
+  const k = parseSegment3(segment3).code;
+  return k === "40" || k === "45";
+}
+
+/** Mærket øverst på virksomhedskortet. Offentlige kunder får aldrig teksten "KAM"; udbudskunder (40) får "Udbud: navn". */
 export function kamMaerke(navn: string | null | undefined, segment3: string | null | undefined): string | null {
   const n = navn?.trim() || null;
   if (erUdbudskunde(segment3)) return n ? `Udbud: ${n}` : "Udbud";
+  if (erOffentligSegment(segment3)) return null;
   return n ? `KAM: ${n}` : null;
 }
 
@@ -114,12 +135,12 @@ export type KamListeKonto = KamKonto & { segment3: string | null };
 
 /**
  * KAM-navnet pr. konto til virksomhedslisten, med præcis samme regel og prioritet som kortet (findKam).
- * Udbudskunder (kundesegment 3 = 40) får aldrig "KAM". Svaret huskes pr. nøgle, så store lister ikke bliver langsomme.
+ * Offentlige kunder (kundesegment 3 = 40 eller 45) får aldrig "KAM". Svaret huskes pr. nøgle, så store lister ikke bliver langsomme.
  */
 export function kamOpslag(aftaler: AftaleKam[], rows: KamRaekke[], navne: Record<string, string>): (konto: KamListeKonto) => string | null {
   const husk = new Map<string, string | null>();
   return (konto) => {
-    if (erUdbudskunde(konto.segment3)) return null;
+    if (erOffentligSegment(konto.segment3)) return null;
     const n = virksomhedNoegle(konto);
     const noegle = `${n.niveau}:${n.noegle}|${kpKode(konto.segment1) ?? ""}|${kpKode(konto.segment2) ?? ""}`;
     if (husk.has(noegle)) return husk.get(noegle)!;
@@ -137,4 +158,70 @@ export function kamOpslag(aftaler: AftaleKam[], rows: KamRaekke[], navne: Record
 export function gruppeFaellesKam(navne: (string | null)[]): string | null {
   const foerste = navne[0] ?? null;
   return foerste && navne.every((n) => n === foerste) ? foerste : null;
+}
+
+/* ---------- Siden KAM-kunder (Admin → Datakvalitet) ---------- */
+
+export type KamKundeRaa = {
+  niveau: "cvr" | "konto"; noegle: string; konto_id: string | null; navn: string; bynavn: string | null;
+  /** Reglens årsag (Kæde/koncern, Kantine, Indkøbsforening, Flere afdelinger, Over 500.000 kr.) eller null. */
+  aarsag: string | null; offentlig: boolean; oms: number; saelgere: string[];
+  konti: { s1: string | null; s2: string | null; s3: string | null }[];
+  har_raekke: boolean; kam_user_id: string | null; ingen_kam: boolean; sat_af_os: boolean;
+};
+/** auto = sat af natkørslen, os = sat af et menneske, aftale = kommer fra KP2- eller KP1-aftalens KAM. */
+export type KamKundeKilde = "auto" | "os" | "aftale";
+export type KamKundeLinje = {
+  niveau: "cvr" | "konto"; noegle: string; konto_id: string | null; navn: string; by: string | null;
+  kam_id: string | null; uden_kam: boolean; aarsag: string; kilde: KamKundeKilde; saelgere: string[]; oms: number;
+};
+
+const aftaleNavn = (tekst: string | null, niveau: "KP1" | "KP2") => tekst?.match(/\[\s*(.+?)\s*\]/)?.[1] ?? `${niveau} ${kpKode(tekst) ?? ""}`.trim();
+
+/**
+ * Én linje pr. kunde. Har virksomheden sin egen række, gælder den (KAM eller låst uden KAM). Ellers vises kunden kun,
+ * når en af dens konti får KAM fra en aftale – med aftalens navn som årsag. Offentlige konti får aldrig KAM.
+ */
+export function kamKundeLinjer(raa: KamKundeRaa[], aftaler: AftaleKam[], grupper: KamRaekke[]): KamKundeLinje[] {
+  const ud: KamKundeLinje[] = [];
+  for (const r of raa) {
+    const faelles = { niveau: r.niveau, noegle: r.noegle, konto_id: r.konto_id, navn: r.navn, by: r.bynavn, saelgere: r.saelgere ?? [], oms: Number(r.oms) || 0 };
+    if (r.har_raekke) {
+      ud.push({ ...faelles, kam_id: r.ingen_kam ? null : r.kam_user_id, uden_kam: r.ingen_kam, aarsag: r.aarsag ?? "", kilde: r.sat_af_os ? "os" : "auto" });
+      continue;
+    }
+    if (r.offentlig) continue;
+    for (const k of r.konti ?? []) {
+      if (k.s3 === "40" || k.s3 === "45") continue;
+      const f = findKam({ id: "", cvr: null, segment1: k.s1, segment2: k.s2 }, aftaler, grupper);
+      if (!f) continue;
+      ud.push({ ...faelles, kam_id: f.userId, uden_kam: false, aarsag: f.kilde === "kp2" ? aftaleNavn(k.s2, "KP2") : aftaleNavn(k.s1, "KP1"), kilde: "aftale" });
+      break;
+    }
+  }
+  return ud.sort((a, b) => b.oms - a.oms || a.navn.localeCompare(b.navn, "da"));
+}
+
+export type KamKundeFilter = { q?: string; kam?: string; aarsag?: string; kilde?: string };
+/** Søgning på navn, CVR og by, og filtre på KAM ("uden" = låst uden KAM), årsag og automatisk/sat af os. Rækkefølgen bevares. */
+export function filtrerKamKunder(linjer: KamKundeLinje[], f: KamKundeFilter): KamKundeLinje[] {
+  const q = (f.q ?? "").trim().toLowerCase();
+  return linjer.filter((l) => {
+    if (f.kam && (f.kam === "uden" ? !l.uden_kam : l.uden_kam || l.kam_id !== f.kam)) return false;
+    if (f.aarsag && l.aarsag !== f.aarsag) return false;
+    if (f.kilde === "auto" && l.kilde === "os") return false;
+    if (f.kilde === "os" && l.kilde !== "os") return false;
+    return !q || l.navn.toLowerCase().includes(q) || (l.niveau === "cvr" && l.noegle.includes(q)) || (l.by ?? "").toLowerCase().includes(q);
+  });
+}
+
+/** Tallene øverst: antal kunder pr. KAM og antal låst uden KAM. */
+export function kamKundeAntal(linjer: KamKundeLinje[]): { pr: Record<string, number>; uden: number } {
+  const pr: Record<string, number> = {};
+  let uden = 0;
+  for (const l of linjer) {
+    if (l.uden_kam) uden++;
+    else if (l.kam_id) pr[l.kam_id] = (pr[l.kam_id] ?? 0) + 1;
+  }
+  return { pr, uden };
 }

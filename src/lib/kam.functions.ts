@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { aftaleAntal, aftaleVismaNavn, type Niveau } from "@/lib/aftale-visma";
-import { findKam, gruppeKam, gruppensAftale, kamGemMaal, unikkeKandidater, virksomhedKam, virksomhedNoegle, type AftaleKam, type KamKilde, type KamRaekke } from "@/lib/kam";
+import { erOffentligSegment, erUdbudskunde, findKam, gruppeKam, gruppensAftale, kamGemMaal, kamKundeLinjer, virksomhedKam, virksomhedNoegle, type AftaleKam, type KamKilde, type KamKundeLinje, type KamKundeRaa, type KamRaekke } from "@/lib/kam";
 
 /**
  * KAM på aftaler og virksomheder – serverfunktioner. Læsning sker med brugerens egen adgang (RLS: alle interne
@@ -58,40 +58,53 @@ export const hentKamListe = createServerFn({ method: "GET" })
     const sb = context.supabase as any;
     const { hentAlle } = await import("@/lib/hent-alle");
     const [rows, aftaler] = await Promise.all([
-      hentAlle<KamRaekke>((fra, til) => sb.from("kam_tildeling").select("niveau, noegle, kam_user_id").order("niveau").order("noegle").range(fra, til)),
+      hentAlle<KamRaekke>((fra, til) => sb.from("kam_tildeling").select("niveau, noegle, kam_user_id, ingen_kam").order("niveau").order("noegle").range(fra, til)),
       hentAftaler(sb),
     ]);
     const medKam = aftaler.filter((a) => a.ansvarlig_id);
     return { rows, aftaler: medKam, navne: await navne(sb, [...rows.map((r) => r.kam_user_id), ...medKam.map((a) => a.ansvarlig_id)]) };
   });
 
-/** Hvem der kan vælges som KAM (kun administrator). Samme navn vises én gang; se unikkeKandidater. */
+/** De to, der kan være KAM (kam_omraade): øst og vest. Læses med brugerens egen adgang. */
+async function kamPersoner(sb: any): Promise<{ id: string; full_name: string; side: string }[]> {
+  const { data, error } = await sb.from("kam_omraade").select("side, kam_user_id").order("side");
+  fejl(error);
+  const r = (data ?? []) as { side: string; kam_user_id: string }[];
+  const n = await navne(sb, r.map((x) => x.kam_user_id));
+  return r.map((x) => ({ id: x.kam_user_id, full_name: n[x.kam_user_id] ?? "Uden navn", side: x.side }));
+}
+
+async function kraevKamPerson(sb: any, id: string) {
+  if (!(await kamPersoner(sb)).some((p) => p.id === id)) throw new Error("Personen kan ikke vælges som KAM");
+}
+
+/**
+ * Gemmer valget på virksomheden (hele CVR-nummeret, ellers kontoen) som "sat af os". Uden KAM gemmes som en lås
+ * (ingen_kam), ellers ville natkørslen sætte en KAM på igen. Offentlige kunder kan ikke få KAM.
+ */
+async function gemPaaVirksomhed(sb: any, userId: string, c: { id: string; cvr: string | null; customer_segment_3?: string | null }, kam: string | null) {
+  const n = virksomhedNoegle(c);
+  if (kam) {
+    const { data: off, error } = await sb.rpc("kam_kunde_offentlig", { _company_id: c.id });
+    fejl(error);
+    if (off === true || erOffentligSegment(c.customer_segment_3)) throw new Error("Offentlige kunder kan ikke få KAM");
+  }
+  const { data: r, error } = await sb.from("kam_tildeling")
+    .upsert({ niveau: n.niveau, noegle: n.noegle, kam_user_id: kam, ingen_kam: !kam, opdateret_af: userId, opdateret_at: new Date().toISOString() }, { onConflict: "niveau,noegle" })
+    .select("niveau");
+  fejl(error);
+  if (!r?.length) throw new Error("KAM blev ikke gemt");
+  return n;
+}
+
+/** Hvem der kan vælges som KAM (kun administrator): kun de to i kam_omraade. */
 export const listKamKandidater = createServerFn({ method: "GET" })
   .middleware([kraevIntern])
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     await kraevAdmin(sb, context.userId);
-    const { data: roller, error: rFejl } = await sb.from("user_roles").select("user_id").in("role", ["admin", "saelger", "salgssupport"]);
-    fejl(rFejl);
-    const ids = [...new Set(((roller ?? []) as any[]).map((r) => r.user_id as string))];
-    if (!ids.length) return { liste: [], alias: {} as Record<string, string> };
-    const { data, error } = await sb.from("profiles").select("id, full_name").eq("is_active", true).in("id", ids);
-    fejl(error);
-    const profiler = ((data ?? []) as any[]).map((p) => ({ id: p.id as string, full_name: (p.full_name ?? "Uden navn") as string, sidste_login: null as string | null }));
-    // Kun når to profiler har samme navn, slås seneste login op, så den brugte profil vælges.
-    const antal = new Map<string, number>();
-    for (const p of profiler) antal.set(p.full_name.trim().toLowerCase(), (antal.get(p.full_name.trim().toLowerCase()) ?? 0) + 1);
-    const dubletter = profiler.filter((p) => (antal.get(p.full_name.trim().toLowerCase()) ?? 0) > 1);
-    if (dubletter.length) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      await Promise.all(
-        dubletter.map(async (p) => {
-          const { data: u } = await supabaseAdmin.auth.admin.getUserById(p.id);
-          p.sidste_login = u?.user?.last_sign_in_at ?? null;
-        }),
-      );
-    }
-    return unikkeKandidater(profiler);
+    const liste = (await kamPersoner(sb)).map((p) => ({ id: p.id, full_name: p.full_name })).sort((a, b) => a.full_name.localeCompare(b.full_name, "da"));
+    return { liste, alias: {} as Record<string, string> };
   });
 
 const maalSchema = z.discriminatedUnion("type", [
@@ -103,6 +116,7 @@ const maalSchema = z.discriminatedUnion("type", [
 /**
  * Vælger eller fjerner en KAM. På en prisgruppe uden aftalerække gemmes valget særskilt (kam_tildeling) – der oprettes
  * aldrig en række i agreements, for den ville kunne slå en KP1-aftales "Kontakt ikke kunden ved maskinudløb".
+ * Kun de to i kam_omraade kan vælges. På virksomheden gemmes "ingen KAM" som en lås, og offentlige kunder afvises.
  */
 export const saetKam = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
@@ -111,15 +125,7 @@ export const saetKam = createServerFn({ method: "POST" })
     const sb = context.supabase as any;
     await kraevAdmin(sb, context.userId);
     const kam = data.kam_user_id;
-    if (kam) {
-      const [{ data: p, error: pFejl }, { data: r, error: rFejl }] = await Promise.all([
-        sb.from("profiles").select("id").eq("id", kam).eq("is_active", true).maybeSingle(),
-        sb.from("user_roles").select("user_id").eq("user_id", kam).in("role", ["admin", "saelger", "salgssupport"]).limit(1),
-      ]);
-      fejl(pFejl);
-      fejl(rFejl);
-      if (!p || !r?.length) throw new Error("Personen kan ikke vælges som KAM");
-    }
+    if (kam) await kraevKamPerson(sb, kam);
     const paaAftale = async (id: string) => {
       const { data: r, error } = await sb.from("agreements").update({ ansvarlig_id: kam }).eq("id", id).select("id");
       fejl(error);
@@ -147,11 +153,11 @@ export const saetKam = createServerFn({ method: "POST" })
         await paaNoegle(maal.niveau, maal.noegle);
       }
     } else {
-      const { data: c, error } = await sb.from("companies").select("id, cvr").eq("id", m.company_id).maybeSingle();
+      const { data: c, error } = await sb.from("companies").select("id, cvr, customer_segment_3").eq("id", m.company_id).maybeSingle();
       fejl(error);
       if (!c) throw new Error("Virksomheden blev ikke fundet");
-      const n = virksomhedNoegle(c);
-      await paaNoegle(n.niveau, n.noegle);
+      // Fjernes KAM på kundekortet, låses kunden som uden KAM – ellers ville natkørslen sætte en på igen.
+      await gemPaaVirksomhed(sb, context.userId, c, kam);
     }
     return { ok: true };
   });
@@ -168,14 +174,16 @@ export const getVirksomhedKam = createServerFn({ method: "POST" })
   .inputValidator((i: unknown) => z.object({ company_id: z.string().uuid() }).parse(i))
   .handler(async ({ data, context }): Promise<VirksomhedKam> => {
     const sb = context.supabase as any;
-    const { data: c, error } = await sb.from("companies").select("id, cvr, customer_segment_1, customer_segment_2").eq("id", data.company_id).maybeSingle();
+    const { data: c, error } = await sb.from("companies").select("id, cvr, customer_segment_1, customer_segment_2, customer_segment_3").eq("id", data.company_id).maybeSingle();
     fejl(error);
     if (!c) return { kam: null, egen_id: null };
-    const [rows, aftaler] = await Promise.all([sb.from("kam_tildeling").select("niveau, noegle, kam_user_id").limit(1000), hentAftaler(sb)]);
+    const [rows, aftaler] = await Promise.all([sb.from("kam_tildeling").select("niveau, noegle, kam_user_id, ingen_kam").limit(1000), hentAftaler(sb)]);
     fejl(rows.error);
     const raekker = (rows.data ?? []) as KamRaekke[];
     const konto = { id: c.id as string, cvr: c.cvr as string | null, segment1: c.customer_segment_1 as string | null, segment2: c.customer_segment_2 as string | null };
-    const fundet = findKam(konto, aftaler, raekker);
+    // Offentlige kunder får aldrig KAM; på udbudskunder (40) vises personen fortsat som "Udbud: navn".
+    const s3 = c.customer_segment_3 as string | null;
+    const fundet = erOffentligSegment(s3) && !erUdbudskunde(s3) ? null : findKam(konto, aftaler, raekker);
     const egen = virksomhedKam(konto, raekker);
     const n = await navne(sb, [fundet?.userId]);
     return { kam: fundet ? { id: fundet.userId, navn: n[fundet.userId] ?? "Uden navn", kilde: fundet.kilde } : null, egen_id: egen };
@@ -218,4 +226,97 @@ export const getPrisgruppe = createServerFn({ method: "POST" })
       aftale_id: gruppensAftale(niveau, data.kode, aftaler)?.id ?? null,
       arvet_hak: arvetHak,
     };
+  });
+
+/* ---------- Siden KAM-kunder (Admin → Datakvalitet) ---------- */
+
+/** Alle KAM-kunder: én linje pr. kunde, og de to, der kan være KAM. Kun administrator (databasen afviser andre). */
+export const hentKamKunder = createServerFn({ method: "GET" })
+  .middleware([kraevIntern])
+  .handler(async ({ context }): Promise<{ linjer: KamKundeLinje[]; kam: { id: string; navn: string }[] }> => {
+    const sb = context.supabase as any;
+    await kraevAdmin(sb, context.userId);
+    const [liste, grupper, aftaler, personer] = await Promise.all([
+      sb.rpc("kam_kunder_liste"),
+      sb.from("kam_tildeling").select("niveau, noegle, kam_user_id").in("niveau", ["kp1", "kp2"]).limit(1000),
+      hentAftaler(sb),
+      kamPersoner(sb),
+    ]);
+    fejl(liste.error);
+    fejl(grupper.error);
+    const linjer = kamKundeLinjer((liste.data ?? []) as KamKundeRaa[], aftaler, (grupper.data ?? []) as KamRaekke[]);
+    // Østs KAM først, så rækkefølgen øverst på siden er fast.
+    const kam = [...personer].sort((a, b) => a.side.localeCompare(b.side)).map((p) => ({ id: p.id, navn: p.full_name }));
+    const kendte = new Set(kam.map((k) => k.id));
+    const andre = await navne(sb, linjer.map((l) => l.kam_id).filter((id) => id && !kendte.has(id)));
+    return { linjer, kam: [...kam, ...Object.entries(andre).map(([id, navn]) => ({ id, navn }))] };
+  });
+
+const forrigeSchema = z.object({ kam_user_id: z.string().uuid().nullable(), ingen_kam: z.boolean(), sat_af_os: z.boolean() }).nullable();
+
+/**
+ * Ændrer KAM for én kunde fra siden KAM-kunder: vælg en af de to, lås som uden KAM, lad systemet bestemme
+ * (sletter rækken og kører reglen for kunden med det samme) eller fortryd (sætter rækken tilbage, som den var).
+ */
+export const saetKamKunde = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) =>
+    z.object({
+      company_id: z.string().uuid(),
+      handling: z.enum(["kam", "ingen", "system", "gendan"]),
+      kam_user_id: z.string().uuid().nullable().optional(),
+      forrige: forrigeSchema.optional(),
+    }).parse(i),
+  )
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await kraevAdmin(sb, context.userId);
+    const { data: c, error } = await sb.from("companies").select("id, cvr, customer_segment_3").eq("id", data.company_id).maybeSingle();
+    fejl(error);
+    if (!c) throw new Error("Virksomheden blev ikke fundet");
+    const n = virksomhedNoegle(c);
+    if (data.handling === "kam") {
+      if (!data.kam_user_id) throw new Error("Vælg en KAM");
+      await kraevKamPerson(sb, data.kam_user_id);
+      await gemPaaVirksomhed(sb, context.userId, c, data.kam_user_id);
+    } else if (data.handling === "ingen") {
+      await gemPaaVirksomhed(sb, context.userId, c, null);
+    } else if (data.handling === "system") {
+      const { error: e } = await sb.rpc("kam_lad_systemet", { _niveau: n.niveau, _noegle: n.noegle });
+      fejl(e);
+    } else {
+      const f = data.forrige ?? null;
+      if (!f) {
+        const { error: e } = await sb.from("kam_tildeling").delete().eq("niveau", n.niveau).eq("noegle", n.noegle);
+        fejl(e);
+      } else {
+        if (f.ingen_kam !== (f.kam_user_id === null)) throw new Error("Ugyldig fortrydelse");
+        if (f.kam_user_id) await kraevKamPerson(sb, f.kam_user_id);
+        const { error: e } = await sb.from("kam_tildeling").upsert(
+          { niveau: n.niveau, noegle: n.noegle, kam_user_id: f.kam_user_id, ingen_kam: f.ingen_kam, opdateret_af: f.sat_af_os ? context.userId : null, opdateret_at: new Date().toISOString() },
+          { onConflict: "niveau,noegle" },
+        );
+        fejl(e);
+      }
+    }
+    return { ok: true };
+  });
+
+/** Søger blandt eksisterende kunder til "Tilføj kunde" (navn, CVR eller by). Kun administrator. */
+export const soegKamKunde = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ q: z.string().trim().min(2).max(80) }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await kraevAdmin(sb, context.userId);
+    const q = data.q.replace(/[,()%*\\"]/g, " ").trim();
+    if (q.length < 2) return [];
+    const { data: r, error } = await sb.from("companies").select("id, name, cvr, city, customer_segment_3, is_public")
+      .in("customer_type", ["aktiv_kunde", "sovende_kunde", "servicekunde"])
+      .or(`name.ilike.%${q}%,cvr.ilike.%${q}%,city.ilike.%${q}%`).order("name").limit(20);
+    fejl(error);
+    return ((r ?? []) as any[]).map((c) => ({
+      id: c.id as string, navn: c.name as string, cvr: (c.cvr ?? null) as string | null, by: (c.city ?? null) as string | null,
+      offentlig: c.is_public === true || erOffentligSegment(c.customer_segment_3),
+    }));
   });

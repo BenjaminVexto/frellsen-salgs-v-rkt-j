@@ -8,7 +8,7 @@ import { SegmentBadge } from "@/components/binding-status-badge";
 import { KamVaelger } from "@/components/kam-vaelger";
 import { getVirksomhedKam, saetKam, type VirksomhedKam } from "@/lib/kam.functions";
 import { aftaleMaerke } from "@/lib/aftale-visma";
-import { erUdbudskunde } from "@/lib/kam";
+import { erOffentligSegment, erUdbudskunde } from "@/lib/kam";
 import { KamBadge } from "@/components/kam-badge";
 import { cn } from "@/lib/utils";
 
@@ -28,8 +28,8 @@ function useVirksomhedKam(companyId: string) {
 export function KamTopMaerke({ companyId, segment3 }: { companyId: string; segment3: string | null | undefined }) {
   const q = useVirksomhedKam(companyId);
   const navn = q.data?.kam?.navn ?? null;
-  // Udbudskunder får aldrig teksten "KAM"; personen står i mærket "Udbud: navn".
-  if (!navn || erUdbudskunde(segment3)) return null;
+  // Offentlige kunder (40 og 45) får aldrig teksten "KAM"; på udbudskunder står personen i mærket "Udbud: navn".
+  if (!navn || erOffentligSegment(segment3)) return null;
   return <KamBadge navn={navn} visNavn data-testid="kam-maerke" />;
 }
 

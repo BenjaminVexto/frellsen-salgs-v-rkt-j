@@ -37,6 +37,7 @@ import { Route as AuthenticatedAdminDubletterRouteImport } from './routes/_authe
 import { Route as AuthenticatedAdminEfterfoelgereRouteImport } from './routes/_authenticated/admin.efterfoelgere'
 import { Route as AuthenticatedAdminImportRouteImport } from './routes/_authenticated/admin.import'
 import { Route as AuthenticatedAdminImporthistorikRouteImport } from './routes/_authenticated/admin.importhistorik'
+import { Route as AuthenticatedAdminKamKunderRouteImport } from './routes/_authenticated/admin.kam-kunder'
 import { Route as AuthenticatedAdminKoblingsforslagRouteImport } from './routes/_authenticated/admin.koblingsforslag'
 import { Route as AuthenticatedAdminMaskinerUdenAftaleRouteImport } from './routes/_authenticated/admin.maskiner-uden-aftale'
 import { Route as AuthenticatedAdminMaskinerUdenLokationRouteImport } from './routes/_authenticated/admin.maskiner-uden-lokation'
@@ -231,6 +232,12 @@ const AuthenticatedAdminImporthistorikRoute =
   AuthenticatedAdminImporthistorikRouteImport.update({
     id: '/admin/importhistorik',
     path: '/admin/importhistorik',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedAdminKamKunderRoute =
+  AuthenticatedAdminKamKunderRouteImport.update({
+    id: '/admin/kam-kunder',
+    path: '/admin/kam-kunder',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedAdminKoblingsforslagRoute =
@@ -485,6 +492,7 @@ export interface FileRoutesByFullPath {
   '/admin/efterfoelgere': typeof AuthenticatedAdminEfterfoelgereRoute
   '/admin/import': typeof AuthenticatedAdminImportRouteWithChildren
   '/admin/importhistorik': typeof AuthenticatedAdminImporthistorikRoute
+  '/admin/kam-kunder': typeof AuthenticatedAdminKamKunderRoute
   '/admin/koblingsforslag': typeof AuthenticatedAdminKoblingsforslagRoute
   '/admin/maskiner-uden-aftale': typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   '/admin/maskiner-uden-lokation': typeof AuthenticatedAdminMaskinerUdenLokationRoute
@@ -551,6 +559,7 @@ export interface FileRoutesByTo {
   '/admin/dubletter': typeof AuthenticatedAdminDubletterRoute
   '/admin/efterfoelgere': typeof AuthenticatedAdminEfterfoelgereRoute
   '/admin/importhistorik': typeof AuthenticatedAdminImporthistorikRoute
+  '/admin/kam-kunder': typeof AuthenticatedAdminKamKunderRoute
   '/admin/koblingsforslag': typeof AuthenticatedAdminKoblingsforslagRoute
   '/admin/maskiner-uden-aftale': typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   '/admin/maskiner-uden-lokation': typeof AuthenticatedAdminMaskinerUdenLokationRoute
@@ -620,6 +629,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/efterfoelgere': typeof AuthenticatedAdminEfterfoelgereRoute
   '/_authenticated/admin/import': typeof AuthenticatedAdminImportRouteWithChildren
   '/_authenticated/admin/importhistorik': typeof AuthenticatedAdminImporthistorikRoute
+  '/_authenticated/admin/kam-kunder': typeof AuthenticatedAdminKamKunderRoute
   '/_authenticated/admin/koblingsforslag': typeof AuthenticatedAdminKoblingsforslagRoute
   '/_authenticated/admin/maskiner-uden-aftale': typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   '/_authenticated/admin/maskiner-uden-lokation': typeof AuthenticatedAdminMaskinerUdenLokationRoute
@@ -689,6 +699,7 @@ export interface FileRouteTypes {
     | '/admin/efterfoelgere'
     | '/admin/import'
     | '/admin/importhistorik'
+    | '/admin/kam-kunder'
     | '/admin/koblingsforslag'
     | '/admin/maskiner-uden-aftale'
     | '/admin/maskiner-uden-lokation'
@@ -755,6 +766,7 @@ export interface FileRouteTypes {
     | '/admin/dubletter'
     | '/admin/efterfoelgere'
     | '/admin/importhistorik'
+    | '/admin/kam-kunder'
     | '/admin/koblingsforslag'
     | '/admin/maskiner-uden-aftale'
     | '/admin/maskiner-uden-lokation'
@@ -823,6 +835,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/efterfoelgere'
     | '/_authenticated/admin/import'
     | '/_authenticated/admin/importhistorik'
+    | '/_authenticated/admin/kam-kunder'
     | '/_authenticated/admin/koblingsforslag'
     | '/_authenticated/admin/maskiner-uden-aftale'
     | '/_authenticated/admin/maskiner-uden-lokation'
@@ -1080,6 +1093,13 @@ declare module '@tanstack/react-router' {
       path: '/admin/importhistorik'
       fullPath: '/admin/importhistorik'
       preLoaderRoute: typeof AuthenticatedAdminImporthistorikRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/admin/kam-kunder': {
+      id: '/_authenticated/admin/kam-kunder'
+      path: '/admin/kam-kunder'
+      fullPath: '/admin/kam-kunder'
+      preLoaderRoute: typeof AuthenticatedAdminKamKunderRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/admin/koblingsforslag': {
@@ -1399,6 +1419,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAdminEfterfoelgereRoute: typeof AuthenticatedAdminEfterfoelgereRoute
   AuthenticatedAdminImportRoute: typeof AuthenticatedAdminImportRouteWithChildren
   AuthenticatedAdminImporthistorikRoute: typeof AuthenticatedAdminImporthistorikRoute
+  AuthenticatedAdminKamKunderRoute: typeof AuthenticatedAdminKamKunderRoute
   AuthenticatedAdminKoblingsforslagRoute: typeof AuthenticatedAdminKoblingsforslagRoute
   AuthenticatedAdminMaskinerUdenAftaleRoute: typeof AuthenticatedAdminMaskinerUdenAftaleRoute
   AuthenticatedAdminMaskinerUdenLokationRoute: typeof AuthenticatedAdminMaskinerUdenLokationRoute
@@ -1442,6 +1463,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminEfterfoelgereRoute: AuthenticatedAdminEfterfoelgereRoute,
   AuthenticatedAdminImportRoute: AuthenticatedAdminImportRouteWithChildren,
   AuthenticatedAdminImporthistorikRoute: AuthenticatedAdminImporthistorikRoute,
+  AuthenticatedAdminKamKunderRoute: AuthenticatedAdminKamKunderRoute,
   AuthenticatedAdminKoblingsforslagRoute:
     AuthenticatedAdminKoblingsforslagRoute,
   AuthenticatedAdminMaskinerUdenAftaleRoute:

@@ -3020,9 +3020,37 @@ export type Database = {
         }
         Relationships: []
       }
-      kam_tildeling: {
+      kam_omraade: {
         Row: {
           kam_user_id: string
+          opdateret_at: string
+          side: string
+        }
+        ComputedFields: never
+        Insert: {
+          kam_user_id: string
+          opdateret_at?: string
+          side: string
+        }
+        Update: {
+          kam_user_id?: string
+          opdateret_at?: string
+          side?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kam_omraade_kam_user_id_fkey"
+            columns: ["kam_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      kam_tildeling: {
+        Row: {
+          ingen_kam: boolean
+          kam_user_id: string | null
           niveau: string
           noegle: string
           opdateret_af: string | null
@@ -3030,14 +3058,16 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          kam_user_id: string
+          ingen_kam?: boolean
+          kam_user_id?: string | null
           niveau: string
           noegle: string
           opdateret_af?: string | null
           opdateret_at?: string
         }
         Update: {
-          kam_user_id?: string
+          ingen_kam?: boolean
+          kam_user_id?: string | null
           niveau?: string
           noegle?: string
           opdateret_af?: string | null
@@ -7283,6 +7313,24 @@ export type Database = {
         Returns: boolean
       }
       _import_type_label: { Args: { _t: string }; Returns: string }
+      _kam_kunder: {
+        Args: { _noegler?: string[] }
+        Returns: {
+          aarsag: string
+          bynavn: string
+          i_maal: boolean
+          konti: Json
+          konto_id: string
+          navn: string
+          niveau: string
+          noegle: string
+          offentlig: boolean
+          oms: number
+          postnr: string
+          saelgere: string[]
+          side: string
+        }[]
+      }
       _kun_server: { Args: Record<PropertyKey, never>; Returns: undefined }
       _kunde_paa_vej_besked: {
         Args: {
@@ -8137,6 +8185,13 @@ export type Database = {
           _name: string
         }
         Returns: boolean
+      }
+      kam_auto_tildel: { Args: { _noegler?: string[] }; Returns: Json }
+      kam_kunde_offentlig: { Args: { _company_id: string }; Returns: boolean }
+      kam_kunder_liste: { Args: Record<PropertyKey, never>; Returns: Json }
+      kam_lad_systemet: {
+        Args: { _niveau: string; _noegle: string }
+        Returns: Json
       }
       katalog_afslut: {
         Args: { _afdeling_nr?: number; _id: string }

@@ -17,6 +17,7 @@ export const adminGroups = [
     { to: '/admin/materialer', label: 'Materialer' },
   ] },
   { id: 'kvalitet', label: 'Datakvalitet', items: [
+    { to: '/admin/kam-kunder', label: 'KAM-kunder' },
     { to: '/admin/dubletter', label: 'Dubletter' },
     { to: '/admin/soesterkonti', label: 'Søsterkonti' },
     { to: '/admin/efterfoelgere', label: 'Mulige efterfølgere' },

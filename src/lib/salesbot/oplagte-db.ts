@@ -1,7 +1,7 @@
 import { hentAlle } from "@/lib/hent-alle";
 import { danskDato, type Brancheregel, type Kandidat } from "./emner";
 import { bygOplagte, nytDistrikt, type Beslutning, type DistriktInfo, type OplagteListe } from "./oplagte";
-import { findKam, type AftaleKam, type KamRaekke } from "@/lib/kam";
+import { erOffentligSegment, findKam, type AftaleKam, type KamRaekke } from "@/lib/kam";
 import { bygKunderPaaVej, type KundeKonto, type KundePaaVej } from "./kunder";
 import { cvrSignaler, HANDL_MAANEDER, maanederFoer, samlEmner, type CvrKandidat, type Signal } from "./signaler";
 import { fristBesked, fristPlan, type AabentEmne } from "./arbejdsdage";
@@ -76,7 +76,7 @@ export async function hentKunderPaaVej(sb: any, nu: Date): Promise<KundePaaVej[]
   const ids = [...new Set(signaler.map((s) => s.company_id).filter((c): c is string => !!c))];
   const [konti, rows, aftaler] = await Promise.all([
     sb.rpc("kunde_paa_vej_konti", { _cvr: cvr, _ids: ids }),
-    hentAlle<KamRaekke>((f, t) => sb.from("kam_tildeling").select("niveau, noegle, kam_user_id").order("niveau").order("noegle").range(f, t)),
+    hentAlle<KamRaekke>((f, t) => sb.from("kam_tildeling").select("niveau, noegle, kam_user_id, ingen_kam").order("niveau").order("noegle").range(f, t)),
     sb.from("agreements").select("id, kp1_code, kp2_code, ansvarlig_id").not("ansvarlig_id", "is", null),
   ]);
   const k = (tjek<any>(konti) ?? []) as KundeKonto[];
@@ -87,6 +87,8 @@ export async function hentKunderPaaVej(sb: any, nu: Date): Promise<KundePaaVej[]
   return bygKunderPaaVej({
     signaler, konti: k, idag, handlMaaneder: await hentHandlMaaneder(sb),
     kam: (konto) => {
+      // Offentlige kunder får aldrig KAM: modtageren er kontoens sælger. Låst uden KAM håndteres af findKam.
+      if (erOffentligSegment(konto.segment3)) return null;
       const f = findKam({ id: konto.id, cvr: konto.cvr, segment1: konto.segment1, segment2: konto.segment2 }, a, rows);
       const p = f ? prId.get(f.userId) : undefined;
       return f ? { id: f.userId, navn: (p?.full_name ?? "Uden navn") as string, aktiv: p?.is_active === true } : null;

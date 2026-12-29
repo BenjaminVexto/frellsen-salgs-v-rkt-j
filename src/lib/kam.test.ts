@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cvrNorm, findKam, gruppeFaellesKam, kamOpslag, gruppeKam, kamGemMaal, kamMaerke, unikkeKandidater, virksomhedNoegle, type AftaleKam, type KamKonto, type KamRaekke } from "./kam";
+import { cvrNorm, erOffentligSegment, filtrerKamKunder, findKam, gruppeFaellesKam, kamKundeAntal, kamKundeLinjer, kamOpslag, virksomhedKam, virksomhedUdenKam, type KamKundeRaa, gruppeKam, kamGemMaal, kamMaerke, unikkeKandidater, virksomhedNoegle, type AftaleKam, type KamKonto, type KamRaekke } from "./kam";
 import { aftaleAntal, aftaleMaerke, aftaleVismaNavn, erGenerelKode, gruppeNavn, kodeTekst, vismaIndeks, type GruppePar } from "./aftale-visma";
 import { undertrykkelseForKunde, type AftaleRegel } from "./master-agreement";
 
@@ -26,7 +26,7 @@ describe("KAM direkte på virksomheden", () => {
     expect(findKam(konto({ id: "k10" }), [], rows)).toBeNull();
     expect(cvrNorm("1234")).toBeNull();
   });
-  it("ingen KAM beregnes eller foreslås automatisk", () => {
+  it("uden en række på virksomheden og uden aftale-KAM for kontoens prisgrupper findes ingen KAM", () => {
     expect(findKam(fuji, [aftale({ id: "a", kp1_code: "112", ansvarlig_id: CLAUS })], [])).toBeNull();
   });
 });
@@ -89,9 +89,9 @@ describe("mærker på virksomhedskortet", () => {
     expect(kamMaerke(null, "40 [Offentlige Udbudskunder]")).toBe("Udbud");
     expect(kamMaerke("Jes Højgaard", "40 [Offentlige Udbudskunder]")).not.toContain("KAM");
   });
-  it("andre kunder viser 'KAM: navn', og intet mærke uden KAM – også offentlige aftalekunder (45)", () => {
+  it("andre kunder viser 'KAM: navn', og intet mærke uden KAM – offentlige aftalekunder (45) får aldrig KAM", () => {
     expect(kamMaerke("Claus Wolsing", "35 [Indkøbsforeninger]")).toBe("KAM: Claus Wolsing");
-    expect(kamMaerke("Claus Wolsing", "45 [Offentlige aftale kunder]")).toBe("KAM: Claus Wolsing");
+    expect(kamMaerke("Claus Wolsing", "45 [Offentlige aftale kunder]")).toBeNull();
     expect(kamMaerke(null, "25 [Firma Kunder (Almindelige)]")).toBeNull();
     expect(kamMaerke("  ", null)).toBeNull();
   });
@@ -179,9 +179,9 @@ describe("KAM-mærket på virksomhedslisten", () => {
     expect(slaaOp(konto({ cvr: "12345678", segment2: "43 [Meyers]" }))).toBe("Claus Wolsing");
   });
 
-  it("udbudskunde (kundesegment 3 = 40) får aldrig KAM-mærke, heller ikke med KAM på CVR", () => {
+  it("offentlige kunder (kundesegment 3 = 40 eller 45) får aldrig KAM-mærke, heller ikke med KAM på CVR", () => {
     expect(slaaOp(konto({ cvr: "12345678", segment3: "40 [Offentlige udbud]" }))).toBeNull();
-    expect(slaaOp(konto({ cvr: "12345678", segment3: "45 [Offentlige aftale kunder]" }))).toBe("Claus Wolsing");
+    expect(slaaOp(konto({ cvr: "12345678", segment3: "45 [Offentlige aftale kunder]" }))).toBeNull();
   });
 
   it("kunde uden KAM får intet mærke", () => {
@@ -197,5 +197,78 @@ describe("KAM-mærket på virksomhedslisten", () => {
     expect(gruppeFaellesKam(["Claus Wolsing", null])).toBeNull();
     expect(gruppeFaellesKam([null, null])).toBeNull();
     expect(gruppeFaellesKam([])).toBeNull();
+  });
+});
+
+describe("Låst uden KAM og offentlige kunder", () => {
+  const meyers = konto({ id: "m1", cvr: "26631521", segment1: "25 [Meyers Contract Catering A/S]", segment2: "43 [Meyer Kantiner 25]" });
+  const aftaler = [aftale({ id: "a43", kp2_code: "43", ansvarlig_id: CLAUS }), aftale({ id: "a25", kp1_code: "25", ansvarlig_id: JES })];
+  const laas: KamRaekke = { niveau: "cvr", noegle: "26631521", kam_user_id: null, ingen_kam: true };
+  it("ingen_kam giver ingen KAM – der faldes ikke videre til KP2 eller KP1", () => {
+    expect(findKam(meyers, aftaler, [])).toEqual({ userId: CLAUS, kilde: "kp2" });
+    expect(findKam(meyers, aftaler, [laas])).toBeNull();
+    expect(virksomhedKam(meyers, [laas])).toBeNull();
+    expect(virksomhedUdenKam(meyers, [laas])).toBe(true);
+    // Låsen gælder kun den ene kunde.
+    expect(findKam({ ...meyers, id: "m2", cvr: "41810556" }, aftaler, [laas])?.userId).toBe(CLAUS);
+    expect(kamOpslag(aftaler, [laas], { [CLAUS]: "Claus Wolsing" })({ ...meyers, segment3: "15 [Kantinefirmaer]" })).toBeNull();
+  });
+  it("uden CVR låses kun kontoen", () => {
+    const rows: KamRaekke[] = [{ niveau: "konto", noegle: "byg", kam_user_id: null, ingen_kam: true }];
+    expect(findKam(konto({ id: "byg", segment1: "33 [ISS A/S]" }), [aftale({ id: "a33", kp1_code: "33", ansvarlig_id: CLAUS })], rows)).toBeNull();
+    expect(findKam(konto({ id: "anden", segment1: "33 [ISS A/S]" }), [aftale({ id: "a33", kp1_code: "33", ansvarlig_id: CLAUS })], rows)?.userId).toBe(CLAUS);
+  });
+  it("offentlige kunder (kundesegment 3 = 40 eller 45) får aldrig KAM; 40 vises fortsat som Udbud: navn", () => {
+    expect(erOffentligSegment("40 [Offentlige Udbudskunder]")).toBe(true);
+    expect(erOffentligSegment("45 [Offentlige aftale kunder]")).toBe(true);
+    expect(erOffentligSegment("35 [Indkøbsforeninger]")).toBe(false);
+    expect(erOffentligSegment(null)).toBe(false);
+    expect(kamMaerke("Anders Mohr", "45 [Offentlige aftale kunder]")).toBeNull();
+    expect(kamMaerke("Anders Mohr", "40 [Offentlige Udbudskunder]")).toBe("Udbud: Anders Mohr");
+    expect(kamMaerke("Anders Mohr", "30 [Koncern og Kædeaftaler]")).toBe("KAM: Anders Mohr");
+    const slaaOp = kamOpslag(aftaler, [], { [CLAUS]: "Claus Wolsing" });
+    expect(slaaOp({ ...meyers, segment3: "45 [Offentlige aftale kunder]" })).toBeNull();
+    expect(slaaOp({ ...meyers, segment3: "40 [Offentlige Udbudskunder]" })).toBeNull();
+    expect(slaaOp({ ...meyers, segment3: "15 [Kantinefirmaer]" })).toBe("Claus Wolsing");
+  });
+});
+
+describe("Siden KAM-kunder", () => {
+  const ANDERS = "anders";
+  const raa = (o: Partial<KamKundeRaa> & { noegle: string; navn: string }): KamKundeRaa => ({
+    niveau: "cvr", konto_id: `k-${o.noegle}`, bynavn: null, aarsag: null, offentlig: false, oms: 0, saelgere: [], konti: [],
+    har_raekke: false, kam_user_id: null, ingen_kam: false, sat_af_os: false, ...o,
+  });
+  const aftaler = [aftale({ id: "a43", kp2_code: "43", ansvarlig_id: CLAUS })];
+  const data = [
+    raa({ noegle: "84667811", navn: "EG Danmark A/S", bynavn: "Ballerup", har_raekke: true, kam_user_id: ANDERS, sat_af_os: true, oms: 900000, aarsag: "Over 500.000 kr." }),
+    raa({ noegle: "11111111", navn: "Kæden A/S", bynavn: "Odense", har_raekke: true, kam_user_id: ANDERS, oms: 1200000, aarsag: "Kæde/koncern" }),
+    raa({ noegle: "29554285", navn: "Skolen", har_raekke: true, ingen_kam: true, sat_af_os: true, oms: 50000, aarsag: "Indkøbsforening" }),
+    raa({ noegle: "26631521", navn: "Meyers Contract Catering A/S", oms: 700000, konti: [{ s1: "25 [Meyers]", s2: "43 [Meyer Kantiner 25]", s3: "15" }] }),
+    raa({ noegle: "22222222", navn: "Kommunen", offentlig: true, konti: [{ s1: null, s2: "43 [Meyer Kantiner 25]", s3: "40" }] }),
+    raa({ noegle: "33333333", navn: "Blandet A/S", konti: [{ s1: null, s2: "43 [Meyer Kantiner 25]", s3: "45" }] }),
+    raa({ noegle: "44444444", navn: "Uden noget", konti: [{ s1: "60 [FKS kunder]", s2: null, s3: "25" }] }),
+  ];
+  const linjer = kamKundeLinjer(data, aftaler, []);
+  it("én linje pr. kunde, størst omsætning først; KAM fra en aftale vises med aftalens navn som årsag", () => {
+    expect(linjer.map((l) => l.navn)).toEqual(["Kæden A/S", "EG Danmark A/S", "Meyers Contract Catering A/S", "Skolen"]);
+    expect(linjer[2]).toMatchObject({ kam_id: CLAUS, kilde: "aftale", aarsag: "Meyer Kantiner 25", uden_kam: false });
+    expect(linjer[0]).toMatchObject({ kilde: "auto", kam_id: ANDERS });
+    expect(linjer[1]).toMatchObject({ kilde: "os" });
+    expect(linjer[3]).toMatchObject({ uden_kam: true, kam_id: null, kilde: "os" });
+  });
+  it("offentlige kunder og offentlige konti får ikke KAM fra en aftale", () => {
+    expect(linjer.some((l) => l.navn === "Kommunen" || l.navn === "Blandet A/S")).toBe(false);
+  });
+  it("tallene øverst og filtrene", () => {
+    expect(kamKundeAntal(linjer)).toEqual({ pr: { [ANDERS]: 2, [CLAUS]: 1 }, uden: 1 });
+    expect(filtrerKamKunder(linjer, { kam: ANDERS }).map((l) => l.navn)).toEqual(["Kæden A/S", "EG Danmark A/S"]);
+    expect(filtrerKamKunder(linjer, { kam: "uden" }).map((l) => l.navn)).toEqual(["Skolen"]);
+    expect(filtrerKamKunder(linjer, { kilde: "os" }).map((l) => l.navn)).toEqual(["EG Danmark A/S", "Skolen"]);
+    expect(filtrerKamKunder(linjer, { kilde: "auto" }).map((l) => l.navn)).toEqual(["Kæden A/S", "Meyers Contract Catering A/S"]);
+    expect(filtrerKamKunder(linjer, { aarsag: "Kæde/koncern" }).map((l) => l.navn)).toEqual(["Kæden A/S"]);
+    expect(filtrerKamKunder(linjer, { q: "8466" }).map((l) => l.navn)).toEqual(["EG Danmark A/S"]);
+    expect(filtrerKamKunder(linjer, { q: "odense" }).map((l) => l.navn)).toEqual(["Kæden A/S"]);
+    expect(filtrerKamKunder(linjer, { q: "meyers" }).map((l) => l.navn)).toEqual(["Meyers Contract Catering A/S"]);
   });
 });
