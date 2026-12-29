@@ -1,3 +1,5 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { opfriskSoegegrundlag } from "@/components/company-filter/soegegrundlag-query";
 import { gemSenestAabnet } from "@/lib/senest-aabnet";
 import { useViewAs, useEffektivRolle } from "@/contexts/view-as-context";
 import { KundeVaerdiLinje } from "@/components/sales/kunde-vaerdi";
@@ -253,6 +255,7 @@ function VirksomhedsKort() {
   const [deleting, setDeleting] = useState(false);
   const fetchDeleteStats = useServerFn(getCompanyDeletionStats);
   const deleteCompanyFn = useServerFn(adminDeleteCompany);
+  const qc = useQueryClient();
 
   async function openDeleteDialog() {
     setDeleteStats(null);
@@ -269,6 +272,7 @@ function VirksomhedsKort() {
     setDeleting(true);
     try {
       await deleteCompanyFn({ data: { company_id: id } });
+      void opfriskSoegegrundlag(qc);
       toast.success("Virksomhed slettet");
       setDeleteOpen(false);
       navigate({ to: "/virksomheder" });
@@ -415,6 +419,7 @@ function VirksomhedsKort() {
       .eq("id", id);
     setSavingAssignee(false);
     if (error) { toast.error("Kunne ikke tildele: " + error.message); return; }
+    void opfriskSoegegrundlag(qc);
     toast.success("Tildeling opdateret");
     await load();
   }
@@ -2001,6 +2006,7 @@ function RegistrerTilbudDialog({
 }
 
 function AddCvrInline({ companyId, onAdded }: { companyId: string; onAdded: (cvr: string) => void }) {
+  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
@@ -2035,6 +2041,7 @@ function AddCvrInline({ companyId, onAdded }: { companyId: string; onAdded: (cvr
             toast.error(error.message.includes("unique") ? "CVR findes allerede" : "Kunne ikke gemme CVR");
             return;
           }
+          void opfriskSoegegrundlag(qc);
           toast.success("CVR tilføjet");
           onAdded(value);
           setOpen(false);

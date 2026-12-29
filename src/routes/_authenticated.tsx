@@ -6,6 +6,8 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { rydKundedata, soegegrundlagQuery } from "@/components/company-filter/soegegrundlag-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { NotificationBell } from "@/components/notification-bell";
@@ -97,6 +99,26 @@ function AuthenticatedShell() {
   const isAdmin = auth.role === "admin";
   const viewAs = useViewAs();
   const afd = useAfdeling();
+  // Kundedata i hukommelsen hører til én bruger og én "se som": alt andet fjernes ved log ud, brugerskift og "se som".
+  const qc = useQueryClient();
+  const brugerId = auth.user?.id ?? null;
+  useEffect(() => {
+    if (auth.loading) return;
+    if (!brugerId) qc.clear();
+    else rydKundedata(qc, { userId: brugerId, seSom: viewAs.viewAsUserId });
+  }, [qc, auth.loading, brugerId, viewAs.viewAsUserId]);
+  // Kundesøgningen gøres klar på forhånd: straks, når virksomhedslisten åbnes direkte (mens sidens kode indlæses),
+  // ellers i baggrunden lidt efter, at CRM'et er åbnet – så søgningen er klar, når man går ind på listen.
+  // Springes over, når telefonen har datasparer slået til. Data ligger kun i hukommelsen.
+  const paaVirksomheder = location.pathname === "/virksomheder";
+  useEffect(() => {
+    if (auth.loading || !brugerId || auth.role === "telemarketing" || !afd.klar) return;
+    const hent = () => void qc.prefetchQuery(soegegrundlagQuery(qc, { userId: brugerId, seSom: viewAs.viewAsUserId }, afd.afdelingFilter, null));
+    if (paaVirksomheder) return hent();
+    if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const t = setTimeout(hent, 3000);
+    return () => clearTimeout(t);
+  }, [qc, paaVirksomheder, auth.loading, brugerId, auth.role, afd.klar, afd.afdelingFilter, viewAs.viewAsUserId]);
   const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
@@ -114,6 +136,7 @@ function AuthenticatedShell() {
 
   const handleLogoutEarly = async () => {
     await supabase.auth.signOut();
+    qc.clear();
     navigate({ to: "/login" });
   };
 
@@ -180,6 +203,7 @@ function AuthenticatedShell() {
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
+    qc.clear();
     navigate({ to: "/login" });
   };
 

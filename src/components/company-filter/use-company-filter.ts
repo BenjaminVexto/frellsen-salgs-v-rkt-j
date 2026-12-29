@@ -1,10 +1,12 @@
 import { toast } from "sonner";
-import { hentAlle } from "@/lib/hent-alle";
-import { hentRingelisteMap, udledRingelisteMaerke, type RingelisteInfo } from "@/lib/ringeliste-maerke";
+import { udledRingelisteMaerke, type RingelisteInfo } from "@/lib/ringeliste-maerke";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState, type SetStateAction } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import { useViewAs } from "@/contexts/view-as-context";
+import { brugerMaskinfilter, type KontoRaekke, type Soegegrundlag } from "./soegegrundlag";
+import { ringelisteQuery, saelgereQuery, soegegrundlagQuery, tildelingerQuery, udstyrQuery, type KundedataEjer } from "./soegegrundlag-query";
 import { cvrGrupperQuery, cvrNorm } from "@/components/cvr-gruppe";
-import { supabase } from "@/integrations/supabase/client";
 import { useAfdeling } from "@/contexts/afdeling-context";
 import { indekserKonto, matchKonto, tolkSoegning, type KontoIndeks } from "./company-search";
 import { gaeldendeStatus, matcherKundestatus, soegeValgEfterTekst, statusAntal } from "./status-oversigt";
@@ -19,9 +21,6 @@ import {
   Seller,
   isFilterActive as computeIsFilterActive,
 } from "./types";
-
-const COMPANY_COLS =
-  "id,name,visma_enhed,cvr,address,city,zip,municipality,customer_type,sources,customer_segment_1,customer_segment_2,afdeling_nr,last_purchase_date,last_sales_date,last_consumable_sales_date,has_active_equipment,employees,is_public,binding_status,customer_segment_3,customer_category,afloest_af_company_id,assigned_to,visma_id,visma_delivery_id,koeber_paa_konto,phone";
 
 function matchesMachines(eq: EquipmentSummary | undefined, modes: string[]) {
   if (!modes.length) return true;
@@ -86,6 +85,43 @@ export type UseCompanyFilterOptions = {
   soegAlleStatusser?: boolean;
 };
 
+const TOM_RAEKKER: KontoRaekke[] = [];
+const TOM_LOKATIONER = new Map<string, LocationLite[]>();
+const TOM_UDSTYR = new Map<string, EquipmentSummary>();
+const TOM_RINGELISTE = new Map<string, RingelisteInfo>();
+const TOM_SAELGERE: Seller[] = [];
+const TOM_TILDELINGER = new Map<string, string[]>();
+
+/**
+ * Søgeindekset gemmes sammen med de hentede data, så det ikke bygges forfra, hver gang listen åbnes
+ * (fx når man går ind på en kunde og tilbage igen).
+ */
+const indeksLager = new WeakMap<Soegegrundlag, { grupper: unknown; indeks: Map<string, KontoIndeks> }>();
+const TOMT_INDEKS = new Map<string, KontoIndeks>();
+type CvrGrupper = ReadonlyMap<string, { cvr_navn?: string | null }> | undefined;
+
+/** Normaliserer felterne én gang pr. hentet søgegrundlag (aldrig pr. tastetryk). */
+function bygIndeks(grundlag: Soegegrundlag, grupper: CvrGrupper): Map<string, KontoIndeks> {
+  const gemt = indeksLager.get(grundlag);
+  if (gemt && gemt.grupper === grupper) return gemt.indeks;
+  const lav = (r: KontoRaekke) => indekserKonto(r, grundlag.locationMap.get(r.id) ?? [], grupper?.get(cvrNorm(r.cvr) ?? "")?.cvr_navn);
+  let m: Map<string, KontoIndeks>;
+  if (gemt) {
+    // CVR-navnene er kommet (eller opfrisket): kun konti i en CVR-gruppe skal indekseres igen.
+    const foer = gemt.grupper as CvrGrupper;
+    m = new Map(gemt.indeks);
+    for (const r of grundlag.rows) {
+      const n = cvrNorm(r.cvr) ?? "";
+      if (n && (grupper?.has(n) || foer?.has(n))) m.set(r.id, lav(r));
+    }
+  } else {
+    m = new Map();
+    for (const r of grundlag.rows) m.set(r.id, lav(r));
+  }
+  indeksLager.set(grundlag, { grupper, indeks: m });
+  return m;
+}
+
 export function useCompanyFilter({
   isAdmin,
   restrictToIds,
@@ -95,263 +131,106 @@ export function useCompanyFilter({
   soegAlleStatusser = false,
 }: UseCompanyFilterOptions) {
   // Kosmetisk afdelingsfilter fra afdelingsvælgeren i topbaren.
-  const { afdelingFilter } = useAfdeling();
-  const [rows, setRows] = useState<CompanyRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { afdelingFilter, klar: afdelingKlar } = useAfdeling();
+  const auth = useAuth();
+  const viewAs = useViewAs();
+  const qc = useQueryClient();
   const [q, setQ] = useState(initialQ ?? "");
   // Filtreringen følger en udskudt kopi af søgeteksten, så indtastningen forbliver flydende – også på mobil.
   const soegQ = useDeferredValue(q);
   const [soegeValg, setSoegeValg] = useState<string[] | null>(null);
-  const [lokationerKlar, setLokationerKlar] = useState(false);
   const [filters, setFilters] = useState<FilterState>(
     initialFilters ?? DEFAULT_FILTERS,
   );
 
-  const [assignmentMap, setAssignmentMap] = useState<Map<string, string[]>>(
-    new Map(),
-  );
-  const [locationMap, setLocationMap] = useState<Map<string, LocationLite[]>>(
-    new Map(),
-  );
-  const [equipmentMap, setEquipmentMap] = useState<Map<string, EquipmentSummary>>(
-    new Map(),
-  );
-  const [sellers, setSellers] = useState<Seller[]>([]);
-  const [municipalities, setMunicipalities] = useState<string[]>([]);
-  const [ringelisteMap, setRingelisteMap] = useState<Map<string, RingelisteInfo>>(new Map());
+  const ejer = useMemo<KundedataEjer>(() => ({ userId: auth.user?.id ?? null, seSom: viewAs.viewAsUserId }), [auth.user?.id, viewAs.viewAsUserId]);
+  // Afdelingsvalget skal være læst først, ellers hentes hele basen og derefter den valgte afdeling.
+  const klarTilAtHente = !auth.loading && !!auth.user && afdelingKlar;
+  const ids = restrictToIds && restrictToIds.length ? restrictToIds : null;
 
-  // Ringeliste-mærkat: nyeste kontaktliste-tildeling pr. virksomhed (alle tildelinger)
+  // Søgegrundlaget: virksomheder, afdelinger og koblede P-enheder i ét kald, holdt i hukommelsen mens CRM'et er åbent.
+  const grundlagQ = useQuery({ ...soegegrundlagQuery(qc, ejer, ids ? null : afdelingFilter ?? null, ids), enabled: klarTilAtHente });
   useEffect(() => {
-    let cancelled = false;
-    hentRingelisteMap(supabase)
-      .then((m) => !cancelled && setRingelisteMap(m))
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    if (grundlagQ.error) toast.error("Kunne ikke hente virksomhederne. Prøv igen om lidt.");
+  }, [grundlagQ.error]);
+  const grundlag = grundlagQ.data;
+  const rows = grundlag?.rows ?? TOM_RAEKKER;
+  const locationMap = grundlag?.locationMap ?? TOM_LOKATIONER;
+  const hentet = !!grundlag;
 
-  // Load companies
+  // Alt andet hentes først et øjeblik efter, at søgegrundlaget er på plads og listen er vist, så det aldrig
+  // forsinker søgningen. Er det hentet før (fx når man kommer tilbage fra en kunde), bruges det med det samme.
+  const [bagefter, setBagefter] = useState(false);
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      if (restrictToIds && restrictToIds.length) {
-        // Portioner á 200 id'er – ellers bliver URL'en for lang og kaldet fejler stille.
-        const all: any[] = [];
-        for (let i = 0; i < restrictToIds.length; i += 200) {
-          const { data, error } = await supabase
-            .from("companies")
-            .select(COMPANY_COLS)
-            .in("id", restrictToIds.slice(i, i + 200));
-          if (error) {
-            toast.error("Kunne ikke hente de valgte virksomheder: " + error.message);
-            break;
-          }
-          all.push(...(data ?? []));
-        }
-        all.sort((x, y) => String(x.name ?? "").localeCompare(String(y.name ?? ""), "da"));
-        if (!cancelled) setRows(all as any);
-        if (!cancelled) setLoading(false);
-        return;
-      }
-      const PAGE = 1000;
-      const all: any[] = [];
-      for (let from = 0; ; from += PAGE) {
-        let q0 = supabase
-          .from("companies")
-          .select(COMPANY_COLS)
-          .order("name", { ascending: true });
-        if (afdelingFilter != null) q0 = q0.eq("afdeling_nr", afdelingFilter);
-        const { data, error } = await q0.range(from, from + PAGE - 1);
-        if (error) break;
-        const batch = data ?? [];
-        all.push(...batch);
-        if (batch.length < PAGE) break;
-      }
-      if (!cancelled) {
-        setRows(all as any);
-        setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [restrictToIds, afdelingFilter]);
+    if (!hentet) return;
+    const t = setTimeout(() => setBagefter(true), 400);
+    return () => clearTimeout(t);
+  }, [hentet]);
+  const tildelingerQ = useQuery({ ...tildelingerQuery(ejer), enabled: klarTilAtHente && bagefter && isAdmin });
+  const assignmentMap = useMemo(() => {
+    const m = new Map<string, string[]>();
+    if (!isAdmin) return m;
+    for (const r of rows) {
+      if (r.assigned_to) m.set(r.id, [r.assigned_to]);
+    }
+    for (const a of tildelingerQ.data ?? []) {
+      const arr = m.get(a.company_id) ?? [];
+      if (a.assigned_to && !arr.includes(a.assigned_to)) arr.push(a.assigned_to);
+      m.set(a.company_id, arr);
+    }
+    return m;
+  }, [isAdmin, rows, tildelingerQ.data]);
 
-  // Assignments
-  useEffect(() => {
-    if (!isAdmin) return;
-    (async () => {
-      const data = await hentAlle<AssignmentRow>((f, t) =>
-        supabase
-          .from("contact_list_assignments")
-          .select("company_id, assigned_to")
-          .order("id")
-          .range(f, t) as any,
-      ).catch(() => [] as AssignmentRow[]);
-      const m = new Map<string, string[]>();
-      for (const r of rows as any[]) {
-        if (r.assigned_to) m.set(r.id, [r.assigned_to]);
-      }
-      (data ?? []).forEach((a: AssignmentRow) => {
-        const arr = m.get(a.company_id) ?? [];
-        if (a.assigned_to && !arr.includes(a.assigned_to))
-          arr.push(a.assigned_to);
-        m.set(a.company_id, arr);
-      });
-      setAssignmentMap(m);
-    })();
-  }, [isAdmin, rows]);
+  const ringelisteQ = useQuery({ ...ringelisteQuery(ejer), enabled: klarTilAtHente && bagefter });
+  const ringelisteMap = ringelisteQ.data ?? TOM_RINGELISTE;
 
-  // Locations
-  useEffect(() => {
-    if (!rows.length) return;
-    let afbrudt = false;
-    setLokationerKlar(false);
-    (async () => {
-      const ids = rows.map((r) => r.id);
-      const m = new Map<string, LocationLite[]>();
-      const byLocId = new Map<string, LocationLite>();
-      for (let i = 0; i < ids.length; i += 200) {
-        const slice = ids.slice(i, i + 200);
-        const data = await hentAlle<any>((fra, til) => (supabase as any)
-          .from("locations")
-          .select("id, company_id, city, address, zip, visma_delivery_no, saelger_user_id")
-          .in("company_id", slice)
-          .order("id")
-          .range(fra, til));
-        (data ?? []).forEach((l: any) => {
-          const arr = m.get(l.company_id) ?? [];
-          const lite: LocationLite = {
-            city: l.city,
-            address: l.address,
-            zip: l.zip,
-            visma_delivery_no: l.visma_delivery_no,
-            saelger_user_id: l.saelger_user_id ?? null,
-          };
-          arr.push(lite);
-          byLocId.set(l.id, lite);
-          m.set(l.company_id, arr);
-        });
-      }
-      setLocationMap(new Map(m));
+  // Maskinoversigten bruges kun af maskinfiltrene og hentes først, når et af dem er i brug.
+  const maskinfilter = brugerMaskinfilter(filters);
+  const udstyrQ = useQuery({ ...udstyrQuery(ejer), enabled: klarTilAtHente && maskinfilter });
+  const equipmentMap = udstyrQ.data ?? TOM_UDSTYR;
+  const udstyrMangler = maskinfilter && !udstyrQ.data && !udstyrQ.isError;
 
-      // P-numre + P-enhedsnavne koblet til lokationerne (kun egne afdelinger via RLS)
-      const links: { p_nummer: string; location_id: string }[] = [];
-      for (let from = 0; ; from += 1000) {
-        const { data } = await (supabase as any)
-          .from("location_pnr_link")
-          .select("p_nummer, location_id")
-          .in("kilde", ["auto", "manuel"])
-          .not("location_id", "is", null)
-          .range(from, from + 999);
-        links.push(...(data ?? []));
-        if (!data || data.length < 1000) break;
-      }
-      const navne = new Map<string, string>();
-      const pnrs = Array.from(new Set(links.map((l) => l.p_nummer)));
-      for (let i = 0; i < pnrs.length; i += 300) {
-        const { data } = await (supabase as any)
-          .from("cvr_penheder")
-          .select("p_number, name")
-          .in("p_number", pnrs.slice(i, i + 300));
-        (data ?? []).forEach((p: any) => p.name && navne.set(p.p_number, p.name));
-      }
-      for (const l of links) {
-        const lite = byLocId.get(l.location_id);
-        if (!lite) continue;
-        (lite.p_numre ??= []).push(l.p_nummer);
-        const n = navne.get(l.p_nummer);
-        if (n) (lite.penhed_navne ??= []).push(n);
-      }
-      setLocationMap(new Map(m));
-    })()
-      .catch(() => {})
-      .finally(() => !afbrudt && setLokationerKlar(true));
-    return () => {
-      afbrudt = true;
-    };
-  }, [rows]);
+  const sellers = useQuery({ ...saelgereQuery, enabled: klarTilAtHente }).data ?? TOM_SAELGERE;
 
-  // Equipment
-  useEffect(() => {
-    if (!rows.length) return;
-    (async () => {
-      const ids = rows.map((r) => r.id);
-      const locToCompany = new Map<string, string>();
-      for (let i = 0; i < ids.length; i += 200) {
-        const slice = ids.slice(i, i + 200);
-        const { data: locs } = await (supabase as any)
-          .from("locations")
-          .select("id, company_id")
-          .in("company_id", slice);
-        (locs ?? []).forEach((l: any) =>
-          locToCompany.set(l.id, l.company_id),
-        );
-      }
-      const locIds = Array.from(locToCompany.keys());
-      const summary = new Map<string, EquipmentSummary>();
-      for (let i = 0; i < locIds.length; i += 200) {
-        const slice = locIds.slice(i, i + 200);
-        const { data: eq } = await (supabase as any)
-          .from("location_equipment_units")
-          .select(
-            "location_id, agreement_type, is_free_loan, has_service_contract, machine_type",
-          )
-          .in("location_id", slice);
-        (eq ?? []).forEach((u: any) => {
-          const companyId = locToCompany.get(u.location_id);
-          if (!companyId) return;
-          const cur = summary.get(companyId) ?? {
-            hasLeased: false,
-            hasFreeLoan: false,
-            hasService: false,
-            hasAny: false,
-            machineTypes: [],
-          };
-          cur.hasAny = true;
-          if (u.is_free_loan) cur.hasFreeLoan = true;
-          if (u.has_service_contract) cur.hasService = true;
-          const at = (u.agreement_type ?? "").toLowerCase();
-          if (!u.is_free_loan && /leje/.test(at)) cur.hasLeased = true;
-          if (u.machine_type) cur.machineTypes.push(String(u.machine_type));
-          summary.set(companyId, cur);
-        });
-      }
-      setEquipmentMap(summary);
-    })();
-  }, [rows]);
-
-  // Sellers — via SECURITY DEFINER-funktion, så sælgere også kan se hinanden
-  useEffect(() => {
-    (async () => {
-      const { data } = await (supabase as any).rpc("aktive_saelgere");
-      setSellers((data ?? []) as Seller[]);
-    })();
-  }, []);
-
-  // Municipalities
-  useEffect(() => {
+  const municipalities = useMemo(() => {
     const set = new Set<string>();
-    rows.forEach((r) => {
-      if (r.municipality) set.add(r.municipality);
-    });
-    setMunicipalities(Array.from(set).sort());
+    for (const r of rows) if (r.municipality) set.add(r.municipality);
+    return Array.from(set).sort();
   }, [rows]);
+
+  const loading = !hentet || udstyrMangler;
+  /** Afdelingerne kommer nu sammen med virksomhederne; feltet bevares for de sider, der bruger det. */
+  const lokationerKlar = hentet;
 
   // CVR-navne (juridisk navn) for grupper, så fritekst også rammer fx "Region Hovedstaden".
   const cvrGrupperQ = useQuery(cvrGrupperQuery);
   // Søgeindeks: felterne normaliseres én gang, når data er hentet – ikke ved hvert tastetryk.
+  // Indekset bruges kun under søgning. Det bygges i en ledig stund, lige efter at listen er vist første gang,
+  // så listen ikke venter på det – og straks, hvis der allerede står noget i søgefeltet.
+  const [indeksTrin, setIndeksTrin] = useState(0);
+  const soeger = soegQ.trim().length > 0;
+  useEffect(() => {
+    if (!grundlag || indeksLager.get(grundlag)?.grupper === cvrGrupperQ.data) return;
+    const t = setTimeout(() => {
+      bygIndeks(grundlag, cvrGrupperQ.data);
+      setIndeksTrin((n) => n + 1);
+    }, 50);
+    return () => clearTimeout(t);
+  }, [grundlag, cvrGrupperQ.data]);
   const indeks = useMemo(() => {
-    const grupper = cvrGrupperQ.data;
-    const m = new Map<string, KontoIndeks>();
-    for (const r of rows) {
-      m.set(r.id, indekserKonto(r as CompanyRow & { phone?: string | null }, locationMap.get(r.id) ?? [], grupper?.get(cvrNorm(r.cvr) ?? "")?.cvr_navn));
-    }
-    return m;
-  }, [rows, locationMap, cvrGrupperQ.data]);
+    if (!grundlag) return TOMT_INDEKS;
+    const gemt = indeksLager.get(grundlag);
+    if (gemt && gemt.grupper === cvrGrupperQ.data) return gemt.indeks;
+    return soeger ? bygIndeks(grundlag, cvrGrupperQ.data) : gemt?.indeks ?? TOMT_INDEKS;
+    // indeksTrin: beregn igen, når baggrundsopbygningen er færdig.
+  }, [grundlag, cvrGrupperQ.data, soeger, indeksTrin]);
 
+  // Filtreringen afhænger kun af de data, de valgte filtre bruger – så listen ikke regnes om, hver gang
+  // tildelinger, ringelister eller maskiner er hentet i baggrunden uden at være i brug.
+  const tildelingBruges = filters.assignment !== "all" || filters.saelger !== "alle";
+  const filterTildelinger = tildelingBruges ? assignmentMap : TOM_TILDELINGER;
+  const filterRingeliste = filters.paaRingeliste ? ringelisteMap : TOM_RINGELISTE;
+  const filterUdstyr = maskinfilter ? equipmentMap : TOM_UDSTYR;
   const { statusCandidates, rang } = useMemo(() => {
     const soegning = soegQ.trim() ? tolkSoegning(soegQ) : null;
     const rang = new Map<string, number>();
@@ -369,7 +248,7 @@ export function useCompanyFilter({
         if (!filters.sources.some((s) => src.includes(s))) return false;
       }
       if (filters.assignment !== "all") {
-        const assigns = assignmentMap.get(r.id) ?? [];
+        const assigns = filterTildelinger.get(r.id) ?? [];
         if (filters.assignment === "unassigned" && assigns.length > 0)
           return false;
         if (filters.assignment === "assigned" && assigns.length === 0)
@@ -383,7 +262,7 @@ export function useCompanyFilter({
       }
       // Ved fritekstsøgning søges i hele basen — sælgervalget ignoreres.
       if (filters.saelger !== "alle" && !soegQ.trim()) {
-        const assigns = new Set<string>(assignmentMap.get(r.id) ?? []);
+        const assigns = new Set<string>(filterTildelinger.get(r.id) ?? []);
         const own = (r as any).assigned_to as string | null;
         if (own) assigns.add(own);
         // Sælger pr. lokation: virksomheden vises hos alle sælgere med en lokation.
@@ -401,7 +280,7 @@ export function useCompanyFilter({
         if (!(m(r.city) || m(r.municipality) || m(r.zip) || locs.some((l) => m(l.city) || m(l.zip))))
           return false;
       }
-      const eq = equipmentMap.get(r.id);
+      const eq = filterUdstyr.get(r.id);
       if (!matchesMachines(eq, filters.machines)) return false;
       if (filters.machineTypeQuery.trim()) {
         const needle = filters.machineTypeQuery.trim().toLowerCase();
@@ -433,13 +312,13 @@ export function useCompanyFilter({
         if (filters.binding === "andre" && (kode === "40" || kode === "45")) return false;
       }
       if (filters.paaRingeliste) {
-        const m = udledRingelisteMaerke(ringelisteMap.get(r.id) ?? { status: "", dato: null, listeNavn: null, ringere: [] });
+        const m = udledRingelisteMaerke(filterRingeliste.get(r.id) ?? { status: "", dato: null, listeNavn: null, ringere: [] });
         if (!m?.aktiv) return false;
       }
       return true;
     });
     return { statusCandidates, rang };
-  }, [rows, soegQ, filters, assignmentMap, locationMap, equipmentMap, userId, indeks, ringelisteMap]);
+  }, [rows, soegQ, filters, filterTildelinger, locationMap, filterUdstyr, userId, indeks, filterRingeliste]);
 
   // Fanevalget under søgning gælder kun, til søgefeltet ryddes.
   useEffect(() => setSoegeValg((v) => soegeValgEfterTekst(q, v)), [q]);
@@ -485,6 +364,8 @@ export function useCompanyFilter({
     rang,
     indeks,
     lokationerKlar,
+    /** True et øjeblik efter, at listen er vist: nu må omsætning, KAM og andet, der ikke bruges til søgning, hentes. */
+    bagefter,
     aktivStatus,
     setStatus,
     visteFiltre,

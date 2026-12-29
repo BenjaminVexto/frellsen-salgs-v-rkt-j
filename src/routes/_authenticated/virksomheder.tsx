@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { opfriskSoegegrundlag } from "@/components/company-filter/soegegrundlag-query";
 import { hentKamListe } from "@/lib/kam.functions";
 import { kamOpslag } from "@/lib/kam";
 import { useServerFn } from "@tanstack/react-start";
@@ -86,6 +87,7 @@ function VirksomhederListe() {
   const isAdmin = auth.role === "admin" || auth.role === "salgssupport";
   const isSupport = auth.role === "salgssupport";
 
+  const qc = useQueryClient();
   const [recentIds, setRecentIds] = useState<string[] | null>(null);
   useEffect(() => {
     try {
@@ -116,6 +118,7 @@ function VirksomhederListe() {
     rang,
     indeks,
     lokationerKlar,
+    bagefter,
     aktivStatus,
     setStatus,
     visteFiltre,
@@ -199,7 +202,8 @@ function VirksomhederListe() {
   const grupperQ = useQuery(cvrGrupperQuery);
   // KAM-mærket: ét samlet kald til hele listen; hentes på ny, hver gang listen åbnes.
   const hentKam = useServerFn(hentKamListe);
-  const kamQ = useQuery({ queryKey: ["kam-liste"], queryFn: () => hentKam(), staleTime: 0, refetchOnMount: "always" });
+  // Hentes først, når søgegrundlaget er på plads, så det ikke forsinker søgningen.
+  const kamQ = useQuery({ queryKey: ["kam-liste"], queryFn: () => hentKam(), staleTime: 0, refetchOnMount: "always", enabled: bagefter });
   const kamNavn = useMemo(() => {
     if (!kamQ.data) return undefined;
     const slaaOp = kamOpslag(kamQ.data.aftaler, kamQ.data.rows, kamQ.data.navne);
@@ -207,7 +211,8 @@ function VirksomhederListe() {
       slaaOp({ id: r.id, cvr: r.cvr, segment1: r.customer_segment_1 ?? null, segment2: r.customer_segment_2, segment3: r.customer_segment_3 ?? null });
   }, [kamQ.data]);
   const [aabneGrupper, setAabneGrupper] = useState<Set<string>>(new Set());
-  const grundItems = useMemo(() => {
+  // Konti pr. CVR afhænger kun af de hentede data – ikke af søgeteksten – og beregnes derfor ikke ved hvert tastetryk.
+  const alleIGruppe = useMemo(() => {
     const alleIGruppe = new Map<string, typeof rows>();
     for (const r of rows) {
       if ((r as any).afloest_af_company_id) continue;
@@ -216,6 +221,9 @@ function VirksomhederListe() {
       const a = alleIGruppe.get(n);
       a ? a.push(r) : alleIGruppe.set(n, [r]);
     }
+    return alleIGruppe;
+  }, [rows]);
+  const grundItems = useMemo(() => {
     const soeg = soegQ.trim().length > 0;
     const ud: ListeItem[] = [];
     const set = new Map<string, Extract<ListeItem, { kind: "gruppe" }>>();
@@ -238,12 +246,12 @@ function VirksomhederListe() {
     // Hele gruppen bevares til overskriften og eksplicit "Vis alle".
     if (soeg) for (const g of set.values()) g.konti = [...(alleIGruppe.get(g.cvr) ?? [])];
     return ud;
-  }, [rows, displayed, soegQ]);
+  }, [alleIGruppe, displayed, soegQ]);
 
   // Omsætning 12 mdr. pr. konto (kun hvor brugeren må se kontosalg).
   const omsQ = useQuery({
     queryKey: ["konto-oms-12m", rows.length],
-    enabled: rows.length > 0,
+    enabled: rows.length > 0 && bagefter,
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const ids = rows.map((r) => r.id);
@@ -278,7 +286,10 @@ function VirksomhederListe() {
   const antalKonti = useMemo(() => antalMatchendeKonti(items), [items]);
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   // Mobil: "Vis flere" i stedet for sidetal.
-  const pageItems = isMobile ? items.slice(0, mobilAntal) : items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const pageItems = useMemo(
+    () => (isMobile ? items.slice(0, mobilAntal) : items.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)),
+    [isMobile, items, mobilAntal, page],
+  );
   const aktiveChips = filterChips(visteFiltre, setVisteFiltre, sellers, defaultSaelger);
   // Søgningen er ikke færdig, mens resultatet er bagud i forhold til feltet, eller afdelingerne stadig hentes.
   const soegerStadig = q.trim().length > 0 && (q !== soegQ || !lokationerKlar);
@@ -291,7 +302,7 @@ function VirksomhederListe() {
       .map((r) => ({ id: r.id, navn: r.name, status: r.customer_type, ix: indeks.get(r.id)!, row: r }));
     return stavefejlsforslag(tolkSoegning(soegQ), kandidater, hits).map((k) => k.row);
   }, [loading, soegQ, lokationerKlar, antalKonti, items, rows, indeks]);
-  const pageRows = pageItems.flatMap(matchendeKonti);
+  const pageRows = useMemo(() => pageItems.flatMap(matchendeKonti), [pageItems]);
 
   const clearRecent = () => {
     sessionStorage.removeItem(RECENT_KEY);
@@ -366,6 +377,40 @@ function VirksomhederListe() {
       </div>
     );
   };
+
+  // Selve listen tegnes kun om, når noget, den viser, er ændret – ikke for hvert tastetryk, mens søgningen
+  // endnu er ved at blive beregnet. Det holder søgefeltet flydende på telefonen.
+  const liste = useMemo(
+    () => (
+      <VirksomhedListe
+        key={soegQ.trim()}
+        items={pageItems}
+        isAdmin={isAdmin && !isMobile}
+        selected={selected}
+        setSelected={setSelected}
+        omsMap={omsQ.data}
+        saelgerNavn={saelgerNavn}
+        ikkeTildelt={(r) => isAdmin && (assignmentMap.get(r.id) ?? []).length === 0}
+        ekstraLinje={lokHitLinje}
+        grupper={grupperQ.data}
+        ringelisteMap={ringelisteMap}
+        kamNavn={kamNavn}
+        aabne={aabneGrupper}
+        toggleGruppe={(cvr) =>
+          setAabneGrupper((prev) => {
+            const n = new Set(prev);
+            n.has(cvr) ? n.delete(cvr) : n.add(cvr);
+            return n;
+          })
+        }
+        sort={sort}
+        setSort={setSort}
+      />
+    ),
+    // saelgerNavn, lokHitLinje og ikkeTildelt afhænger kun af værdierne herunder.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [soegQ, pageItems, isAdmin, isMobile, selected, omsQ.data, saelgerMap, locationMap, assignmentMap, indeks, grupperQ.data, ringelisteMap, kamNavn, aabneGrupper, sort],
+  );
 
   return (
     <div className="px-4 md:px-8 py-4 md:py-8 max-w-7xl mx-auto pb-32 md:pb-32">
@@ -524,7 +569,7 @@ function VirksomhederListe() {
         ) : displayed.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground" role="status">
             {soegerStadig
-              ? "Søger stadig – afdelingerne er ved at blive hentet …"
+              ? "Søger stadig …"
               : soegQ.trim()
                 ? "Ingen virksomheder matcher søgningen."
                 : "Ingen virksomheder med den valgte status."}
@@ -550,36 +595,13 @@ function VirksomhederListe() {
                 )}
               </div>
             )}
-            <VirksomhedListe
-              key={soegQ.trim()}
-              items={pageItems}
-              isAdmin={isAdmin && !isMobile}
-              selected={selected}
-              setSelected={setSelected}
-              omsMap={omsQ.data}
-              saelgerNavn={saelgerNavn}
-              ikkeTildelt={(r) => isAdmin && (assignmentMap.get(r.id) ?? []).length === 0}
-              ekstraLinje={lokHitLinje}
-              grupper={grupperQ.data}
-              ringelisteMap={ringelisteMap}
-              kamNavn={kamNavn}
-              aabne={aabneGrupper}
-              toggleGruppe={(cvr) =>
-                setAabneGrupper((prev) => {
-                  const n = new Set(prev);
-                  n.has(cvr) ? n.delete(cvr) : n.add(cvr);
-                  return n;
-                })
-              }
-              sort={sort}
-              setSort={setSort}
-            />
+            {liste}
           </>
         )}
       </Card>
 
       {!loading && soegerStadig && displayed.length > 0 && (
-        <p className="mt-2 text-xs text-muted-foreground" role="status">Søger stadig – afdelingerne er ved at blive hentet …</p>
+        <p className="mt-2 text-xs text-muted-foreground" role="status">Søger stadig …</p>
       )}
 
       {forslag.length > 0 && (
@@ -689,6 +711,7 @@ function VirksomhederListe() {
         onDone={async () => {
           setSelected(new Set());
           setReassignOpen(false);
+          void opfriskSoegegrundlag(qc);
           toast.success("Ansvarlig sælger opdateret");
         }}
       />

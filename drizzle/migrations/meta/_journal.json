@@ -1415,6 +1415,27 @@
       "when": 1798501435744,
       "tag": "0201_salesbot_agent_1b_kan_taendes",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1798502105845,
+      "tag": "0202_virksomhed_soegegrundlag",
+      "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1798502183846,
+      "tag": "0203_virksomhed_soegegrundlag_kompakt",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1798502264833,
+      "tag": "0204_virksomhed_soegegrundlag_kolonner",
+      "breakpoints": true
     }
   ]
 }

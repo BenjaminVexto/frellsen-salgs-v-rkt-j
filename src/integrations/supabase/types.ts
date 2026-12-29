@@ -9127,6 +9127,14 @@ export type Database = {
           vind_dato: string
         }[]
       }
+      virksomhed_soegegrundlag: {
+        Args: { _afdeling?: number; _ids?: string[]; _kendt?: string }
+        Returns: Json
+      }
+      virksomhed_udstyr_oversigt: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
     }
     Enums: {
       activity_type:

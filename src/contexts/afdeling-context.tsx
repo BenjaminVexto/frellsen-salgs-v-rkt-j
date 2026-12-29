@@ -7,6 +7,8 @@ export type AfdelingValg = number | "alle";
 
 type Ctx = {
   loading: boolean;
+  /** True, når brugerens afdelingsvalg er læst (før det er afdelingFilter altid null). */
+  klar: boolean;
   /** Afdelinger den indloggede bruger har adgang til (med navne). */
   afdelinger: AfdelingInfo[];
   /** Vælgeren vises kun når brugeren har mere end én afdeling. */
@@ -74,6 +76,7 @@ export function AfdelingProvider({ children }: { children: ReactNode }) {
       alle.find((a) => a.afdeling_nr === nr)?.navn ?? (nr != null ? String(nr) : "—");
     return {
       loading: loading || auth.loading,
+      klar: initialized,
       afdelinger,
       hasMultiple: auth.afdelinger.length > 1,
       hasNoAccess: !auth.loading && auth.afdelinger.length === 0,

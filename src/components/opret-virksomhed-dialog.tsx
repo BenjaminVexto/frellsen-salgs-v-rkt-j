@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { opfriskSoegegrundlag } from "@/components/company-filter/soegegrundlag-query";
 import {
   Dialog,
   DialogContent,
@@ -39,6 +41,7 @@ type Step = "search" | "form";
 
 export function OpretVirksomhedDialog({ trigger }: { trigger: ReactNode }) {
   const auth = useAuth();
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const lookupFn = useServerFn(cvrLookup);
   const [open, setOpen] = useState(false);
@@ -406,6 +409,7 @@ export function OpretVirksomhedDialog({ trigger }: { trigger: ReactNode }) {
       }
     }
     setSaving(false);
+    void opfriskSoegegrundlag(qc);
     toast.success("Virksomhed oprettet");
     setOpen(false);
     resetAll();
