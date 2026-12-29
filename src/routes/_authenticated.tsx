@@ -14,6 +14,7 @@ import { NotificationBell } from "@/components/notification-bell";
 import frellsenLogo from "@/assets/frellsen-logo-white.png";
 import { toast } from "sonner";
 import {
+  ClipboardCheck,
   LayoutDashboard,
   Building2,
   ListChecks,
@@ -53,7 +54,7 @@ import { AfdelingProvider, useAfdeling } from "@/contexts/afdeling-context";
 import { AfdelingVaelger } from "@/components/afdeling-vaelger";
 import { ViewAsBanner } from "@/components/view-as-banner";
 import { ViewAsPickerDialog } from "@/components/view-as-picker-dialog";
-import { AdminSideMenu } from "@/components/admin-side-menu";
+import { AdminSideMenu, useGodkendEmnerAntal } from "@/components/admin-side-menu";
 import { showAdminMenu } from "@/lib/admin-menu";
 import { hovedmenu, menuAktiv, type MenuPunkt } from "@/lib/hovedmenu";
 
@@ -327,7 +328,7 @@ function AuthenticatedShell() {
         <ViewAsBanner />
         <Outlet />
         {/* Mobile bottom nav — kun mark-relevante faner; resten under "Mere" */}
-        <MobileBottomNav navItems={navItems} pathname={location.pathname} />
+        <MobileBottomNav navItems={navItems} pathname={location.pathname} adminId={showAdminNav ? (auth.user?.id ?? null) : null} />
       </main>
       <GlobalImportIndicator />
       <ViewAsPickerDialog open={pickerOpen} onOpenChange={setPickerOpen} />
@@ -338,17 +339,22 @@ function AuthenticatedShell() {
 function MobileBottomNav({
   navItems,
   pathname,
+  adminId,
 }: {
   navItems: (MenuPunkt & { icon: typeof LayoutDashboard })[];
   pathname: string;
+  /** Kun sat for en administrator, der ikke ser som en sælger. */
+  adminId: string | null;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const emneAntal = useGodkendEmnerAntal(adminId, !!adminId);
+  const emnerAktiv = menuAktiv(pathname, "/admin/oplagte-emner");
   // Mark-prioritet: virksomhedssøgning er primær, dernæst overblik og aftaler.
   // Mobil: Firmaer (standard) · Aftaler · Mere. Overblik ligger øverst i Mere.
   const primaryTo = new Set(["/virksomheder", "/aftaler"]);
   const primary = ["/virksomheder", "/aftaler"].map((t) => navItems.find((i) => i.to === t)!).filter(Boolean);
   const secondary = navItems.filter((i) => !primaryTo.has(i.to));
-  const moreActive = secondary.some((i) => menuAktiv(pathname, i.to));
+  const moreActive = secondary.some((i) => menuAktiv(pathname, i.to)) || (!!adminId && menuAktiv(pathname, "/admin/oplagte-emner"));
 
   return (
     <nav
@@ -403,6 +409,23 @@ function MobileBottomNav({
                 </Link>
               );
             })}
+            {adminId && (
+              <Link
+                to="/admin/oplagte-emner"
+                onClick={() => setMoreOpen(false)}
+                className={`relative flex flex-col items-center justify-center gap-1 rounded-lg border p-3 text-xs ${
+                  emnerAktiv ? "border-primary text-primary" : "border-border text-foreground"
+                }`}
+              >
+                <ClipboardCheck className="h-5 w-5" />
+                <span className="max-w-full text-center leading-tight">Godkend emner</span>
+                {emneAntal > 0 && (
+                  <span className="absolute right-1.5 top-1.5 rounded-full bg-primary px-1.5 text-[10px] font-medium tabular-nums text-primary-foreground" aria-label={`${emneAntal} emner at tage stilling til`}>
+                    {emneAntal.toLocaleString("da-DK")}
+                  </span>
+                )}
+              </Link>
+            )}
           </div>
         </SheetContent>
       </Sheet>

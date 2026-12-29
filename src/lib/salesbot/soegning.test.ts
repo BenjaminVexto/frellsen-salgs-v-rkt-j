@@ -7,7 +7,7 @@ import { koerSoegeJob, koerSoegeJobHelt, type NytNyhedssignal, type SoegeDb } fr
 import { reservation } from "./pris";
 import { bygOplagte } from "./oplagte";
 import {
-  datoISiden, datoKandidater, fundSvarSchema, genbrugeligt, kompletteFund, laesDatoer, MAX_DATO_HENT, MAX_FUND,
+  datoISiden, datoKandidater, distriktTilstandTekst, fundUdfaldTekst, senesteSoegning, fundSvarSchema, genbrugeligt, kompletteFund, laesDatoer, MAX_DATO_HENT, MAX_FUND,
   bygLog, bygSoegeBruger, bygSoegeVaerktoejer, findDublet, fundTilUdkast, hoejstPris, lavPlan, normLink, soegeLinks, soegetekst, stoejRegler, STOEJ_AARSAGER, vaelgMatch, vaelgSoegninger,
   type JobLog, type MatchKandidat, type Omraade, type Plan, type PlanInd, type RaaFund, type Soegeemne,
 } from "./soegning";
@@ -612,5 +612,28 @@ describe("agent 1B: manglende kildedato", () => {
     expect(fundTilUdkast({ ...gammel, haendelse_periode: "2025" }, new Set([normLink(KILDE) as string]), IDAG)).toEqual({ kasseret: "uden_vaerdi" });
     // En periode fra en frisk kilde tæller som en dato i fremtiden.
     expect(signalStyrke({ ...s, kilde_dato: "2026-12-01", data: { periode: "2028-K1" } }, IDAG)).toBe("staerk");
+  });
+});
+
+describe("Seneste søgning: nattens fund i almindelige ord", () => {
+  const f = (o: Partial<{ udfald: "nyt" | "dublet" | "uklar" | "frafald"; aarsag: string | null; klasse: "A" | "B" | null; kilde_dato: string | null }>) => ({ udfald: "frafald" as const, aarsag: null, klasse: null, kilde_dato: null, ...o });
+  it("hvad der skete med et fund – uden A/B og tekniske ord", () => {
+    expect(fundUdfaldTekst(f({ udfald: "nyt", klasse: "A", kilde_dato: "2026-12-10" }), IDAG)).toBe("Oplagt");
+    expect(fundUdfaldTekst(f({ udfald: "nyt", klasse: "B" }), IDAG)).toBe("Næsten: kilden har ingen dato");
+    expect(fundUdfaldTekst(f({ udfald: "nyt", klasse: "B", kilde_dato: "2024-09-06" }), IDAG)).toBe("Næsten: ældre kilde, tjek status");
+    expect(fundUdfaldTekst(f({ udfald: "nyt", klasse: "B", kilde_dato: "2026-12-10" }), IDAG)).toBe("Næsten: én grund, som ikke er stærk nok alene");
+    expect(fundUdfaldTekst(f({ aarsag: "tidligere_kunde" }), IDAG)).toBe("Sorteret fra: tidligere kunde");
+    expect(fundUdfaldTekst(f({ aarsag: "kunde" }), IDAG)).toBe("Sorteret fra: nuværende kunde");
+    expect(fundUdfaldTekst(f({ udfald: "uklar" }), IDAG)).toBe("Skal afklares");
+    expect(fundUdfaldTekst(f({ udfald: "dublet", aarsag: "dublet" }), IDAG)).toBe("Kendt i forvejen");
+    for (const a of ["kunde", "tidligere_kunde", "uden_vaerdi", "opdigtet_link", "ukendt", null]) expect(fundUdfaldTekst(f({ aarsag: a }), IDAG)).not.toMatch(/\b[AB]\b|token|signal|agent|undefined/i);
+  });
+  it("distrikter uden fund og med fejl, og en sammenligning tæller ikke som seneste søgning", () => {
+    expect(distriktTilstandTekst({ tilstand: "intet_fundet" })).toBe("Søgt, intet fundet");
+    expect(distriktTilstandTekst({ tilstand: "fejl" })).toBe("Søgningen fejlede, prøves igen næste gang");
+    expect(distriktTilstandTekst({ tilstand: "fund" })).toBeNull();
+    const k = (id: string, type: "nat" | "manuel" | "sammenlign") => ({ id, type, tidspunkt: "", distrikter: [], soegninger: 0, pris_usd: 0, taelling: { fund: 0, koblede: 0, uklare: 0, dubletter: 0, nye_a: 0, nye_b: 0, frafald: {} } });
+    expect(senesteSoegning([k("1", "sammenlign"), k("2", "manuel"), k("3", "nat")])?.id).toBe("2");
+    expect(senesteSoegning([k("1", "sammenlign")])).toBeNull();
   });
 });

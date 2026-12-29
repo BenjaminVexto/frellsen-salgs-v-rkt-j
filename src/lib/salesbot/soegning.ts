@@ -3,7 +3,7 @@ import { erArbejdsdag } from "./arbejdsdage";
 import { FRAFALD_TEKST } from "./emner";
 import { reservation, type Modelpris } from "./pris";
 import { soegevaerktoej } from "./prompt";
-import { periodeSlut, signalGruppe, signalStyrke, type Signal } from "./signaler";
+import { maanederFoer, periodeSlut, signalGruppe, signalStyrke, type Signal } from "./signaler";
 import { domaene, felt, sikkerUrl } from "./typer";
 
 /**
@@ -669,6 +669,46 @@ export function bygLog(job: JobLog[]): KoerselLog[] {
     ud.set(j.koersel_id, k);
   }
   return [...ud.values()].sort((a, b) => b.tidspunkt.localeCompare(a.tidspunkt));
+}
+
+/* ---------- "Seneste søgning": nattens fund i almindelige ord ---------- */
+
+/** Den seneste nat- eller manuelle søgning. En sammenligning af modeller er en prøve og tæller ikke med. */
+export const senesteSoegning = (log: KoerselLog[]): KoerselLog | null => log.find((k) => k.type === "nat" || k.type === "manuel") ?? null;
+
+/** Hvorfor et fund blev sorteret fra – om den ene virksomhed, uden fagord. */
+const SORTERET_FRA: Record<string, string> = {
+  kunde: "nuværende kunde", tidligere_kunde: "tidligere kunde", ikke_kontakt: "ønsker ikke kontakt", sagt_nej: "har sagt nej",
+  i_dialog: "i dialog eller på en egen liste", ophoert: "ophørt, konkurs eller under opløsning", offentlig: "offentlig",
+  branche: "fravalgt branche", afvist: "fjernet tidligere", under_25: "under 25 ansatte", ukendt_ansatte: "ukendt antal ansatte",
+  uden_distrikt: "uden distrikt", ikke_fundet: "adressen findes ikke i CVR-data", ulaeseligt: "fundet kunne ikke læses",
+  anden_type: "ikke en flytning, ombygning, ny ansvarlig eller et opkøb", opdigtet_link: "linket var ikke blandt søgeresultaterne",
+  uden_vaerdi: "ikke på vej eller sket for nylig, eller kilden er for gammel", fjernet_foer: "samme hændelse er fjernet tidligere",
+};
+
+/** Hvad der skete med et fund, i almindelige ord – uden A/B og tekniske ord. */
+export function fundUdfaldTekst(f: Pick<FundLog, "udfald" | "aarsag" | "klasse" | "kilde_dato">, idag: string): string {
+  if (f.udfald === "uklar") return "Skal afklares";
+  if (f.udfald === "dublet") return f.aarsag === "fjernet_foer" ? `Sorteret fra: ${SORTERET_FRA["fjernet_foer"]}` : "Kendt i forvejen";
+  if (f.udfald === "nyt") {
+    if (f.klasse === "A") return "Oplagt";
+    if (f.klasse === "B") {
+      if (!f.kilde_dato) return "Næsten: kilden har ingen dato";
+      if (f.kilde_dato < maanederFoer(idag, 12)) return "Næsten: ældre kilde, tjek status";
+      return "Næsten: én grund, som ikke er stærk nok alene";
+    }
+    return "Gemt, men står ikke på listen";
+  }
+  return `Sorteret fra: ${SORTERET_FRA[f.aarsag ?? ""] ?? "ukendt årsag"}`;
+}
+
+/** Distriktets linje, når der ingen fund er at vise – ellers null. */
+export function distriktTilstandTekst(d: Pick<DistriktLog, "tilstand">): string | null {
+  if (d.tilstand === "fund") return null;
+  if (d.tilstand === "intet_fundet") return "Søgt, intet fundet";
+  if (d.tilstand === "fejl") return "Søgningen fejlede, prøves igen næste gang";
+  if (d.tilstand === "i_gang") return "Søgningen er i gang";
+  return "Ikke søgt denne gang";
 }
 
 export const TILSTAND_TEKST: Record<DistriktLog["tilstand"], string> = { fund: "Søgt", intet_fundet: "Søgt, intet fundet", ikke_soegt: "Ikke søgt", fejl: "Fejl", i_gang: "I gang" };

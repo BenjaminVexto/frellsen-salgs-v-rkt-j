@@ -15,7 +15,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { afklarFund, gemSoegeemne, gemSoegeomraade, hentNyhedssoegning, sletSoegning, startNyhedssoegning } from "@/lib/nyheds-soegning.functions";
 import { SAMMENLIGN_MODELLER } from "@/lib/salesbot/typer";
-import { FUND_TYPE_TEKST, KOERSEL_TEKST, SOEG_FRAFALD_TEKST, TILSTAND_TEKST, erFundType, frafaldLinje, type DistriktLog, type FundLog, type KoerselLog } from "@/lib/salesbot/soegning";
+import { FUND_TYPE_TEKST, KOERSEL_TEKST, SOEG_FRAFALD_TEKST, TILSTAND_TEKST, distriktTilstandTekst, erFundType, frafaldLinje, fundUdfaldTekst, senesteSoegning, type DistriktLog, type FundLog, type KoerselLog } from "@/lib/salesbot/soegning";
+import { danskDato } from "@/lib/salesbot/emner";
+import { GODKEND_EMNER_KEY } from "@/components/admin-side-menu";
 
 /** Agent 1B på siden Oplagte emner: "Skal afklares", knapperne "Søg nu" og "Sammenlign modeller", loggen og søgeområderne. Kun administrator. */
 
@@ -46,7 +48,7 @@ function useKoer(opdater: readonly (readonly string[])[]) {
     try {
       const ok = await f();
       if (ok) toast.success(ok);
-      await Promise.all(opdater.map((k) => qc.invalidateQueries({ queryKey: [...k] })));
+      await Promise.all([...opdater, GODKEND_EMNER_KEY].map((k) => qc.invalidateQueries({ queryKey: [...k] })));
     } catch (e) {
       toast.error(besked(e));
     } finally {
@@ -101,6 +103,61 @@ export function SkalAfklares({ d, listeKey }: { d: Data; listeKey: readonly stri
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/**
+ * "Seneste søgning": alle fund fra den seneste nat- eller manuelle søgning, samlet pr. distrikt og i almindelige ord.
+ * Altid synligt; den tekniske log står i det foldede afsnit "Søgning efter nyheder".
+ */
+export function SenesteSoegning({ d }: { d: Data }) {
+  const k = senesteSoegning(d.log);
+  const idag = danskDato(new Date());
+  return (
+    <Card className="p-4 text-sm">
+      <h2 className="font-semibold">Seneste søgning</h2>
+      {!k ? (
+        <p className="mt-1 text-muted-foreground">Der er ikke søgt efter nyheder endnu.</p>
+      ) : (
+        <>
+          <p className="mt-1 text-muted-foreground">
+            {k.type === "nat" ? "Natkørsel" : "Søgning startet med \"Søg nu\""} {new Date(k.tidspunkt).toLocaleString("da-DK", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+            {" · "}{k.taelling.fund} fund i {k.distrikter.length} distrikter
+          </p>
+          <div className="mt-3 space-y-4">
+            {k.distrikter.map((x) => {
+              const tilstand = distriktTilstandTekst(x);
+              return (
+                <section key={x.job_id} className="min-w-0">
+                  <h3 className="font-medium">{x.distrikt}</h3>
+                  {tilstand ? (
+                    <p className={x.tilstand === "fejl" ? "text-destructive" : "text-muted-foreground"}>{tilstand}</p>
+                  ) : (
+                    <ul className="divide-y">
+                      {x.fund.map((f, i) => (
+                        <li key={i} className="min-w-0 py-2">
+                          <p className="break-words">
+                            <span className="font-medium">{f.navn ?? "Uden navn"}</span>
+                            {f.by && <span className="text-muted-foreground"> · {f.by}</span>}
+                          </p>
+                          {f.tekst && <p className="break-words">{f.tekst}</p>}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                            <Badge variant={f.udfald === "nyt" && f.klasse === "A" ? "default" : "outline"} className="whitespace-normal text-left">{fundUdfaldTekst(f, idag)}</Badge>
+                            {link(f.kilde_url) ? <a href={link(f.kilde_url) ?? ""} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">Kilde</a> : <span>Ingen kilde</span>}
+                            <span aria-hidden>·</span>
+                            <span>{f.kilde_dato ? dag(f.kilde_dato) : "dato ukendt"}</span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
     </Card>
   );
 }

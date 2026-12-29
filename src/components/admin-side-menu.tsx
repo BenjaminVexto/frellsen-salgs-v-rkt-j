@@ -2,11 +2,24 @@ import { Link } from '@tanstack/react-router';
 import { useServerFn } from '@tanstack/react-start';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { BarChart3, Bot, FolderOpen, ShieldCheck, Settings, ChevronDown } from 'lucide-react';
+import { BarChart3, Bot, ClipboardCheck, FolderOpen, ShieldCheck, Settings, ChevronDown } from 'lucide-react';
 import { adminActive, adminGroupOpen, adminGroups, adminLinks, parseAdminChoices } from '@/lib/admin-menu';
-import { getAdminMenuCounts } from '@/lib/admin-menu.functions';
+import { getAdminMenuCounts, getGodkendEmnerAntal } from '@/lib/admin-menu.functions';
 
-const directIcons = [BarChart3, Bot] as const;
+/** Deles med siden Godkend emner, som opfrisker tallet efter en godkendelse, fjernelse eller afklaring. */
+export const GODKEND_EMNER_KEY = ['admin-menu-emner'] as const;
+
+/** Antal emner at tage stilling til. Eget kald, hentes kun for administrator, genbruges i fem minutter og giver 0 ved fejl. */
+export function useGodkendEmnerAntal(userId: string | null | undefined, aktiv: boolean): number {
+  const fetchEmner = useServerFn(getGodkendEmnerAntal);
+  const emner = useQuery({
+    queryKey: [...GODKEND_EMNER_KEY, userId ?? ''], queryFn: () => fetchEmner(), enabled: aktiv && !!userId,
+    staleTime: 5 * 60_000, gcTime: 30 * 60_000, retry: false, refetchOnWindowFocus: false,
+  });
+  return emner.isError ? 0 : (emner.data?.antal ?? 0);
+}
+
+const directIcons = [BarChart3, ClipboardCheck, Bot] as const;
 const groupIcons = [FolderOpen, ShieldCheck, Settings] as const;
 export function AdminSideMenu({ pathname, userId }: { pathname: string; userId: string }) {
   const [choices, setChoices] = useState<Record<string, boolean>>({});
@@ -20,6 +33,7 @@ export function AdminSideMenu({ pathname, userId }: { pathname: string; userId: 
     staleTime: 5 * 60_000, gcTime: 30 * 60_000, retry: false,
     refetchOnWindowFocus: false,
   });
+  const emneAntal = useGodkendEmnerAntal(userId, true);
   const data = counts.isError ? undefined : counts.data;
   const total = Object.values(data ?? {}).reduce((sum, n) => sum + n, 0);
   const rowClass = (active: boolean) => `flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors ${active ? 'bg-primary-foreground/15 text-primary-foreground' : 'text-primary-foreground/75 hover:bg-primary-foreground/10'} focus-visible:outline-2 focus-visible:outline-offset-2`;
@@ -29,7 +43,7 @@ export function AdminSideMenu({ pathname, userId }: { pathname: string; userId: 
     {adminLinks.map((item, i) => {
       const Icon = directIcons[i]!;
       const active = adminActive(pathname, item.to);
-      return <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={rowClass(active)}><Icon className="h-4 w-4 shrink-0" />{item.label}</Link>;
+      return <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={rowClass(active)}><Icon className="h-4 w-4 shrink-0" />{item.label}{item.to === '/admin/oplagte-emner' && emneAntal > 0 && <span className="ml-auto text-xs tabular-nums text-primary-foreground/55" aria-label={`${emneAntal} emner at tage stilling til`}>{emneAntal.toLocaleString('da-DK')}</span>}</Link>;
     })}
     {adminGroups.map((group, i) => {
       const Icon = groupIcons[i]!;

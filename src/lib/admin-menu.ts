@@ -1,5 +1,7 @@
 export const adminLinks = [
   { to: '/admin/overblik', label: 'Admin-overblik' },
+  // Hedder "Godkend emner", så det ikke forveksles med sælgernes kontaktliste "Oplagte emner".
+  { to: '/admin/oplagte-emner', label: 'Godkend emner' },
   { to: '/admin/salesbot', label: 'SalesBot' },
 ] as const;
 export const adminGroups = [

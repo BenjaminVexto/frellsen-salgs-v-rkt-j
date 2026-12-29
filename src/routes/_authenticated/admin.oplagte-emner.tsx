@@ -16,7 +16,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fjernOplagte, gemBrancheregel, godkendOplagte, hentCvrSignalerNu, hentOplagteEmner, saetEmneGenopfriskning, sletBrancheregel, type OplagtEmne } from "@/lib/oplagte-emner.functions";
-import { Nyhedssoegning, SkalAfklares, useNyhedssoegning } from "@/components/salesbot/nyheds-soegning";
+import { Nyhedssoegning, SenesteSoegning, SkalAfklares, useNyhedssoegning } from "@/components/salesbot/nyheds-soegning";
+import { GODKEND_EMNER_KEY } from "@/components/admin-side-menu";
 import { STOEJ_AARSAGER, type StoejAarsag } from "@/lib/salesbot/soegning";
 import { tidligereKundeTekst } from "@/lib/salesbot/oplagte";
 import { AARSAG_FORKLARING, AARSAG_TEKST, REKLAME_TEKST, frafaldTekst, type AfvisAarsag } from "@/lib/salesbot/emner";
@@ -32,9 +33,9 @@ export const Route = createFileRoute("/_authenticated/admin/oplagte-emner")({
   }),
   head: () => ({
     meta: [
-      { title: "Oplagte emner | Frellsen CRM" },
+      { title: "Godkend emner | Frellsen CRM" },
       { name: "description", content: "Løbende liste over emner med en god grund til at ringe. Godkend dem, eller fjern dem med en årsag." },
-      { property: "og:title", content: "Oplagte emner" },
+      { property: "og:title", content: "Godkend emner" },
       { property: "og:description", content: "Løbende liste over emner med en god grund til at ringe. Godkend dem, eller fjern dem med en årsag." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -68,7 +69,7 @@ function OplagteEmnerSide() {
   const [resultat, setResultat] = useState<{ godkendt: number; sprunget: { navn: string; grund: string }[] } | null>(null);
 
   if (auth.loading) return null;
-  if (!erAdmin) return <div className="p-6 text-sm text-muted-foreground">Kun administratorer har adgang til Oplagte emner.</div>;
+  if (!erAdmin) return <div className="p-6 text-sm text-muted-foreground">Kun administratorer har adgang til Godkend emner.</div>;
 
   const fane: Fane = search.fane ?? "oplagte";
   const distrikt = search.distrikt ?? ALLE;
@@ -84,7 +85,7 @@ function OplagteEmnerSide() {
     try {
       await f();
       setValgt(new Set());
-      await qc.invalidateQueries({ queryKey: KEY });
+      await Promise.all([qc.invalidateQueries({ queryKey: KEY }), qc.invalidateQueries({ queryKey: [...GODKEND_EMNER_KEY] })]);
     } catch (e) {
       toast.error(besked(e));
     } finally {
@@ -104,7 +105,7 @@ function OplagteEmnerSide() {
     <div className="px-4 md:px-6 py-6 max-w-[1100px] mx-auto space-y-4">
       <div className="min-w-0">
         <p className="text-sm"><Link to="/admin/salesbot" className="text-primary hover:underline">SalesBot</Link></p>
-        <h1 className="text-2xl font-semibold">Oplagte emner</h1>
+        <h1 className="text-2xl font-semibold">Godkend emner</h1>
         <p className="text-sm text-muted-foreground">
           Virksomheder med en god grund til at ringe netop nu, nyeste først. Intet lægges på en liste, før du godkender, og ingen bliver kontaktet.
         </p>
@@ -233,6 +234,7 @@ function OplagteEmnerSide() {
             </div>
           </Card>
 
+          {soeg.data && <SenesteSoegning d={soeg.data} />}
           {soeg.data && <Nyhedssoegning d={soeg.data} />}
           {soeg.isError && <Card className="p-4 text-sm text-destructive">Søgningen efter nyheder kunne ikke hentes: {besked(soeg.error)}</Card>}
           <Regelkort d={d} />
@@ -330,7 +332,7 @@ function Regelkort({ d }: { d: Data }) {
     try {
       await f();
       toast.success(ok);
-      await qc.invalidateQueries({ queryKey: KEY });
+      await Promise.all([qc.invalidateQueries({ queryKey: KEY }), qc.invalidateQueries({ queryKey: [...GODKEND_EMNER_KEY] })]);
     } catch (e) {
       toast.error(besked(e));
     } finally {
@@ -416,7 +418,7 @@ function Genopfriskning({ d }: { d: Data }) {
     try {
       const r = await hentSignaler();
       toast.success(r.nye ? `${r.nye} nye signaler fra CVR` : "Ingen nye signaler fra CVR");
-      await qc.invalidateQueries({ queryKey: KEY });
+      await Promise.all([qc.invalidateQueries({ queryKey: KEY }), qc.invalidateQueries({ queryKey: [...GODKEND_EMNER_KEY] })]);
     } catch (e) {
       toast.error(besked(e));
     } finally {
@@ -429,7 +431,7 @@ function Genopfriskning({ d }: { d: Data }) {
     try {
       await saet({ data: { start: !startet } });
       toast.success(startet ? "Genopfriskningen er stoppet" : "Genopfriskningen er startet");
-      await qc.invalidateQueries({ queryKey: KEY });
+      await Promise.all([qc.invalidateQueries({ queryKey: KEY }), qc.invalidateQueries({ queryKey: [...GODKEND_EMNER_KEY] })]);
     } catch (e) {
       toast.error(besked(e));
     } finally {

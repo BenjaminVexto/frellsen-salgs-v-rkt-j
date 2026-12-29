@@ -197,7 +197,7 @@ function KodeAgentKort({ a }: { a: AgentRaekke }) {
         <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
         <span className="block text-xs text-muted-foreground">
           Ren kode: ingen kald til Claude, 0 USD. Afgør, hvem der er relevant.{" "}
-          <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Oplagte emner</Link>
+          <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Godkend emner</Link>
         </span>
       </div>
       <span className="shrink-0 text-xs text-muted-foreground">Filter, kører sammen med 1B</span>
@@ -311,7 +311,7 @@ function AgentKort({ a, modeller, visModeller }: { a: AgentRaekke; modeller: Dat
           <Textarea id={`i-${a.kode}`} rows={a.instruks ? 12 : 4} value={f.instruks} onChange={(e) => setF({ ...f, instruks: e.target.value })} />
           <p className="mt-1 text-xs text-muted-foreground">
             Den tidligere instruks gemmes, hver gang du ændrer den.
-            {erSoeger && <> Søgeområder, "Søg nu" og loggen findes på <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Oplagte emner</Link>.</>}
+            {erSoeger && <> Søgeområder, "Søg nu" og loggen findes på <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Godkend emner</Link>.</>}
           </p>
         </div>
         <Button
