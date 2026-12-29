@@ -40,7 +40,7 @@ export const hentNyhedssoegning = createServerFn({ method: "GET" })
         .eq("agent_kode", "1B").not("koersel_id", "is", null).order("oprettet_at", { ascending: false }).limit(240),
       sb.from("salesbot_signal").select("id, navn, type, tekst, kilde_url, kilde_dato, haendelse_dato, data, oprettet_at")
         .eq("kilde", "nyhed").eq("vurdering", "god").is("cvr", null).is("company_id", null).is("behandlet_at", null).order("oprettet_at", { ascending: false }).limit(100),
-      loesOverblik(sb, new Date()),
+      loesOverblik(sb, new Date(), true),
     ]);
     fejl(job.error); fejl(uklare.error);
     const idag = danskDato(new Date());

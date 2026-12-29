@@ -32,7 +32,7 @@ export type LoesDb = SoegeDb & {
 };
 
 const renData = (d: Record<string, unknown> | null | undefined): Record<string, unknown> => {
-  const { forslag: _f, loes: _l, ...rest } = d ?? {};
+  const { forslag: _f, loes: _l, valgt: _v, ...rest } = d ?? {};
   return rest;
 };
 
@@ -47,12 +47,12 @@ export async function loesSignal(
   const navn = s.navn ?? "";
   const log = (udfald: LoesUdfald, note: string, cvr: string | null = null): LoesLog => ({ signal_id: s.id, navn, udfald, note, cvr });
   const d = s.data ?? {};
-  let m = await findMatch({ virksomhed: navn, by: (d["by"] as string | null) ?? null, ny_by: (d["ny_by"] as string | null) ?? null, adresse: (d["adresse"] as string | null) ?? null }, db);
+  let m = await findMatch({ virksomhed: navn, by: (d["by"] as string | null) ?? null, ny_by: (d["ny_by"] as string | null) ?? null, adresse: (d["adresse"] as string | null) ?? null, ny_postnr: (d["ny_postnr"] as string | null) ?? null }, db);
   let note = "navnet er ikke entydigt, og hjemmesiden er ikke søgt endnu";
   if (m.slags === "uklar" && o.identificer) {
     const cvr = await o.identificer(s);
     const cvrNavn = cvr ? await db.cvrNavn(cvr) : null;
-    if (cvr && cvrNavn && navnPasser(navn, cvrNavn)) m = { slags: "sikker", cvr, p: null, navn: cvrNavn };
+    if (cvr && cvrNavn && navnPasser(navn, cvrNavn)) m = { slags: "sikker", cvr, p: null, navn: cvrNavn, grund: "CVR-nummeret står på virksomhedens egen hjemmeside" };
     else note = !cvr ? "fandt ikke et CVR-nummer på virksomhedens egen hjemmeside" : !cvrNavn ? `CVR-nummer ${cvr} fra hjemmesiden findes ikke i CVR` : `CVR-nummer ${cvr} fra hjemmesiden tilhører ${cvrNavn}, som ikke passer med navnet`;
   }
   if (m.slags === "uklar" || (m.slags === "kunde" && !m.company_id)) {
@@ -62,12 +62,14 @@ export async function loesSignal(
     return log(l.naetter >= MAX_ID_NAETTER ? "kunne_ikke" : "venter", note);
   }
   if (m.slags === "kunde") {
-    await db.opdaterSignal(s.id, { company_id: m.company_id, data: { ...renData(d), kunde: true } });
+    await db.opdaterSignal(s.id, { company_id: m.company_id, data: { ...renData(d), kunde: true, valgt: "nuværende kunde med samme navn og by" } });
     return log("kunde", "sat på kundekortet");
   }
   const cvr = m.cvr;
   const u: SignalUdkast = {
-    company_id: null, navn, type: s.type, haendelse_dato: s.haendelse_dato, planlagt: s.planlagt, kilde: "nyhed", kilde_url: s.kilde_url, kilde_dato: s.kilde_dato, tekst: s.tekst, data: renData(d),
+    company_id: null, navn, type: s.type, haendelse_dato: s.haendelse_dato, planlagt: s.planlagt, kilde: "nyhed", kilde_url: s.kilde_url, kilde_dato: s.kilde_dato, tekst: s.tekst,
+    // Kort, hvorfor netop dette selskab blev valgt – gemmes på signalet.
+    data: { ...renData(d), ...(m.grund ? { valgt: m.grund } : {}) },
   };
   // Koblingen er den samme som for et nyt fund – men i stedet for at gemme et nyt signal rettes det eksisterende.
   const { sletSignal: _slet, ...uden } = db;
@@ -88,10 +90,10 @@ export async function loesSignal(
     return log("samlet", r.aarsag === "fjernet_foer" ? "samme hændelse er fjernet tidligere" : "samlet med et kendt fund om samme hændelse", cvr);
   }
   if (r.udfald === "frafald") {
-    await db.opdaterSignal(s.id, { cvr, behandling: "fjernet", behandlet_at: nu, data: { ...renData(d), frafald: r.aarsag ?? "frafald" } });
+    await db.opdaterSignal(s.id, { cvr, behandling: "fjernet", behandlet_at: nu, data: { ...u.data, frafald: r.aarsag ?? "frafald" } });
     return log("frafald", r.aarsag ?? "frafald", cvr);
   }
-  return log(r.udfald === "kunde" ? "kunde" : "loest", r.udfald === "kunde" ? "nuværende kunde – sat på kundekortet" : "virksomheden er fundet", cvr);
+  return log(r.udfald === "kunde" ? "kunde" : "loest", `${r.udfald === "kunde" ? "nuværende kunde – sat på kundekortet" : "virksomheden er fundet"}${m.grund ? `: ${m.grund}` : ""}`, cvr);
 }
 
 /** Dubletter blandt de fund, ingen har taget stilling til: det ældste beholdes, og de øvrige samles ind i det. */
@@ -118,13 +120,17 @@ export function loesHoejstPris(i: { uloeste: number; bekraeft: number }, agent: 
   const bekraeft = reservation({ promptTegn: 4000, maxTokens: agent.max_tokens, maxSoegninger: 1, maxHentninger: 0 }, pris);
   return Math.round((Math.min(MAX_ID_FUND, i.uloeste) * id + Math.min(MAX_BEKRAEFT, i.bekraeft) * bekraeft) * 10000) / 10000;
 }
-/** Hvilke uløste fund må botten prøve hjemmesiden for i nat? Ikke dem, der er prøvet i dag eller opgivet. */
-export const kanIdentificeres = (s: Signal, idag: string): boolean => {
+/**
+ * Hvilke uløste fund må botten prøve hjemmesiden for nu? Ikke dem, der er opgivet – og om natten heller ikke dem, der
+ * allerede er prøvet i dag. Knappen "Behandl kendte fund igen" (igenIdag) prøver med det samme; et ekstra forsøg samme
+ * dag tæller ikke som en ny nat.
+ */
+export const kanIdentificeres = (s: Signal, idag: string, igenIdag = false): boolean => {
   const l = loesStatus(s.data);
-  return l.sidst !== idag && l.naetter < MAX_ID_NAETTER;
+  return (igenIdag || l.sidst !== idag) && l.naetter < MAX_ID_NAETTER;
 };
 
-export type LoesDeps = Pick<MotorDeps, "fetch" | "apiKey" | "vent"> & { db: LoesDb };
+export type LoesDeps = Pick<MotorDeps, "fetch" | "apiKey" | "vent"> & { db: LoesDb; /** Kørslen er bestilt med knappen: prøv også fund, der er prøvet i dag. */ igenIdag?: boolean };
 
 /** Kører ét job. Kaster aldrig. Stopper budgetvagten undervejs, beholdes det, der allerede er løst. */
 export async function koerLoesJob(jobId: string, deps: LoesDeps): Promise<JobResultat> {
@@ -159,7 +165,7 @@ export async function koerLoesJob(jobId: string, deps: LoesDeps): Promise<JobRes
     // 1) Find virksomheden bag de uløste fund.
     for (const s of await db.uloeste()) {
       try {
-        loest.push(await loesSignal(s, db, { idag: k.idag, regler: k.regler, identificer: !stoppet && brugt < MAX_ID_FUND && kanIdentificeres(s, k.idag) ? identificer : null }));
+        loest.push(await loesSignal(s, db, { idag: k.idag, regler: k.regler, identificer: !stoppet && brugt < MAX_ID_FUND && kanIdentificeres(s, k.idag, deps.igenIdag === true) ? identificer : null }));
       } catch (e) {
         if (!(e instanceof Stoppet)) throw e;
         stoppet = e.message;

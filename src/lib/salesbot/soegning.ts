@@ -3,7 +3,7 @@ import { erArbejdsdag } from "./arbejdsdage";
 import { FRAFALD_TEKST } from "./emner";
 import { reservation, type Modelpris } from "./pris";
 import { soegevaerktoej } from "./prompt";
-import { forskelligNyAdresse, maanederFoer, periodeGraenser, signalGruppe, signalPeriode, signalStyrke, STED_TYPER, tidspunktTekst, type Signal } from "./signaler";
+import { forskelligNyAdresse, maanederFoer, periodeGraenser, signalGruppe, signalPeriode, signalStyrke, STED_TYPER, stedOrd, tidspunktTekst, type Signal } from "./signaler";
 import { domaene, felt, sikkerUrl } from "./typer";
 
 /**
@@ -198,15 +198,55 @@ export function adresseDele(v: string | null): { postnr: string | null; by: stri
 
 /* ---------- Kobling til CRM og CVR ---------- */
 
-export type MatchKandidat = { cvr: string | null; navn: string | null; by: string | null; postnr?: string | null; p?: string | null; kilde: "crm" | "penhed" | "cvr"; kunde?: boolean; id?: string | null; adresse?: string | null };
+export type MatchKandidat = { cvr: string | null; navn: string | null; by: string | null; postnr?: string | null; p?: string | null; kilde: "crm" | "penhed" | "cvr"; kunde?: boolean; id?: string | null; adresse?: string | null;
+  /** Ansatte ifølge CVR: tal = slået op, null = slået op uden registrerede ansatte, mangler = ikke slået op. */
+  ansatte?: number | null;
+};
 export type Forslag = { cvr: string; navn: string; by: string | null };
 export type Match =
-  | { slags: "sikker"; cvr: string; p: string | null; navn: string }
+  | { slags: "sikker"; cvr: string; p: string | null; navn: string; /** Kort: hvorfor netop dette selskab blev valgt. */ grund?: string }
   | { slags: "kunde"; navn: string; company_id: string | null }
   | { slags: "uklar"; forslag: Forslag[] };
 
 /** Samme eller næsten samme navn: det ene er det andet med flere ord bagefter ("EG" og "EG Danmark"). */
 export const naerNavn = (a: string, b: string): boolean => !!a && !!b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `));
+/**
+ * Almindelige tilføjelser til et firmanavn, som ikke gør det til et andet firma: land, selskabsform skrevet ud og
+ * virksomhedens art. Alt andet (Holding, Komplementar, Fond, Ejendomme, Invest, Forsikringsagentur, Pension, "Studio" …)
+ * er et andet selskab og springes over, når botten vælger selskabet med medarbejderne.
+ */
+const TILFOEJELSER = new Set([
+  "danmark", "denmark", "dk", "aktieselskab", "anpartsselskab", "partnerselskab", "advokatpartnerselskab", "advokataktieselskab", "advokatanpartsselskab", "advokatfirma",
+  "bank", "akasse", "arbejdsløshedskasse", "fagforening",
+]);
+/** Er navnet fundets navnekerne plus kun almindelige tilføjelser? Begge er navnekerner (firmaKerne). */
+export function kunTilfoejelser(navn: string, kerne: string): boolean {
+  if (!navn || !kerne) return false;
+  if (navn === kerne) return true;
+  const rest = navn.startsWith(`${kerne} `) ? navn.slice(kerne.length) : kerne.startsWith(`${navn} `) ? kerne.slice(navn.length) : null;
+  return rest != null && rest.replace(/\ba kasse\b/g, "akasse").trim().split(" ").every((o) => TILFOEJELSER.has(o));
+}
+/** Landsdelen ud fra postnummeret – groft, kun til at se om to adresser ligger i samme del af landet. */
+export function landsdel(postnr: unknown): string | null {
+  const s = String(postnr ?? "").trim();
+  if (!/^\d{4}$/.test(s)) return null;
+  const n = Number(s);
+  return n < 3000 ? "hovedstaden" : n < 3700 ? "nordsjælland" : n < 3800 ? "bornholm" : n < 5000 ? "sjælland" : n < 6000 ? "fyn" : n < 7000 ? "sydjylland" : n < 8000 ? "midt- og vestjylland" : n < 9000 ? "østjylland" : "nordjylland";
+}
+type Maaling = { aar?: number | null; maaned?: number | null; kvartal?: number | null; antalAnsatte?: number | null; intervalKodeAntalAnsatte?: string | null };
+/** Nyeste antal ansatte i CVR's metadata (måned, kvartal eller år – den nyeste måling vinder). Null = ingen registreret. */
+export function nyesteAnsatte(meta: Record<string, unknown> | null | undefined): number | null {
+  let bedst: { t: number; n: number } | null = null;
+  for (const [felt, m] of [["nyesteErstMaanedsbeskaeftigelse", 0], ["nyesteMaanedsbeskaeftigelse", 0], ["nyesteKvartalsbeskaeftigelse", 1], ["nyesteAarsbeskaeftigelse", 2]] as const) {
+    const e = (meta?.[felt] ?? null) as Maaling | null;
+    if (!e || e.aar == null) continue;
+    const n = e.antalAnsatte != null ? Math.round(Number(e.antalAnsatte)) : Number(/^ANTAL_(\d+)_/.exec(e.intervalKodeAntalAnsatte ?? "")?.[1] ?? NaN);
+    if (!Number.isFinite(n)) continue;
+    const t = e.aar * 12 + (m === 0 ? (e.maaned ?? 12) : m === 1 ? (e.kvartal ?? 4) * 3 : 12);
+    if (!bedst || t > bedst.t) bedst = { t, n };
+  }
+  return bedst?.n ?? null;
+}
 /** Vej og husnummer ud af en adresse: "Marmorvej 1, 2100 København Ø" → "marmorvej 1". */
 export function vejNr(v: unknown): string | null {
   const m = String(v ?? "").toLowerCase().replace(/\s+/g, " ").match(/([a-zæøåäöüé .'-]{3,}?)\s+(\d{1,3})\s?([a-z])?(?=$|[\s,])/);
@@ -218,10 +258,13 @@ export function vejNr(v: unknown): string | null {
  *  1) adressen i nyheden passer med præcis én virksomheds adresse, eller
  *  2) præcis ét CVR-nummer har samme eller næsten samme navn (på tværs af CRM-, CVR- og P-enhedsnavn), og navnet et
  *     sted er præcis det samme, eller
- *  3) flere er mulige, men præcis ét af dem er nuværende kunde: så er det kunden.
+ *  3) flere er mulige, men præcis ét af dem er nuværende kunde: så er det kunden, eller
+ *  4) selskabet med medarbejderne: blandt selskaber, hvis navn er fundets navn plus kun almindelige tilføjelser
+ *     (Holding, Komplementar, Fond o.l. springes over), er der ét tilbage i fundets by/landsdel – eller flere i samme
+ *     egn, hvor ét har mindst 25 ansatte ifølge CVR og mindst 3 gange så mange som det næste.
  * Alt andet er uløst og får op til 3 forslag; botten prøver da selv at finde CVR-nummeret på virksomhedens hjemmeside.
  */
-export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null }, kandidater: MatchKandidat[]): Match {
+export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null; ny_postnr?: string | null }, kandidater: MatchKandidat[]): Match {
   const kerne = firmaKerne(f.virksomhed);
   if (kerne.length < 2) return { slags: "uklar", forslag: [] };
   const byer = new Set([byNorm(f.by), byNorm(f.ny_by)].filter(Boolean));
@@ -230,10 +273,10 @@ export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny
   const naere = kandidater.filter((k) => k.cvr && naerNavn(firmaKerne(k.navn), kerne));
   const lige = naere.filter((k) => firmaKerne(k.navn) === kerne);
   const alle = unikke(naere);
-  const sikker = (c: string): Match => {
+  const sikker = (c: string, grund?: string): Match => {
     const egne = kandidater.filter((k) => k.cvr === c);
     const p = [...new Set(egne.filter((k) => k.p && byNorm(k.by) === byNorm(f.by)).map((k) => k.p as string))];
-    return { slags: "sikker", cvr: c, p: p.length === 1 ? (p[0] ?? null) : null, navn: (lige.find((k) => k.cvr === c) ?? egne[0])?.navn ?? f.virksomhed ?? "" };
+    return { slags: "sikker", cvr: c, p: p.length === 1 ? (p[0] ?? null) : null, navn: (lige.find((k) => k.cvr === c) ?? egne[0])?.navn ?? f.virksomhed ?? "", ...(grund ? { grund } : {}) };
   };
   const adr = vejNr(f.adresse);
   if (adr) {
@@ -243,7 +286,29 @@ export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny
   // Et kort navn på ét ord skal også ligge i den rigtige by; et længere navn er entydigt nok i sig selv.
   if (alle.length === 1 && lige.length && (naere.some(iBy) || ((!byer.size || kerne.includes(" ") || kerne.length >= 8) && kerne.length >= 4))) return sikker(alle[0] as string);
   const kunder = unikke(naere.filter((k) => k.kunde));
-  if (alle.length > 1 && kunder.length === 1) return sikker(kunder[0] as string);
+  if (alle.length > 1 && kunder.length === 1) return sikker(kunder[0] as string, `eneste nuværende kunde blandt ${alle.length} selskaber med navnet`);
+  // Selskabet med medarbejderne: se bort fra holding-, komplementar- og lignende selskaber.
+  const alm = unikke(naere.filter((k) => kunTilfoejelser(firmaKerne(k.navn), kerne)));
+  const raekker = (c: string) => kandidater.filter((k) => k.cvr === c);
+  const egne = (v: unknown) => stedOrd(v);
+  const fundOrd = [...egne(f.by), ...egne(f.ny_by)];
+  const fundDele = new Set([landsdel(adresseDele(f.adresse ?? null).postnr), landsdel(f.ny_postnr)].filter(Boolean));
+  const iEgn = (k: MatchKandidat) => iBy(k) || fundDele.has(landsdel(k.postnr)) || egne(k.by).some((x) => fundOrd.some((y) => x === y || x.startsWith(y) || y.startsWith(x)));
+  if (alm.length === 1 && kerne.length >= 4) {
+    const c = alm[0] as string;
+    const her = raekker(c).find(iEgn);
+    if (her || !fundOrd.length) return sikker(c, `eneste selskab med navnet, når holding-, komplementar- og lignende selskaber ses bort fra${her?.by ? ` – ligger i ${her.by}` : ""}`);
+  }
+  if (alm.length > 1) {
+    // Kun når ansattetallene er slået op for alle, og selskaberne ligger i samme egn: to uafhængige firmaer med samme
+    // navn i hver sin landsdel er fortsat uklare.
+    const tal = alm.map((c) => ({ c, kendt: raekker(c).some((k) => k.ansatte !== undefined), n: Math.max(0, ...raekker(c).map((k) => k.ansatte ?? 0)) })).sort((a, b) => b.n - a.n);
+    const [top, naest] = tal;
+    const sammeEgn = (a: string, b: string) => raekker(a).some((x) => raekker(b).some((y) => (!!byNorm(x.by) && byNorm(x.by) === byNorm(y.by)) || (!!landsdel(x.postnr) && landsdel(x.postnr) === landsdel(y.postnr))));
+    if (top && naest && tal.every((t) => t.kendt) && top.n >= 25 && top.n >= 3 * naest.n && tal.every((t) => t.c === top.c || sammeEgn(top.c, t.c))) {
+      return sikker(top.c, `flest ansatte ifølge CVR (${top.n} mod ${naest.n}) blandt ${alm.length} selskaber med navnet`);
+    }
+  }
   // En kunde uden CVR-nummer med præcis samme navn og by: fundet handler om en nuværende kunde.
   const udenCvr = kandidater.filter((k) => !k.cvr && k.kunde && firmaKerne(k.navn) === kerne && iBy(k));
   if (alle.length === 0 && udenCvr.length) return { slags: "kunde", navn: udenCvr[0]?.navn ?? f.virksomhed ?? "", company_id: udenCvr.length === 1 ? (udenCvr[0]?.id ?? null) : null };
@@ -326,7 +391,24 @@ export function findDublet(ny: { cvr: string | null; type: string; navn: string;
 }
 const kildeRang = (s: { kilde_dato: string | null; haendelse_dato: string | null }) => (s.kilde_dato ? 2 : 0) + (s.haendelse_dato ? 1 : 0);
 
-type Samlbar = Pick<Signal, "kilde_url" | "kilde_dato" | "haendelse_dato" | "planlagt" | "tekst"> & { data?: Record<string, unknown> | null };
+type Samlbar = Pick<Signal, "kilde_url" | "kilde_dato" | "haendelse_dato" | "planlagt" | "tekst"> & { data?: Record<string, unknown> | null; navn?: string | null };
+/** Tjenester, hvor virksomheder selv udsender pressemeddelelser. */
+const PRESSE_SIDER: readonly string[] = ["via.ritzau.dk", "mynewsdesk.com", "globenewswire.com", "news.cision.com"];
+/**
+ * Hvor meget en kildes tidspunkt vejer, når kilderne er uenige: 1 = virksomhedens eget domæne eller en pressemeddelelse,
+ * 2 = kilden siger, hvornår medarbejderne flytter ind, 3 = kilden siger kun, hvornår bygningen står færdig.
+ */
+export function kildeNiveau(s: { kilde_url: string | null; tekst: string | null }, navn: string | null | undefined): 1 | 2 | 3 {
+  let vaert = "";
+  try { vaert = new URL(s.kilde_url ?? "").hostname.toLowerCase().replace(/^www\./, ""); } catch { /* ugyldigt link */ }
+  const kompakt = firmaKerne(navn).replace(/æ/g, "ae").replace(/ø/g, "oe").replace(/å/g, "aa").replace(/[^a-z0-9]/g, "");
+  const led = vaert.split(".").slice(0, -1).map((l) => l.replace(/[^a-z0-9]/g, ""));
+  if (vaert && kompakt && led.some((l) => l === kompakt || (kompakt.length >= 5 && l.includes(kompakt)))) return 1;
+  if (PRESSE_SIDER.some((p) => vaert === p || vaert.endsWith(`.${p}`))) return 1;
+  const t = (s.tekst ?? "").toLowerCase();
+  if (/flytter|indflyt|rykker ind|tager\b.{0,40}\bi brug|åbner/.test(t)) return 2;
+  return /færdig|ibrugtag|afleveres|opført|byggeri/.test(t) ? 3 : 2;
+}
 export type AndenKilde = { url: string | null; dato: string | null; tidspunkt?: string | null; tekst?: string | null };
 /** Hvor præcist tidspunktet er: dato, måned, kvartal/halvår, år, ukendt. */
 const tidRang = (s: Samlbar): number => {
@@ -337,7 +419,9 @@ const tidRang = (s: Samlbar): number => {
 const tidRamme = (s: Samlbar): { start: string; slut: string } | null => (s.haendelse_dato ? { start: s.haendelse_dato, slut: s.haendelse_dato } : periodeGraenser(signalPeriode(s)));
 /**
  * Samler to kilder til samme hændelse: den bedste kilde beholdes (dateret kilde, dernæst den nyeste), og de øvrige
- * gemmes i data.kilder. Tidspunktet er det mest præcise – men er kilderne uenige, gælder den nyeste kildes tidspunkt.
+ * gemmes i data.kilder. Tidspunktet er det mest præcise – men er kilderne uenige, vinder virksomhedens egen kilde
+ * (eget domæne eller pressemeddelelse), dernæst den, der siger hvornår medarbejderne flytter ind, og sidst hvornår
+ * bygningen står færdig; først inden for samme niveau gælder den nyeste kildes tidspunkt.
  */
 export function samlKilder(a: Samlbar, b: Samlbar): Samlbar & { data: Record<string, unknown> } {
   const nyest = (x: Samlbar, y: Samlbar) => ((y.kilde_dato ?? "") > (x.kilde_dato ?? "") ? y : x);
@@ -345,7 +429,9 @@ export function samlKilder(a: Samlbar, b: Samlbar): Samlbar & { data: Record<str
   const anden = bedst === a ? b : a;
   const [ra, rb] = [tidRamme(a), tidRamme(b)];
   const uenige = !!ra && !!rb && (ra.slut < rb.start || rb.slut < ra.start);
-  const tid = !ra ? b : !rb ? a : uenige ? nyest(a, b) : tidRang(b) > tidRang(a) ? b : a;
+  const navn = a.navn ?? b.navn ?? null;
+  const [na, nb] = [kildeNiveau(a, navn), kildeNiveau(b, navn)];
+  const tid = !ra ? b : !rb ? a : uenige ? (na < nb ? a : nb < na ? b : nyest(a, b)) : tidRang(b) > tidRang(a) ? b : a;
   const kendte = [...((bedst.data?.["kilder"] as AndenKilde[] | undefined) ?? []), ...((anden.data?.["kilder"] as AndenKilde[] | undefined) ?? [])];
   const ny: AndenKilde = { url: anden.kilde_url, dato: anden.kilde_dato, tidspunkt: tidspunktTekst(anden), tekst: anden.tekst };
   const kilder = [...kendte, ny].filter((k, n, l) => !!k.url && normLink(k.url) !== normLink(bedst.kilde_url) && l.findIndex((x) => normLink(x.url) === normLink(k.url)) === n).slice(0, 10);

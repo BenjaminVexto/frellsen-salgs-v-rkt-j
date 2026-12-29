@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import {
   afvisteDomaener, BY_SPAERREDE, dagensByer, kildeDatoer, laesSideAlder, reneDomaener, soegeAar, vaelgLandssoegninger, type Kildegruppe,
   datoISiden, datoKandidater, distriktTilstandTekst, fundUdfaldTekst, senesteSoegning, fundSvarSchema, genbrugeligt, kompletteFund, laesDatoer, MAX_DATO_HENT, MAX_FUND,
-  bygLog, bygSoegeBruger, bygSoegeVaerktoejer, findDublet, fundTilUdkast, hoejstPris, lavPlan, normLink, soegeLinks, soegetekst, stoejRegler, STOEJ_AARSAGER, vaelgMatch, vaelgSoegninger,
+  bygLog, bygSoegeBruger, bygSoegeVaerktoejer, findDublet, fundTilUdkast, hoejstPris, lavPlan, normLink, soegeLinks, soegetekst, stoejRegler, STOEJ_AARSAGER, vaelgMatch, vaelgSoegninger, kunTilfoejelser, landsdel, nyesteAnsatte,
   type JobLog, type MatchKandidat, type Omraade, type Plan, type PlanInd, type RaaFund, type Soegeemne,
 } from "./soegning";
 import { erBygget, erEmneAgent, kanTaendes, type Agent, type Profil } from "./typer";
@@ -218,7 +218,23 @@ describe("agent 1B: fra fund til signal", () => {
     // Uden en kunde iblandt er det uløst: botten skal selv finde CVR-nummeret.
     expect(vaelgMatch({ virksomhed: "EG", by: "Ballerup" }, eg.map((k) => ({ ...k, kunde: false })))).toMatchObject({ slags: "uklar" });
     // Næsten samme navn alene (ingen præcis) er ikke sikkert, selv med kun ét CVR-nummer.
-    expect(vaelgMatch({ virksomhed: "DLA Piper", by: "Aarhus" }, [{ cvr: "35209352", navn: "DLA Piper Denmark Advokatpartnerselskab", by: "Aarhus C", kilde: "cvr" }]).slags).toBe("uklar");
+    expect(vaelgMatch({ virksomhed: "DLA Piper", by: "Odense" }, [{ cvr: "35209352", navn: "DLA Piper Denmark Advokatpartnerselskab", by: "Aarhus C", kilde: "cvr" }]).slags).toBe("uklar");
+    // … men ligger selskabet i fundets by, og er tilføjelserne almindelige (land, selskabsform), er det selskabet.
+    expect(vaelgMatch({ virksomhed: "DLA Piper", by: "Aarhus" }, [{ cvr: "35209352", navn: "DLA Piper Denmark Advokatpartnerselskab", by: "Aarhus C", kilde: "cvr" }])).toMatchObject({ slags: "sikker", cvr: "35209352" });
+    expect(["bruun hjejle advokatpartnerselskab", "lån spar bank", "det faglige hus a kasse", "eg danmark", "bruun hjejle"].map((n) => kunTilfoejelser(n, n.startsWith("eg") ? "eg" : n.split(" ").slice(0, n.startsWith("det") ? 3 : 2).join(" ")))).toEqual([true, true, true, true, true]);
+    expect(["bruun hjejle komplementar", "lån spar fond", "x holding", "x ejendomme", "x invest", "det faglige hus forsikringsagentur", "x pension", "studio x"].map((n) => kunTilfoejelser(n, n.startsWith("det") ? "det faglige hus" : n.startsWith("bruun") ? "bruun hjejle" : n.startsWith("lån") ? "lån spar" : "x"))).toEqual([false, false, false, false, false, false, false, false]);
+    // Flere tilbage: flest ansatte ifølge CVR, mindst 25 og mindst 3 gange det næste – og kun når tallene er slået op.
+    const to = (a: number | null | undefined, b: number | null | undefined, by2 = "København K", pz2 = "1165"): MatchKandidat[] => [
+      { cvr: "1", navn: "Firma Et A/S", by: "København K", postnr: "1165", kilde: "cvr", ...(a === undefined ? {} : { ansatte: a }) },
+      { cvr: "2", navn: "Firma Et I/S", by: by2, postnr: pz2, kilde: "cvr", ...(b === undefined ? {} : { ansatte: b }) },
+    ];
+    const valg = (k: MatchKandidat[]) => { const m = vaelgMatch({ virksomhed: "Firma Et", by: null }, k); return m.slags === "sikker" ? m.cvr : m.slags; };
+    expect([valg(to(331, 0)), valg(to(331, null)), valg(to(90, 30)), valg(to(89, 30)), valg(to(24, 1)), valg(to(331, undefined)), valg(to(undefined, undefined))]).toEqual(["1", "1", "1", "uklar", "uklar", "uklar", "uklar"]);
+    // To uafhængige firmaer med samme navn i hver sin landsdel er uklare, uanset størrelse.
+    expect(valg(to(331, 2, "Aalborg", "9000"))).toBe("uklar");
+    expect([landsdel("1165"), landsdel("2750"), landsdel("6705"), landsdel("8000"), landsdel(null)]).toEqual(["hovedstaden", "hovedstaden", "sydjylland", "østjylland", null]);
+    expect(nyesteAnsatte({ nyesteErstMaanedsbeskaeftigelse: { aar: 2026, maaned: 9, antalAnsatte: 331 }, nyesteAarsbeskaeftigelse: { aar: 2018, antalAnsatte: 212 } })).toBe(331);
+    expect([nyesteAnsatte({ nyesteAarsbeskaeftigelse: { aar: 2018, intervalKodeAntalAnsatte: "ANTAL_200_499" } }), nyesteAnsatte({}), nyesteAnsatte(null)]).toEqual([200, null, null]);
     // Adressen i nyheden, der passer med én virksomheds adresse, afgør det.
     expect(vaelgMatch({ virksomhed: "EG", by: "Ballerup", adresse: "Industrivej 9, 2750 Ballerup" }, eg.map((k) => ({ ...k, kunde: false, ...(k.cvr === "40406093" ? { adresse: "Industrivej 9" } : {}) })))).toMatchObject({ slags: "sikker", cvr: "40406093" });
     // … men den nye by tæller som virksomhedens by, og bydelsbogstaver ignoreres.

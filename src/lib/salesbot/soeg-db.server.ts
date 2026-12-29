@@ -7,7 +7,7 @@ import { findSamlinger, kanIdentificeres, koerLoesJob, loesHoejstPris, skalBekra
 import { hentHandlMaaneder, hentListe, SIGNAL_FELTER } from "./oplagte-db";
 import type { Modelpris } from "./pris";
 import { maanederFoer, signalGruppe, type Signal } from "./signaler";
-import { byNorm } from "./soegning";
+import { byNorm, nyesteAnsatte } from "./soegning";
 import { koerSoegeJobHelt, type KoblingDb, type SoegeDb } from "./soeg-motor.server";
 import { firmaKerne, hoejstPris, lavPlan, samlKilder, stoejRegler, type Kildegruppe, type KoerselType, type Landsrotation, type MatchKandidat, type Omraade, type Plan, type Rotation, type Soegeemne } from "./soegning";
 import { SAMMENLIGN_MODELLER } from "./typer";
@@ -70,6 +70,7 @@ export function koblingDb(sb: any, jobId: string | null, nu: Date): KoblingDb {
       // Kun et fund, som ingen har taget stilling til, må samles ind i et andet.
       tjek(await sb.from("salesbot_signal").delete().eq("id", id).eq("kilde", "nyhed").is("behandlet_at", null).is("vurderet_at", null));
     },
+    cvrAnsatte: cvrAnsatteOpslag,
     async kundeCvr(cvr) {
       const k = (tjek<any>(await sb.rpc("kunde_paa_vej_konti", { _cvr: cvr.slice(0, 60), _ids: [] })) ?? []) as { cvr: string | null }[];
       return new Set(k.map((x) => x.cvr).filter((c): c is string => !!c));
@@ -79,6 +80,35 @@ export function koblingDb(sb: any, jobId: string | null, nu: Date): KoblingDb {
 
 const CVR_VIRKSOMHED_URL = "http://distribution.virk.dk/cvr-permanent/virksomhed/_search";
 const CVR_PENHED_URL = "http://distribution.virk.dk/cvr-permanent/produktionsenhed/_search";
+
+/** Antal ansatte ifølge CVR for de givne CVR-numre – ét læsende opslag. Kan CVR ikke nås, gives ingen tal. */
+export async function cvrAnsatteOpslag(cvr: string[]): Promise<Map<string, number>> {
+  const user = process.env["CVR_USERNAME"];
+  const pass = process.env["CVR_PASSWORD"];
+  const numre = [...new Set(cvr.filter((c) => /^\d{8}$/.test(c)))].slice(0, 20);
+  const ud = new Map<string, number>();
+  if (!user || !pass || !numre.length) return ud;
+  const M = "Vrvirksomhed.virksomhedMetadata.";
+  try {
+    const res = await fetch(CVR_VIRKSOMHED_URL, {
+      method: "POST", headers: { Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        _source: ["Vrvirksomhed.cvrNummer", `${M}nyesteErstMaanedsbeskaeftigelse`, `${M}nyesteMaanedsbeskaeftigelse`, `${M}nyesteKvartalsbeskaeftigelse`, `${M}nyesteAarsbeskaeftigelse`],
+        query: { terms: { "Vrvirksomhed.cvrNummer": numre.map(Number) } }, size: numre.length,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return ud;
+    for (const h of (((await res.json()) as any)?.hits?.hits ?? []) as any[]) {
+      const v = h?._source?.Vrvirksomhed;
+      const n = nyesteAnsatte(v?.virksomhedMetadata);
+      if (v?.cvrNummer != null && n != null) ud.set(String(v.cvrNummer), n);
+    }
+  } catch {
+    return new Map();
+  }
+  return ud;
+}
 
 /** Opslag i CVR på navn (og by) med den eksisterende adgang. Kan CVR ikke nås, gives ingen kandidater – fundet bliver da uklart. */
 export async function cvrNavneopslag(navn: string, by: string | null): Promise<MatchKandidat[]> {
@@ -292,7 +322,9 @@ export function loesDb(nu: Date = new Date()): LoesDb {
 /** Kører jobbet, der løser uløste fund. Kaster aldrig. */
 export async function koerSalesbotLoes(jobId: string): Promise<{ status: string; besked: string | null }> {
   try {
-    const r = await koerLoesJob(jobId, { db: loesDb(), fetch: (input, init) => fetch(input, init), apiKey: process.env["ANTHROPIC_API_KEY"], vent: (ms) => new Promise((ok) => setTimeout(ok, ms)) });
+    // Bestilt med knappen "Behandl kendte fund igen": prøv også de fund, der allerede er prøvet i dag.
+    const j = await (supabaseAdmin as any).from("salesbot_job").select("koersel_type").eq("id", jobId).maybeSingle();
+    const r = await koerLoesJob(jobId, { igenIdag: j.data?.koersel_type === "manuel", db: loesDb(), fetch: (input, init) => fetch(input, init), apiKey: process.env["ANTHROPIC_API_KEY"], vent: (ms) => new Promise((ok) => setTimeout(ok, ms)) });
     return { status: r.status, besked: r.besked ?? null };
   } catch (e) {
     console.error("[salesbot] behandling af fund fejlede", e instanceof Error ? e.name : "fejl");
@@ -301,11 +333,11 @@ export async function koerSalesbotLoes(jobId: string): Promise<{ status: string;
 }
 
 /** Hvad der er at behandle, og hvad det højst kan koste. Læses med den klient, der kalder. */
-export async function loesOverblik(sb: any, nu: Date): Promise<{ uloeste: number; kan_soeges: number; bekraeft: number; hoejst_usd: number | null }> {
+export async function loesOverblik(sb: any, nu: Date, manuel = false): Promise<{ uloeste: number; kan_soeges: number; bekraeft: number; hoejst_usd: number | null }> {
   const idag = danskDato(nu);
   const [u, a, g, mdr] = await Promise.all([uloesteSignaler(sb, idag), aktiveSignaler(sb, idag), hentSoegeGrundlag(sb), hentHandlMaaneder(sb)]);
   const uloeste = (tjek<any[]>(u) ?? []) as Signal[];
-  const kan = uloeste.filter((s) => kanIdentificeres(s, idag)).length;
+  const kan = uloeste.filter((s) => kanIdentificeres(s, idag, manuel)).length;
   const bekraeft = skalBekraeftes((tjek<any[]>(a) ?? []) as Signal[], idag, mdr).length;
   const pris = g.agent ? g.priser[g.agent.model] : null;
   return { uloeste: uloeste.length, kan_soeges: kan, bekraeft, hoejst_usd: g.agent && pris ? loesHoejstPris({ uloeste: kan, bekraeft }, g.agent, pris) : null };
@@ -322,7 +354,7 @@ export async function planlaegLoes(i: { type: "nat" | "manuel"; bestiltAf?: stri
   if (!g.hovedAktiv) return { grund: "SalesBot er slukket", jobId: null };
   if (i.type === "nat" && !g.agent?.aktiv) return { grund: "Agent 1B er slukket", jobId: null };
   if (i.type === "nat" && !erArbejdsdag(danskDato(nu))) return { grund: "Der behandles kun natten før en arbejdsdag", jobId: null };
-  const o = await loesOverblik(sb, nu);
+  const o = await loesOverblik(sb, nu, i.type === "manuel");
   if (!o.uloeste && !o.bekraeft) {
     // Intet kræver et kald – men dubletter samles alligevel uden omkostning.
     const db = loesDb(nu);

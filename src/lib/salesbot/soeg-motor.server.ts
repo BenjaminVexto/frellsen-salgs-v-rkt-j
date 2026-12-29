@@ -6,7 +6,7 @@ import { kildeAnsatte } from "./oplagte";
 import { signalStyrke, STED_TYPER, type Signal } from "./signaler";
 import {
   AFLEVER_FUND, afvisteDomaener, BY_SPAERREDE, byNorm, bygDatoBruger, bygDatoVaerktoejer, bygSoegeBruger, bygSoegeVaerktoejer, datoKandidater, erBedreKilde, findDublet, firmaKerne, fundSvarSchema,
-  fundTidspunkt, fundTilUdkast, genbrugeligt, kildeDatoer, kompletteFund, KORT_BESKED, laesDatoer, laesStatus, MAX_FUND_KORT, normLink, samlKilder, soegeLinks, taelFund, vaelgMatch,
+  fundTidspunkt, fundTilUdkast, genbrugeligt, kildeDatoer, kompletteFund, KORT_BESKED, kunTilfoejelser, laesDatoer, laesStatus, MAX_FUND_KORT, normLink, samlKilder, soegeLinks, taelFund, vaelgMatch,
   type FundLog, type MatchKandidat, type Plan, type RaaFund, type SignalUdkast,
 } from "./soegning";
 import type { Agent, Profil } from "./typer";
@@ -43,6 +43,8 @@ export type KoblingDb = {
   sletSignal?(id: string): Promise<void>;
   /** Hvilke af CVR-numrene er nuværende kunder? */
   kundeCvr?(cvr: string[]): Promise<Set<string>>;
+  /** Antal ansatte ifølge CVR pr. CVR-nummer (kun læsning). Numre uden registrerede ansatte mangler i svaret. */
+  cvrAnsatte?(cvr: string[]): Promise<Map<string, number>>;
 };
 
 export type SoegeKontekst = {
@@ -148,8 +150,8 @@ export async function koblFund(
  * nuværende kunde, så kunden kan vælges, når flere er mulige.
  */
 export async function findMatch(
-  f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null },
-  db: Pick<SoegeDb, "kandidater" | "cvrOpslag"> & Pick<KoblingDb, "kundeCvr">,
+  f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null; ny_postnr?: string | null },
+  db: Pick<SoegeDb, "kandidater" | "cvrOpslag"> & Pick<KoblingDb, "kundeCvr" | "cvrAnsatte">,
 ): Promise<ReturnType<typeof vaelgMatch>> {
   let kandidater = await db.kandidater(firmaKerne(f.virksomhed));
   let m = vaelgMatch(f, kandidater);
@@ -161,7 +163,13 @@ export async function findMatch(
     kandidater = kandidater.map((k) => (k.cvr && kunder.has(k.cvr) ? { ...k, kunde: true } : k));
   }
   m = vaelgMatch(f, kandidater);
-  return m;
+  if (m.slags !== "uklar" || !db.cvrAnsatte) return m;
+  // Stadig flere mulige: slå ansattetallene op i CVR, så selskabet med medarbejderne kan vælges – før hjemmesiden prøves.
+  const kerne = firmaKerne(f.virksomhed);
+  const naere = [...new Set(kandidater.filter((k) => k.cvr && kunTilfoejelser(firmaKerne(k.navn), kerne)).map((k) => k.cvr as string))].slice(0, 12);
+  if (naere.length < 2) return m;
+  const ansatte = await db.cvrAnsatte(naere);
+  return vaelgMatch(f, kandidater.map((k) => (k.cvr && naere.includes(k.cvr) ? { ...k, ansatte: ansatte.get(k.cvr) ?? null } : k)));
 }
 
 /** Ét fund fra modellen: kontrol af link og værdi, kobling til én virksomhed, og ellers "Skal afklares". Gætter aldrig. */
@@ -185,7 +193,7 @@ export async function behandlFund(
     const d = await db.distrikt((u.data["ny_postnr"] as string | null) ?? null, nyBy);
     if (d) u.data = { ...u.data, distrikt_id: d.distrikt_id, distrikt_navn: d.distrikt_navn };
   }
-  const m = await findMatch({ virksomhed: u.navn, by: f.by, ny_by: nyBy, adresse: f.adresse }, db);
+  const m = await findMatch({ virksomhed: u.navn, by: f.by, ny_by: nyBy, adresse: f.adresse, ny_postnr: (u.data["ny_postnr"] as string | null) ?? null }, db);
   if (m.slags === "kunde") {
     // En kunde uden CVR-nummer: et stærkt fund om stedet gemmes på kundekortet som "kunde på vej"; ellers kasseres det.
     const styrke = signalStyrke({ ...u, id: "", cvr: null, p_nummer: null, vurdering: "god", oprettet_at: `${o.idag}T00:00:00Z` }, o.idag);
@@ -198,7 +206,7 @@ export async function behandlFund(
     const id = await db.gemSignal({ ...u, company_id: m.company_id, data: { ...u.data, kunde: true }, cvr: null, p_nummer: null });
     return id ? { ...basis, udfald, signal_id: id, ...senere } : { ...basis, udfald: "dublet", aarsag: "dublet" };
   }
-  if (m.slags === "sikker") return { ...basis, ...(await koblFund(u, m, db, o)) };
+  if (m.slags === "sikker") return { ...basis, ...(await koblFund(m.grund ? { ...u, data: { ...u.data, valgt: m.grund } } : u, m, db, o)) };
   // Tvivl: fundet gemmes uden virksomhed. Botten prøver selv at finde CVR-nummeret de næste nætter (loes.server.ts);
   // først efter 3 nætter uden held vises det for en administrator.
   const kendt = findDublet({ cvr: null, type: u.type, navn: u.navn, by: f.by, data: u.data }, await db.kendteSignaler({ cvr: null, navn: u.navn }));
