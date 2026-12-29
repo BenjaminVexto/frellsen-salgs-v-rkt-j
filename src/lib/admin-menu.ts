@@ -1,10 +1,15 @@
 export const adminLinks = [
   { to: '/admin/overblik', label: 'Admin-overblik' },
-  // Hedder "Godkend emner", så det ikke forveksles med sælgernes kontaktliste "Oplagte emner".
-  { to: '/admin/oplagte-emner', label: 'Godkend emner' },
-  { to: '/admin/salesbot', label: 'SalesBot' },
 ] as const;
+/** Siden, hvor administratoren tager stilling til emner. Tallet i menuen hører til her – og på gruppen, når den er lukket. */
+export const GODKEND_EMNER_STI = '/admin/oplagte-emner';
 export const adminGroups = [
+  // SalesBot: det daglige øverst, opsætningen for sig. "Godkend emner" hedder sådan, så det ikke forveksles med sælgernes kontaktliste "Oplagte emner".
+  { id: 'salesbot', label: 'SalesBot', items: [
+    { to: '/admin/oplagte-emner', label: 'Godkend emner' },
+    { to: '/admin/salesbot-soegning', label: 'Søgning og regler' },
+    { to: '/admin/salesbot', label: 'Agenter og forbrug' },
+  ] },
   { id: 'indhold', label: 'Import og indhold', items: [
     { to: '/admin/import', label: 'Import' },
     { to: '/admin/importhistorik', label: 'Importhistorik' },

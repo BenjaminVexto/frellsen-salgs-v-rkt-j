@@ -1,3 +1,8 @@
+## Aktuelt: Nyt design og ny menu til Godkend emner
+- [x] SalesBot som menugruppe (Godkend emner, Søgning og regler, Agenter og forbrug) på computer og under Mere; tal på punktet og på gruppen, når den er lukket.
+- [x] Godkend emner: søgelinje, fanerne Klar til dig/Kommer senere/Hold øje, ét kort pr. emne, Vælg flere, gamle links; ny side Søgning og regler med fire faner. Kun visning.
+- [x] Browser 1280/390 px med opfangede svar: tom, 1, 40, blandet, deaktiveret sælger, reklamebeskyttet, tidligere kunde, lange navne, fejl ved godkendelse.
+
 ## Aktuelt: SalesBot 1B – søg de rigtige steder
 - [x] Landsdækkende kildegrupper, årstal, page_age og de to nye faner; kun additive databaseændringer.
 - [x] Skrivende funktioner afprøvet med rollback; besked/aktivitet, dobbeltklik, forkert kort og adgang afprøvet; rækketal uændrede.

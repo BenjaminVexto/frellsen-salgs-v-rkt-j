@@ -45,6 +45,7 @@ import { Route as AuthenticatedAdminOplagteEmnerRouteImport } from './routes/_au
 import { Route as AuthenticatedAdminOverblikRouteImport } from './routes/_authenticated/admin.overblik'
 import { Route as AuthenticatedAdminPostnumreRouteImport } from './routes/_authenticated/admin.postnumre'
 import { Route as AuthenticatedAdminSalesbotRouteImport } from './routes/_authenticated/admin.salesbot'
+import { Route as AuthenticatedAdminSalesbotSoegningRouteImport } from './routes/_authenticated/admin.salesbot-soegning'
 import { Route as AuthenticatedAdminSalgskortRouteImport } from './routes/_authenticated/admin.salgskort'
 import { Route as AuthenticatedAdminSoesterkontiRouteImport } from './routes/_authenticated/admin.soesterkonti'
 import { Route as AuthenticatedAdminTilbudskatalogRouteImport } from './routes/_authenticated/admin.tilbudskatalog'
@@ -280,6 +281,12 @@ const AuthenticatedAdminSalesbotRoute =
     path: '/admin/salesbot',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedAdminSalesbotSoegningRoute =
+  AuthenticatedAdminSalesbotSoegningRouteImport.update({
+    id: '/admin/salesbot-soegning',
+    path: '/admin/salesbot-soegning',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedAdminSalgskortRoute =
   AuthenticatedAdminSalgskortRouteImport.update({
     id: '/admin/salgskort',
@@ -486,6 +493,7 @@ export interface FileRoutesByFullPath {
   '/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
   '/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
+  '/admin/salesbot-soegning': typeof AuthenticatedAdminSalesbotSoegningRoute
   '/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
@@ -551,6 +559,7 @@ export interface FileRoutesByTo {
   '/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
   '/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
+  '/admin/salesbot-soegning': typeof AuthenticatedAdminSalesbotSoegningRoute
   '/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
@@ -619,6 +628,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/overblik': typeof AuthenticatedAdminOverblikRoute
   '/_authenticated/admin/postnumre': typeof AuthenticatedAdminPostnumreRoute
   '/_authenticated/admin/salesbot': typeof AuthenticatedAdminSalesbotRoute
+  '/_authenticated/admin/salesbot-soegning': typeof AuthenticatedAdminSalesbotSoegningRoute
   '/_authenticated/admin/salgskort': typeof AuthenticatedAdminSalgskortRoute
   '/_authenticated/admin/soesterkonti': typeof AuthenticatedAdminSoesterkontiRoute
   '/_authenticated/admin/tilbudskatalog': typeof AuthenticatedAdminTilbudskatalogRoute
@@ -687,6 +697,7 @@ export interface FileRouteTypes {
     | '/admin/overblik'
     | '/admin/postnumre'
     | '/admin/salesbot'
+    | '/admin/salesbot-soegning'
     | '/admin/salgskort'
     | '/admin/soesterkonti'
     | '/admin/tilbudskatalog'
@@ -752,6 +763,7 @@ export interface FileRouteTypes {
     | '/admin/overblik'
     | '/admin/postnumre'
     | '/admin/salesbot'
+    | '/admin/salesbot-soegning'
     | '/admin/salgskort'
     | '/admin/soesterkonti'
     | '/admin/tilbudskatalog'
@@ -819,6 +831,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/overblik'
     | '/_authenticated/admin/postnumre'
     | '/_authenticated/admin/salesbot'
+    | '/_authenticated/admin/salesbot-soegning'
     | '/_authenticated/admin/salgskort'
     | '/_authenticated/admin/soesterkonti'
     | '/_authenticated/admin/tilbudskatalog'
@@ -1125,6 +1138,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminSalesbotRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/admin/salesbot-soegning': {
+      id: '/_authenticated/admin/salesbot-soegning'
+      path: '/admin/salesbot-soegning'
+      fullPath: '/admin/salesbot-soegning'
+      preLoaderRoute: typeof AuthenticatedAdminSalesbotSoegningRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/admin/salgskort': {
       id: '/_authenticated/admin/salgskort'
       path: '/admin/salgskort'
@@ -1387,6 +1407,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAdminOverblikRoute: typeof AuthenticatedAdminOverblikRoute
   AuthenticatedAdminPostnumreRoute: typeof AuthenticatedAdminPostnumreRoute
   AuthenticatedAdminSalesbotRoute: typeof AuthenticatedAdminSalesbotRoute
+  AuthenticatedAdminSalesbotSoegningRoute: typeof AuthenticatedAdminSalesbotSoegningRoute
   AuthenticatedAdminSalgskortRoute: typeof AuthenticatedAdminSalgskortRoute
   AuthenticatedAdminSoesterkontiRoute: typeof AuthenticatedAdminSoesterkontiRoute
   AuthenticatedAdminTilbudskatalogRoute: typeof AuthenticatedAdminTilbudskatalogRoute
@@ -1432,6 +1453,8 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminOverblikRoute: AuthenticatedAdminOverblikRoute,
   AuthenticatedAdminPostnumreRoute: AuthenticatedAdminPostnumreRoute,
   AuthenticatedAdminSalesbotRoute: AuthenticatedAdminSalesbotRoute,
+  AuthenticatedAdminSalesbotSoegningRoute:
+    AuthenticatedAdminSalesbotSoegningRoute,
   AuthenticatedAdminSalgskortRoute: AuthenticatedAdminSalgskortRoute,
   AuthenticatedAdminSoesterkontiRoute: AuthenticatedAdminSoesterkontiRoute,
   AuthenticatedAdminTilbudskatalogRoute: AuthenticatedAdminTilbudskatalogRoute,

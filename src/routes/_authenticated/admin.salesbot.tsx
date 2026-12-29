@@ -25,9 +25,9 @@ export const Route = createFileRoute("/_authenticated/admin/salesbot")({
   component: SalesbotSide,
   head: () => ({
     meta: [
-      { title: "SalesBot | Frellsen CRM" },
+      { title: "Agenter og forbrug | Frellsen CRM" },
       { name: "description", content: "Tænd og sluk SalesBot, sæt månedsloft og redigér agenternes instrukser og profilen." },
-      { property: "og:title", content: "SalesBot" },
+      { property: "og:title", content: "Agenter og forbrug" },
       { property: "og:description", content: "Tænd og sluk SalesBot, sæt månedsloft og redigér agenternes instrukser og profilen." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -79,7 +79,7 @@ function SalesbotSide() {
   return (
     <div className="px-4 md:px-6 py-6 max-w-[1100px] mx-auto space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold">SalesBot</h1>
+        <h1 className="text-2xl font-semibold">Agenter og forbrug</h1>
         <p className="text-sm text-muted-foreground">Finder kontaktpersoner og skriver oplæg til egne emner. SalesBot sender aldrig mail eller sms og kontakter ingen.</p>
       </div>
       {q.isLoading ? (
@@ -311,7 +311,7 @@ function AgentKort({ a, modeller, visModeller }: { a: AgentRaekke; modeller: Dat
           <Textarea id={`i-${a.kode}`} rows={a.instruks ? 12 : 4} value={f.instruks} onChange={(e) => setF({ ...f, instruks: e.target.value })} />
           <p className="mt-1 text-xs text-muted-foreground">
             Den tidligere instruks gemmes, hver gang du ændrer den.
-            {erSoeger && <> Søgeområder, "Søg nu" og loggen findes på <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Godkend emner</Link>.</>}
+            {erSoeger && <> Søgeområder, "Søg nu" og loggen findes under <Link to="/admin/salesbot-soegning" className="text-primary underline underline-offset-2">Søgning og regler</Link>.</>}
           </p>
         </div>
         <Button

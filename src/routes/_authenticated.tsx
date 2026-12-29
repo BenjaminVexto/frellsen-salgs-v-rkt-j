@@ -15,6 +15,8 @@ import frellsenLogo from "@/assets/frellsen-logo-white.png";
 import { toast } from "sonner";
 import {
   ClipboardCheck,
+  SlidersHorizontal,
+  Bot,
   LayoutDashboard,
   Building2,
   ListChecks,
@@ -55,7 +57,7 @@ import { AfdelingVaelger } from "@/components/afdeling-vaelger";
 import { ViewAsBanner } from "@/components/view-as-banner";
 import { ViewAsPickerDialog } from "@/components/view-as-picker-dialog";
 import { AdminSideMenu, useGodkendEmnerAntal } from "@/components/admin-side-menu";
-import { showAdminMenu } from "@/lib/admin-menu";
+import { adminActive, adminGroups, GODKEND_EMNER_STI, showAdminMenu } from "@/lib/admin-menu";
 import { hovedmenu, menuAktiv, type MenuPunkt } from "@/lib/hovedmenu";
 
 const MENU_IKONER: Record<MenuPunkt["to"], typeof LayoutDashboard> = {
@@ -348,13 +350,14 @@ function MobileBottomNav({
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const emneAntal = useGodkendEmnerAntal(adminId, !!adminId);
-  const emnerAktiv = menuAktiv(pathname, "/admin/oplagte-emner");
+  // SalesBot på mobil: samme tre punkter som i sidemenuen, kun for administrator.
+  const salesbot = adminGroups.find((g) => g.id === "salesbot")?.items ?? [];
   // Mark-prioritet: virksomhedssøgning er primær, dernæst overblik og aftaler.
   // Mobil: Firmaer (standard) · Aftaler · Mere. Overblik ligger øverst i Mere.
   const primaryTo = new Set(["/virksomheder", "/aftaler"]);
   const primary = ["/virksomheder", "/aftaler"].map((t) => navItems.find((i) => i.to === t)!).filter(Boolean);
   const secondary = navItems.filter((i) => !primaryTo.has(i.to));
-  const moreActive = secondary.some((i) => menuAktiv(pathname, i.to)) || (!!adminId && menuAktiv(pathname, "/admin/oplagte-emner"));
+  const moreActive = secondary.some((i) => menuAktiv(pathname, i.to)) || (!!adminId && salesbot.some((i) => adminActive(pathname, i.to)));
 
   return (
     <nav
@@ -409,24 +412,35 @@ function MobileBottomNav({
                 </Link>
               );
             })}
-            {adminId && (
-              <Link
-                to="/admin/oplagte-emner"
-                onClick={() => setMoreOpen(false)}
-                className={`relative flex flex-col items-center justify-center gap-1 rounded-lg border p-3 text-xs ${
-                  emnerAktiv ? "border-primary text-primary" : "border-border text-foreground"
-                }`}
-              >
-                <ClipboardCheck className="h-5 w-5" />
-                <span className="max-w-full text-center leading-tight">Godkend emner</span>
-                {emneAntal > 0 && (
-                  <span className="absolute right-1.5 top-1.5 rounded-full bg-primary px-1.5 text-[10px] font-medium tabular-nums text-primary-foreground" aria-label={`${emneAntal} emner at tage stilling til`}>
-                    {emneAntal.toLocaleString("da-DK")}
-                  </span>
-                )}
-              </Link>
-            )}
           </div>
+          {adminId && (
+            <div className="pb-4">
+              <h3 className="pb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">SalesBot</h3>
+              <div className="grid grid-cols-3 gap-3">
+                {salesbot.map((item, i) => {
+                  const Icon = [ClipboardCheck, SlidersHorizontal, Bot][i] ?? Bot;
+                  const active = adminActive(pathname, item.to);
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMoreOpen(false)}
+                      aria-current={active ? "page" : undefined}
+                      className={`relative flex min-h-[64px] flex-col items-center justify-center gap-1 rounded-lg border p-3 text-xs ${active ? "border-primary text-primary" : "border-border text-foreground"}`}
+                    >
+                      <Icon className="h-5 w-5" />
+                      <span className="max-w-full text-center leading-tight">{item.label}</span>
+                      {item.to === GODKEND_EMNER_STI && emneAntal > 0 && (
+                        <span className="absolute right-1.5 top-1.5 rounded-full bg-primary px-1.5 text-[10px] font-medium tabular-nums text-primary-foreground" aria-label={`${emneAntal} emner at tage stilling til`}>
+                          {emneAntal.toLocaleString("da-DK")}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </SheetContent>
       </Sheet>
     </nav>
