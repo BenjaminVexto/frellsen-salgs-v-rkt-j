@@ -2,7 +2,7 @@
 - [x] Landsdækkende kildegrupper, årstal, page_age og de to nye faner; kun additive databaseændringer.
 - [x] Skrivende funktioner afprøvet med rollback; besked/aktivitet, dobbeltklik, forkert kort og adgang afprøvet; rækketal uændrede.
 - [x] Natprisvagt tilføjet; admin-browser 1280/390 px uden vandret scroll; ingen publicering eller Claude-kald.
-- [ ] Rollback-afprøvning af sidste natprisvagt, positiv browserprøve med mocked Kunder på vej samt sælger-/bureau-browser. Afventer flere kreditter.
+- [x] Natprisvagt afprøvet med rollback (stopper ved 0,4000 USD; manuel, gammel natkørsel og anden model uberørt). Browser med opdigtede svar: Kunder på vej, beskeddialog og Kommer senere på 1280/390 px; sælger og bureau sendes væk uden menupunkt og uden datahentning (simuleret rollesvar, ikke deres eget login). Nybolig Erhvervs domæne svarer ikke herfra; ikke bekræftet.
 
 # Roadmap — Tilbud del 1: modtagerlinks, offentlig side, åbningssporing
 
