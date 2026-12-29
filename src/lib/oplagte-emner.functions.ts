@@ -1,3 +1,4 @@
+import type { AfleverLinje } from "@/lib/salesbot/aflevering";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
@@ -51,17 +52,20 @@ export const hentOplagteEmner = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
-    const [liste, ind, regler, felter, modtagere, overskredne, kunder] = await Promise.all([
+    const [liste, ind, regler, felter, modtagere, overskredne, kunder, aflev] = await Promise.all([
       hentListe(sb, new Date()),
-      sb.from("salesbot_indstillinger").select("aktiv, liste_id, emne_sync_fra").maybeSingle(),
+      sb.from("salesbot_indstillinger").select("aktiv, liste_id, emne_sync_fra, aflever_direkte").maybeSingle(),
       sb.from("salesbot_brancheregel").select("id, type, vaerdi, handling, maerke, note, aktiv").order("handling").order("type").order("vaerdi"),
       sb.from("cvr_penheder").select("p_number", { count: "exact", head: true }).eq("is_active", true).not("reklame_tjekket_at", "is", null),
       aktiveModtagere(sb),
       sb.from("salesbot_emne").select("id, navn, company_id, modtager_id, behandlet_at, varslet_at, overskredet_at").eq("status", "godkendt").is("lukket_at", null)
         .or("varslet_at.not.is.null,overskredet_at.not.is.null").order("behandlet_at").limit(200),
       hentKunderPaaVej(sb, new Date()),
+      // Det, botten har afleveret, ville have afleveret eller venter med – nyeste først.
+      sb.from("salesbot_aflevering").select("id, slags, tilstand, navn, modtager_navn, grund, forklaring, tidspunkt, company_id, opdateret_at")
+        .or(`tilstand.in.(ville,venter,sprunget),opdateret_at.gte.${new Date(Date.now() - 14 * 86_400_000).toISOString()}`).order("opdateret_at", { ascending: false }).limit(60),
     ]);
-    for (const r of [ind, regler, overskredne]) fejl(r.error);
+    for (const r of [ind, regler, overskredne, aflev]) fejl(r.error);
     const listeId = (ind.data?.liste_id ?? null) as string | null;
     let listeNavn: string | null = null;
     if (listeId) {
@@ -76,6 +80,8 @@ export const hentOplagteEmner = createServerFn({ method: "GET" })
       kunder,
       frafald: liste.frafald,
       hoved_aktiv: !!ind.data?.aktiv,
+      aflever_direkte: !!ind.data?.aflever_direkte,
+      afleveringer: ((aflev.data ?? []) as AfleverLinje[]),
       liste: listeId ? { id: listeId, navn: listeNavn ?? "Oplagte emner" } : null,
       modtagere,
       uden_kontakt: ((overskredne.data ?? []) as any[]).map((e) => ({
@@ -142,7 +148,18 @@ export const godkendOplagte = createServerFn({ method: "POST" })
       const { error: gFejl } = await sb.from("salesbot_signal").update({ vurderet_at: new Date().toISOString(), vurderet_af: context.userId }).in("id", gode);
       if (gFejl) console.error("[oplagte] vurderingen kunne ikke gemmes", gFejl.code ?? "fejl");
     }
-    return { ...res, sprunget: [...sprunget, ...res.sprunget], liste_id: (ind.data?.liste_id ?? null) as string | null };
+    // Hvert distrikt har sin egen liste: find den, det (første) godkendte emne blev lagt på.
+    const foerste = rows.find((r) => r.godkendt && r.company_id);
+    let lagt: { id: string; navn: string } | null = null;
+    if (foerste) {
+      const { data: e } = await sb.from("salesbot_emne").select("liste_id").eq("company_id", foerste.company_id).eq("status", "godkendt").order("behandlet_at", { ascending: false }).limit(1).maybeSingle();
+      const id = (e?.liste_id ?? ind.data?.liste_id ?? null) as string | null;
+      if (id) {
+        const { data: l } = await sb.from("contact_lists").select("name").eq("id", id).maybeSingle();
+        lagt = { id, navn: (l?.name ?? "Oplagte emner") as string };
+      }
+    }
+    return { ...res, sprunget: [...sprunget, ...res.sprunget], liste_id: lagt?.id ?? null, liste: lagt };
   });
 
 /** Fjerner emner med en årsag. "Forkert eller støj" mærker også selve signalerne som støj, så de ikke tæller igen. */

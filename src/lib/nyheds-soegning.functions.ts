@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { danskDato, kraevEmneAdgang, type Brancheregel } from "@/lib/salesbot/emner";
-import { bygLog, hoejstPris, reneDomaener, type Forslag, type JobLog, type SignalUdkast } from "@/lib/salesbot/soegning";
+import { bygLog, hoejstPris, kunneIkkeLoeses, loesStatus, reneDomaener, type Forslag, type JobLog, type SignalUdkast } from "@/lib/salesbot/soegning";
 
 /**
  * Søgning efter nyheder (SalesBot agent 1B) – serverfunktioner. Kun administrator; bureauet og sælgere afvises her og
@@ -33,13 +33,14 @@ export const hentNyhedssoegning = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
-    const { hentSoegeGrundlag, planFraGrundlag } = await import("@/lib/salesbot/soeg-db.server");
-    const [g, job, uklare] = await Promise.all([
+    const { hentSoegeGrundlag, planFraGrundlag, loesOverblik } = await import("@/lib/salesbot/soeg-db.server");
+    const [g, job, uklare, loes] = await Promise.all([
       hentSoegeGrundlag(sb),
       sb.from("salesbot_job").select("id, koersel_id, koersel_type, status, fejltekst, model, oprettet_at, pris_usd, soegninger, kald, resultat")
         .eq("agent_kode", "1B").not("koersel_id", "is", null).order("oprettet_at", { ascending: false }).limit(240),
       sb.from("salesbot_signal").select("id, navn, type, tekst, kilde_url, kilde_dato, haendelse_dato, data, oprettet_at")
-        .eq("kilde", "nyhed").eq("vurdering", "god").is("cvr", null).is("company_id", null).order("oprettet_at", { ascending: false }).limit(100),
+        .eq("kilde", "nyhed").eq("vurdering", "god").is("cvr", null).is("company_id", null).is("behandlet_at", null).order("oprettet_at", { ascending: false }).limit(100),
+      loesOverblik(sb, new Date()),
     ]);
     fejl(job.error); fejl(uklare.error);
     const idag = danskDato(new Date());
@@ -62,7 +63,11 @@ export const hentNyhedssoegning = createServerFn({ method: "GET" })
         id: j.id, koersel_id: j.koersel_id, koersel_type: j.koersel_type, status: j.status, fejltekst: j.fejltekst ?? null, model: j.model ?? null,
         oprettet_at: j.oprettet_at, pris_usd: Number(j.pris_usd ?? 0), soegninger: Number(j.soegninger ?? 0), kald: Number(j.kald ?? 0), resultat: j.resultat ?? null,
       }))).slice(0, 30),
-      uklare: ((uklare.data ?? []) as any[]).map((s) => ({
+      // Uløste fund, botten selv arbejder på, og det, en ny behandling højst kan koste.
+      loes,
+      // "Skal afklares" er kun de fund, botten ikke kunne løse efter 3 nætter – med det, den har prøvet.
+      uklare: ((uklare.data ?? []) as any[]).filter((s) => kunneIkkeLoeses(s.data)).map((s) => ({
+        proevet: loesStatus(s.data).proevet,
         id: s.id as string, navn: (s.navn ?? "Ukendt") as string, by: (s.data?.by ?? null) as string | null, tekst: s.tekst as string,
         kilde_url: (s.kilde_url ?? null) as string | null, kilde_dato: (s.kilde_dato ?? null) as string | null, oprettet_at: s.oprettet_at as string,
         forslag: (Array.isArray(s.data?.forslag) ? s.data.forslag : []) as Forslag[],
@@ -86,6 +91,22 @@ export const startNyhedssoegning = createServerFn({ method: "POST" })
     if (aaben?.length) throw new Error("Der kører allerede en søgning");
     const { startSoegning } = await import("@/lib/salesbot/soeg-start.server");
     await startSoegning({ type: data.type, ...(data.distriktId ? { distriktId: data.distriktId } : {}), bestiltAf: context.userId }, `soeg:${data.noegle}`);
+    return { ok: true };
+  });
+
+/** "Behandl kendte fund igen": finder virksomheden bag de gemte fund uden nye nyhedssøgninger. Intet afleveres. */
+export const behandlKendteFund = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ noegle: z.string().uuid() }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const { data: ind } = await sb.from("salesbot_indstillinger").select("aktiv").maybeSingle();
+    if (!ind?.aktiv) throw new Error("SalesBot er slukket");
+    const { data: aaben } = await sb.from("salesbot_job").select("id").eq("agent_kode", "1B").in("status", ["koe", "koerer"]).gte("oprettet_at", new Date(Date.now() - 30 * 60000).toISOString()).limit(1);
+    if (aaben?.length) throw new Error("Der kører allerede en søgning eller behandling");
+    const { startBehandling } = await import("@/lib/salesbot/aflevering.server");
+    await startBehandling(context.userId, `behandl:${data.noegle}`);
     return { ok: true };
   });
 

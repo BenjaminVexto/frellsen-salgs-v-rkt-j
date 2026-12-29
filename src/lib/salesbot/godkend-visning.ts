@@ -12,6 +12,8 @@ import { danskDato } from "./emner";
 export type Uklar = {
   id: string; navn: string; by: string | null; tekst: string; kilde_url: string | null; kilde_dato: string | null; oprettet_at: string;
   forslag: { cvr: string; navn: string; by: string | null }[];
+  /** Det, botten selv har prøvet, før fundet gik til administrator. */
+  proevet?: string[];
 };
 export type Slags = "oplagt" | "kunde" | "afklares" | "senere" | "hold";
 type Faelles = { noegle: string; navn: string; grund: string; tidspunkt: string | null; start: string | null; nyeste: string };

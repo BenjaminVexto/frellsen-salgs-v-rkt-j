@@ -2,10 +2,11 @@ import { fastFrafald, relevans, type Afvisning, type Brancheregel, type Kandidat
 import { Afkortet, JobFejl, lavSpoerg, NoegleAfvist, Stoppet, type Job, type JobResultat, type MotorDb, type MotorDeps } from "./motor.server";
 import { laegSammen, TOMT_FORBRUG, type Modelpris } from "./pris";
 import { bygSystem } from "./prompt";
+import { kildeAnsatte } from "./oplagte";
 import { signalStyrke, STED_TYPER, type Signal } from "./signaler";
 import {
   AFLEVER_FUND, afvisteDomaener, BY_SPAERREDE, byNorm, bygDatoBruger, bygDatoVaerktoejer, bygSoegeBruger, bygSoegeVaerktoejer, datoKandidater, erBedreKilde, findDublet, firmaKerne, fundSvarSchema,
-  fundTidspunkt, fundTilUdkast, genbrugeligt, kildeDatoer, kompletteFund, KORT_BESKED, laesDatoer, MAX_FUND_KORT, soegeLinks, taelFund, vaelgMatch,
+  fundTidspunkt, fundTilUdkast, genbrugeligt, kildeDatoer, kompletteFund, KORT_BESKED, laesDatoer, laesStatus, MAX_FUND_KORT, normLink, samlKilder, soegeLinks, taelFund, vaelgMatch,
   type FundLog, type MatchKandidat, type Plan, type RaaFund, type SignalUdkast,
 } from "./soegning";
 import type { Agent, Profil } from "./typer";
@@ -35,7 +36,13 @@ export type KoblingDb = {
   kendteSignaler(q: { cvr: string | null; navn: string }): Promise<Signal[]>;
   /** Gemmer signalet og returnerer dets id – eller null, hvis det samme signal netop er gemt af en anden. */
   gemSignal(s: NytNyhedssignal): Promise<string | null>;
-  opdaterKilde(id: string, f: Pick<Signal, "kilde_url" | "kilde_dato" | "haendelse_dato" | "planlagt" | "tekst">): Promise<void>;
+  opdaterKilde(id: string, f: Pick<Signal, "kilde_url" | "kilde_dato" | "haendelse_dato" | "planlagt" | "tekst"> & { data?: Record<string, unknown> }): Promise<void>;
+  /** Virksomhedskortet for CVR-nummeret (kunde, tidligere kunde eller emne), hvis det findes. */
+  kort?(cvr: string): Promise<string | null>;
+  /** Sletter et signal, som netop er gemt, når et andet job fandt samme hændelse samtidig. */
+  sletSignal?(id: string): Promise<void>;
+  /** Hvilke af CVR-numrene er nuværende kunder? */
+  kundeCvr?(cvr: string[]): Promise<Set<string>>;
 };
 
 export type SoegeKontekst = {
@@ -69,21 +76,45 @@ export async function koblFund(
   u: SignalUdkast, m: { cvr: string; p: string | null }, db: KoblingDb, o: { idag: string; regler: Brancheregel[]; gem: boolean },
 ): Promise<Udfald> {
   const frafald = (aarsag: string): Udfald => ({ udfald: "frafald", aarsag, cvr: m.cvr, signal_id: null });
+  const ny = { cvr: m.cvr, type: u.type, navn: u.navn, by: (u.data["by"] as string | null) ?? null, data: u.data };
+  const som = (cvr: string | null, p: string | null): Signal => ({ ...u, id: "", cvr, p_nummer: p, vurdering: "god", oprettet_at: `${o.idag}T00:00:00Z` });
+  /** Samme hændelse fra en anden kilde eller nat er ét signal: kilderne samles. Et fjernet emne kommer ikke igen. */
+  const somDublet = async (kendt: Signal): Promise<Udfald> => {
+    if (kendt.vurdering === "stoej" || kendt.behandling === "fjernet") return { udfald: "dublet", aarsag: "fjernet_foer", cvr: m.cvr, signal_id: kendt.id };
+    if (o.gem) await db.opdaterKilde(kendt.id, samlKilder(kendt, u));
+    return { udfald: "dublet", aarsag: "dublet", cvr: m.cvr, signal_id: kendt.id };
+  };
+  /** Fandt et andet job samme hændelse samtidig, beholdes det ældste signal, og det nye samles ind i det. */
+  const samtidig = async (id: string): Promise<Udfald | null> => {
+    if (!db.sletSignal) return null;
+    const alle = await db.kendteSignaler({ cvr: m.cvr, navn: u.navn });
+    const egen = alle.find((x) => x.id === id);
+    const anden = findDublet(ny, alle.filter((x) => x.id !== id));
+    if (!egen || !anden || anden.oprettet_at > egen.oprettet_at || (anden.oprettet_at === egen.oprettet_at && anden.id > id)) return null;
+    const r = await somDublet(anden);
+    await db.sletSignal(id);
+    return r;
+  };
+  const gem = async (s: NytNyhedssignal, udfald: "nyt" | "kunde", senere: { klasse?: "senere" }): Promise<Udfald> => {
+    if (!o.gem) return { udfald, aarsag: null, cvr: m.cvr, signal_id: null, ...senere };
+    const id = await db.gemSignal(s);
+    if (!id) return { udfald: "dublet", aarsag: "dublet", cvr: m.cvr, signal_id: null };
+    return (await samtidig(id)) ?? { udfald, aarsag: null, cvr: m.cvr, signal_id: id, ...senere };
+  };
   const konti = db.kundekonti ? await db.kundekonti(m.cvr) : [];
   if (konti.length) {
-    // En kunde behøver ikke en P-enhed for at blive vist som kunde på vej: den eksisterende konto er nok.
-    const styrke = signalStyrke({ ...u, id: "", cvr: m.cvr, p_nummer: null, vurdering: "god", oprettet_at: `${o.idag}T00:00:00Z` }, o.idag);
-    if (!STED_TYPER.includes(u.type) || (styrke !== "staerk" && styrke !== "senere")) return frafald("kunde_uden_grund");
+    // Nuværende kunder kasseres aldrig: fundet sættes på kundekortet. Et stærkt fund om stedet er en "kunde på vej";
+    // alt andet er noget, der holdes øje med. En kunde bliver aldrig et emne og lægges aldrig på en liste.
+    const styrke = signalStyrke(som(m.cvr, null), o.idag);
     const konto = vaelgKonto(konti, u.data["by"]);
     if (!konto || konti.some((x) => x.ikke_kontakt)) return frafald("ikke_kontakt");
-    const kendt = findDublet({ cvr: m.cvr, type: u.type, navn: u.navn, by: (u.data["by"] as string | null) ?? null, data: u.data }, await db.kendteSignaler({ cvr: m.cvr, navn: u.navn }));
-    if (kendt) return { udfald: "dublet", aarsag: kendt.vurdering === "stoej" || kendt.behandling === "fjernet" ? "fjernet_foer" : "dublet", cvr: m.cvr, signal_id: kendt.id };
-    const id = o.gem ? await db.gemSignal({ ...u, company_id: konto.id, data: { ...u.data, kunde: true }, cvr: m.cvr, p_nummer: null }) : null;
-    return { udfald: !o.gem || id ? "kunde" : "dublet", aarsag: null, cvr: m.cvr, signal_id: id, ...(styrke === "senere" ? { klasse: "senere" as const } : {}) };
+    const kendt = findDublet(ny, await db.kendteSignaler({ cvr: m.cvr, navn: u.navn }));
+    if (kendt) return somDublet(kendt);
+    return gem({ ...u, company_id: konto.id, data: { ...u.data, kunde: true }, cvr: m.cvr, p_nummer: null }, STED_TYPER.includes(u.type) && styrke === "staerk" ? "kunde" : "nyt", styrke === "senere" ? { klasse: "senere" } : {});
   }
   let adresser = await db.filter(m.cvr);
   if (!adresser.length && o.gem) {
-    // Virksomheden findes ikke i CRM'et endnu: hent dens adresser fra CVR. Kortet oprettes først ved godkendelse.
+    // Virksomheden findes ikke i CRM'et endnu: hent dens adresser fra CVR. Kortet oprettes først ved afleveringen.
     await db.hentAdresser(m.cvr);
     adresser = await db.filter(m.cvr);
   }
@@ -96,29 +127,41 @@ export async function koblFund(
   if (!k) return frafald("ikke_fundet");
   // Distriktet følger den nye adresse, hvis den kendes, ellers den nuværende.
   const distrikt = typeof u.data["distrikt_id"] === "string" ? (u.data["distrikt_id"] as string) : k.distrikt_id;
-  // Styrken beregnes her i koden. "Senere" = en kommende ændring af stedet, der ligger mere end 12 måneder ude.
-  const styrke = signalStyrke({ ...u, id: "", cvr: m.cvr, p_nummer: k.p, vurdering: "god", oprettet_at: `${o.idag}T00:00:00Z` }, o.idag);
+  // Styrken beregnes her i koden. "Senere" = en kommende ændring af stedet, der ligger længere ude end grænsen.
+  const styrke = signalStyrke(som(m.cvr, k.p), o.idag);
   const staerkt = styrke === "staerk" || styrke === "senere";
   const senere = styrke === "senere" ? { klasse: "senere" as const } : {};
-  // En tidligere kunde gemmes kun, når netop dette fund er stærkt.
-  const r = relevans({ ...k, distrikt_id: distrikt }, o.regler, await db.afvisninger(m.cvr), { idag: o.idag, harSignal: true, staerkt });
-  // Nuværende kunde (også på en anden konto med samme CVR-nummer): et stærkt fund om stedet kasseres ikke, men gemmes
-  // som "kunde på vej". Det bliver aldrig et emne og lægges aldrig på en liste.
+  // "Under 25 ansatte" kasserer ikke et stærkt signal – medmindre kilden selv oplyser et tal under 25.
+  const r = relevans({ ...k, distrikt_id: distrikt }, o.regler, await db.afvisninger(m.cvr), { idag: o.idag, harSignal: true, staerkt, kildeAnsatte: kildeAnsatte([u]) });
+  // Nuværende og tidligere kunder kasseres ikke: fundet sættes på kortet og holdes der øje med.
   const kunde = !r.relevant && r.aarsag === "kunde";
-  if (kunde && !(staerkt && STED_TYPER.includes(u.type))) return frafald("kunde_uden_grund");
-  if (!r.relevant && !kunde) return frafald(r.aarsag);
-  const data: Emnedata = kunde ? { ...u.data, kunde: true } : u.data;
-  const dublet = findDublet({ cvr: m.cvr, type: u.type, navn: u.navn, by: (u.data["by"] as string | null) ?? null, data: u.data }, await db.kendteSignaler({ cvr: m.cvr, navn: u.navn }));
-  if (dublet) {
-    // Samme hændelse fra en anden kilde eller nat er ét signal. Et fjernet emne kommer ikke igen på samme hændelse.
-    if (dublet.vurdering === "stoej" || dublet.behandling === "fjernet") return { udfald: "dublet", aarsag: "fjernet_foer", cvr: m.cvr, signal_id: dublet.id };
-    if (o.gem && erBedreKilde(u, dublet)) await db.opdaterKilde(dublet.id, { kilde_url: u.kilde_url, kilde_dato: u.kilde_dato, haendelse_dato: u.haendelse_dato ?? dublet.haendelse_dato, planlagt: u.planlagt ?? dublet.planlagt, tekst: u.tekst });
-    return { udfald: "dublet", aarsag: "dublet", cvr: m.cvr, signal_id: dublet.id };
+  // (Kender databasen ikke feltet 'tidligere', gælder dens årsag uændret.)
+  if (!r.relevant && !kunde && !(r.aarsag === "tidligere_kunde" && k.tidligere === true)) return frafald(r.aarsag);
+  const dublet = findDublet(ny, await db.kendteSignaler({ cvr: m.cvr, navn: u.navn }));
+  if (dublet) return somDublet(dublet);
+  const kortId = o.gem && db.kort ? await db.kort(m.cvr) : null;
+  return gem({ ...u, company_id: kortId, data: kunde ? { ...u.data, kunde: true } : u.data, cvr: m.cvr, p_nummer: k.p }, kunde && staerkt && styrke === "staerk" && STED_TYPER.includes(u.type) ? "kunde" : "nyt", senere);
+}
+
+/**
+ * Kandidaterne fra CRM og P-enheder, suppleret med CVR, når navnet ikke er entydigt – og mærket med, hvem der er
+ * nuværende kunde, så kunden kan vælges, når flere er mulige.
+ */
+export async function findMatch(
+  f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null },
+  db: Pick<SoegeDb, "kandidater" | "cvrOpslag"> & Pick<KoblingDb, "kundeCvr">,
+): Promise<ReturnType<typeof vaelgMatch>> {
+  let kandidater = await db.kandidater(firmaKerne(f.virksomhed));
+  let m = vaelgMatch(f, kandidater);
+  if (m.slags !== "uklar") return m;
+  kandidater = [...kandidater, ...(await db.cvrOpslag(f.virksomhed ?? "", f.by))];
+  if (db.kundeCvr) {
+    const cvr = [...new Set(kandidater.map((k) => k.cvr).filter((c): c is string => !!c))];
+    const kunder = cvr.length ? await db.kundeCvr(cvr) : new Set<string>();
+    kandidater = kandidater.map((k) => (k.cvr && kunder.has(k.cvr) ? { ...k, kunde: true } : k));
   }
-  const udfald = kunde ? ("kunde" as const) : ("nyt" as const);
-  if (!o.gem) return { udfald, aarsag: null, cvr: m.cvr, signal_id: null, ...senere };
-  const id = await db.gemSignal({ ...u, data, cvr: m.cvr, p_nummer: k.p });
-  return id ? { udfald, aarsag: null, cvr: m.cvr, signal_id: id, ...senere } : { udfald: "dublet", aarsag: "dublet", cvr: m.cvr, signal_id: null };
+  m = vaelgMatch(f, kandidater);
+  return m;
 }
 
 /** Ét fund fra modellen: kontrol af link og værdi, kobling til én virksomhed, og ellers "Skal afklares". Gætter aldrig. */
@@ -142,26 +185,22 @@ export async function behandlFund(
     const d = await db.distrikt((u.data["ny_postnr"] as string | null) ?? null, nyBy);
     if (d) u.data = { ...u.data, distrikt_id: d.distrikt_id, distrikt_navn: d.distrikt_navn };
   }
-  const soeg = { virksomhed: u.navn, by: f.by, ny_by: nyBy };
-  let kandidater = await db.kandidater(firmaKerne(u.navn));
-  let m = vaelgMatch(soeg, kandidater);
-  if (m.slags === "uklar") {
-    kandidater = [...kandidater, ...(await db.cvrOpslag(u.navn, f.by))];
-    m = vaelgMatch(soeg, kandidater);
-  }
+  const m = await findMatch({ virksomhed: u.navn, by: f.by, ny_by: nyBy, adresse: f.adresse }, db);
   if (m.slags === "kunde") {
     // En kunde uden CVR-nummer: et stærkt fund om stedet gemmes på kundekortet som "kunde på vej"; ellers kasseres det.
     const styrke = signalStyrke({ ...u, id: "", cvr: null, p_nummer: null, vurdering: "god", oprettet_at: `${o.idag}T00:00:00Z` }, o.idag);
-    if (!m.company_id || !STED_TYPER.includes(u.type) || (styrke !== "staerk" && styrke !== "senere")) return { ...basis, aarsag: m.company_id ? "kunde_uden_grund" : "kunde" };
+    if (!m.company_id) return { ...basis, aarsag: "kunde" };
     const senere = styrke === "senere" ? { klasse: "senere" as const } : {};
     const kendt = findDublet({ cvr: null, type: u.type, navn: u.navn, by: f.by, data: u.data }, await db.kendteSignaler({ cvr: null, navn: u.navn }));
     if (kendt) return { ...basis, udfald: "dublet", aarsag: kendt.vurdering === "stoej" || kendt.behandling === "fjernet" ? "fjernet_foer" : "dublet", signal_id: kendt.id };
-    if (!o.gem) return { ...basis, udfald: "kunde", ...senere };
+    const udfald = STED_TYPER.includes(u.type) && styrke === "staerk" ? ("kunde" as const) : ("nyt" as const);
+    if (!o.gem) return { ...basis, udfald, ...senere };
     const id = await db.gemSignal({ ...u, company_id: m.company_id, data: { ...u.data, kunde: true }, cvr: null, p_nummer: null });
-    return id ? { ...basis, udfald: "kunde", signal_id: id, ...senere } : { ...basis, udfald: "dublet", aarsag: "dublet" };
+    return id ? { ...basis, udfald, signal_id: id, ...senere } : { ...basis, udfald: "dublet", aarsag: "dublet" };
   }
   if (m.slags === "sikker") return { ...basis, ...(await koblFund(u, m, db, o)) };
-  // Tvivl: fundet gemmes uden virksomhed og vises under "Skal afklares" med op til 3 forslag.
+  // Tvivl: fundet gemmes uden virksomhed. Botten prøver selv at finde CVR-nummeret de næste nætter (loes.server.ts);
+  // først efter 3 nætter uden held vises det for en administrator.
   const kendt = findDublet({ cvr: null, type: u.type, navn: u.navn, by: f.by, data: u.data }, await db.kendteSignaler({ cvr: null, navn: u.navn }));
   if (kendt) return { ...basis, udfald: "dublet", aarsag: kendt.vurdering === "stoej" ? "fjernet_foer" : "dublet", signal_id: kendt.id };
   if (!o.gem) return { ...basis, udfald: "uklar" };
@@ -268,7 +307,13 @@ export async function koerSoegeJob(jobId: string, deps: SoegeDeps): Promise<JobR
         const d = await spoerg(bygDatoBruger(hent), bygDatoVaerktoejer(hent.length), { soegninger: 0, hentninger: hent.length }, { afleverTrodsGraense: true });
         const hentede = laesDatoer(d.input, d.indhold, hent, k.idag);
         for (const [n, dato] of hentede) if (!datoer.has(n)) datoer.set(n, dato);
-        noter.push(`Kildedato hentet fra siden for ${hentede.size} af ${hent.length} fund`);
+        // Var status uklar, bruges den, den hentede side selv oplyser.
+        const status = laesStatus(d.input, d.indhold, hent);
+        for (const f of r.data.fund) {
+          const st = f.status === "uklart" ? status.get(normLink(f.kilde_url) ?? "") : undefined;
+          if (st) f.status = st;
+        }
+        noter.push(`Kildesiden hentet for ${hent.length} fund: dato fundet for ${hentede.size}, status afklaret for ${status.size}`);
       } catch (e) {
         if (!(e instanceof JobFejl)) throw e;
         noter.push("Kildedatoerne kunne ikke hentes; de står fortsat som ukendt");

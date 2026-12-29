@@ -2,12 +2,14 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { syncPenhederByCvrs } from "@/lib/cvr-penhed-sync.server";
 import { danskDato, type Afvisning, type Brancheregel, type Kandidat } from "./emner";
 import { motorDb } from "./db.server";
-import { hentListe, SIGNAL_FELTER } from "./oplagte-db";
+import { erArbejdsdag } from "./arbejdsdage";
+import { findSamlinger, kanIdentificeres, koerLoesJob, loesHoejstPris, skalBekraeftes, type LoesDb } from "./loes.server";
+import { hentHandlMaaneder, hentListe, SIGNAL_FELTER } from "./oplagte-db";
 import type { Modelpris } from "./pris";
 import { maanederFoer, signalGruppe, type Signal } from "./signaler";
 import { byNorm } from "./soegning";
 import { koerSoegeJobHelt, type KoblingDb, type SoegeDb } from "./soeg-motor.server";
-import { firmaKerne, hoejstPris, lavPlan, stoejRegler, type Kildegruppe, type KoerselType, type Landsrotation, type MatchKandidat, type Omraade, type Plan, type Rotation, type Soegeemne } from "./soegning";
+import { firmaKerne, hoejstPris, lavPlan, samlKilder, stoejRegler, type Kildegruppe, type KoerselType, type Landsrotation, type MatchKandidat, type Omraade, type Plan, type Rotation, type Soegeemne } from "./soegning";
 import { SAMMENLIGN_MODELLER } from "./typer";
 
 /** Databasen og CVR-opslaget for agent 1B. Alle regler ligger i soegning.ts, signaler.ts, emner.ts og SQL-funktionerne. */
@@ -60,6 +62,17 @@ export function koblingDb(sb: any, jobId: string | null, nu: Date): KoblingDb {
     },
     async opdaterKilde(id, f) {
       tjek(await sb.from("salesbot_signal").update(f).eq("id", id));
+    },
+    async kort(cvr) {
+      return (tjek<any>(await sb.rpc("salesbot_kort", { _cvr: cvr })) ?? null) as string | null;
+    },
+    async sletSignal(id) {
+      // Kun et fund, som ingen har taget stilling til, må samles ind i et andet.
+      tjek(await sb.from("salesbot_signal").delete().eq("id", id).eq("kilde", "nyhed").is("behandlet_at", null).is("vurderet_at", null));
+    },
+    async kundeCvr(cvr) {
+      const k = (tjek<any>(await sb.rpc("kunde_paa_vej_konti", { _cvr: cvr.slice(0, 60), _ids: [] })) ?? []) as { cvr: string | null }[];
+      return new Set(k.map((x) => x.cvr).filter((c): c is string => !!c));
     },
   };
 }
@@ -235,4 +248,91 @@ export async function planlaegSoegning(i: { koerselId: string; type: KoerselType
   const r = tjek<any>(await sb.rpc("salesbot_soeg_opret", { _koersel: i.koerselId, _type: i.type, _bestilt_af: i.bestiltAf ?? null, _job: plan.job })) ?? {};
   if (r.fejl) return { grund: String(r.fejl), job: [] };
   return { grund: null, job: ((r.job ?? []) as { id: string; status: string }[]).filter((j) => j.status === "koe").map((j) => ({ id: j.id })) };
+}
+
+/* ---------- Botten løser selv uløste fund (loes.server.ts) ---------- */
+
+async function cvrNavnOpslag(cvr: string): Promise<string | null> {
+  const user = process.env["CVR_USERNAME"];
+  const pass = process.env["CVR_PASSWORD"];
+  if (!user || !pass || !/^\d{8}$/.test(cvr)) return null;
+  try {
+    const res = await fetch(CVR_VIRKSOMHED_URL, {
+      method: "POST", headers: { Authorization: `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ _source: ["Vrvirksomhed.virksomhedMetadata.nyesteNavn.navn"], query: { term: { "Vrvirksomhed.cvrNummer": Number(cvr) } }, size: 1 }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return null;
+    return ((await res.json()) as any)?.hits?.hits?.[0]?._source?.Vrvirksomhed?.virksomhedMetadata?.nyesteNavn?.navn ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const uloesteSignaler = (sb: any, idag: string) =>
+  sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("kilde", "nyhed").eq("vurdering", "god").is("cvr", null).is("company_id", null).is("behandlet_at", null)
+    .gte("oprettet_at", maanederFoer(idag, 12)).order("oprettet_at").order("id").limit(60);
+const aktiveSignaler = (sb: any, idag: string) =>
+  sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("kilde", "nyhed").eq("vurdering", "god").is("behandlet_at", null).is("vurderet_at", null)
+    .gte("oprettet_at", maanederFoer(idag, 37)).order("oprettet_at").order("id").limit(500);
+
+export function loesDb(nu: Date = new Date()): LoesDb {
+  const sb = supabaseAdmin as any;
+  const idag = danskDato(nu);
+  return {
+    ...soegeDb(nu),
+    async uloeste() { return (tjek<any[]>(await uloesteSignaler(sb, idag)) ?? []) as Signal[]; },
+    async aktive() { return (tjek<any[]>(await aktiveSignaler(sb, idag)) ?? []) as Signal[]; },
+    cvrNavn: cvrNavnOpslag,
+    async opdaterSignal(id, r) { tjek(await sb.from("salesbot_signal").update(r).eq("id", id)); },
+    handlMaaneder: () => hentHandlMaaneder(sb),
+  };
+}
+
+/** Kører jobbet, der løser uløste fund. Kaster aldrig. */
+export async function koerSalesbotLoes(jobId: string): Promise<{ status: string; besked: string | null }> {
+  try {
+    const r = await koerLoesJob(jobId, { db: loesDb(), fetch: (input, init) => fetch(input, init), apiKey: process.env["ANTHROPIC_API_KEY"], vent: (ms) => new Promise((ok) => setTimeout(ok, ms)) });
+    return { status: r.status, besked: r.besked ?? null };
+  } catch (e) {
+    console.error("[salesbot] behandling af fund fejlede", e instanceof Error ? e.name : "fejl");
+    return { status: "fejl", besked: "Uventet fejl under behandlingen af fundene" };
+  }
+}
+
+/** Hvad der er at behandle, og hvad det højst kan koste. Læses med den klient, der kalder. */
+export async function loesOverblik(sb: any, nu: Date): Promise<{ uloeste: number; kan_soeges: number; bekraeft: number; hoejst_usd: number | null }> {
+  const idag = danskDato(nu);
+  const [u, a, g, mdr] = await Promise.all([uloesteSignaler(sb, idag), aktiveSignaler(sb, idag), hentSoegeGrundlag(sb), hentHandlMaaneder(sb)]);
+  const uloeste = (tjek<any[]>(u) ?? []) as Signal[];
+  const kan = uloeste.filter((s) => kanIdentificeres(s, idag)).length;
+  const bekraeft = skalBekraeftes((tjek<any[]>(a) ?? []) as Signal[], idag, mdr).length;
+  const pris = g.agent ? g.priser[g.agent.model] : null;
+  return { uloeste: uloeste.length, kan_soeges: kan, bekraeft, hoejst_usd: g.agent && pris ? loesHoejstPris({ uloeste: kan, bekraeft }, g.agent, pris) : null };
+}
+
+/**
+ * Første trin efter nattens søgning: opretter ét job, når der er uløste fund eller planer at bekræfte. Natkørslen kræver
+ * hovedafbryder og tændt agent 1B og kører kun natten før en dansk arbejdsdag; knappen kræver kun hovedafbryderen.
+ */
+export async function planlaegLoes(i: { type: "nat" | "manuel"; bestiltAf?: string | null }): Promise<{ grund: string | null; jobId: string | null }> {
+  const sb = supabaseAdmin as any;
+  const nu = new Date();
+  const g = await hentSoegeGrundlag(sb);
+  if (!g.hovedAktiv) return { grund: "SalesBot er slukket", jobId: null };
+  if (i.type === "nat" && !g.agent?.aktiv) return { grund: "Agent 1B er slukket", jobId: null };
+  if (i.type === "nat" && !erArbejdsdag(danskDato(nu))) return { grund: "Der behandles kun natten før en arbejdsdag", jobId: null };
+  const o = await loesOverblik(sb, nu);
+  if (!o.uloeste && !o.bekraeft) {
+    // Intet kræver et kald – men dubletter samles alligevel uden omkostning.
+    const db = loesDb(nu);
+    for (const p of findSamlinger(await db.aktive())) {
+      await db.opdaterKilde(p.behold.id, samlKilder(p.behold, p.slet));
+      if (db.sletSignal) await db.sletSignal(p.slet.id);
+    }
+    return { grund: "Ingen uløste fund", jobId: null };
+  }
+  const r = tjek<any>(await sb.rpc("salesbot_loes_opret", { _type: i.type, _bestilt_af: i.bestiltAf ?? null, _plan: { uloeste: o.uloeste, bekraeft: o.bekraeft } })) ?? {};
+  if (r.fejl) return { grund: String(r.fejl), jobId: null };
+  return { grund: null, jobId: (r.id ?? null) as string | null };
 }

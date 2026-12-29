@@ -1,3 +1,10 @@
+## Aktuelt: SalesBot løser selv og afleverer
+- [x] Sikkert match (kunde først, adresse), bottens egen CVR-søgning i 3 nætter, samling af kilder, tidspunkter, 9-måneders-regel og Hold øje.
+- [x] Aflevering pr. distriktsliste og til kundens ansvarlige via ny planlagt kørsel (hverdage ca. kl. 07); kontakten "Aflever direkte til sælgerne" er slukket, og beslutningen vises som "Ville have sendt …".
+- [x] Facit-test med de gemte fund fra 29/12; dubletter slået sammen; ejendomswatch.dk ude, byensejendom.dk inde.
+- [x] Rollback-afprøvning: emne, ny virksomhed, kunde, pause hos bureauet, dobbelt kørsel, slukket kontakt, sælger/bureau afvist; rækketal uændrede bagefter.
+- [ ] Senere opgave: forsidens boks og kundekortet. Ikke afprøvet: rigtige kald til Claude (CVR fra hjemmeside, bekræft plan).
+
 ## Aktuelt: Nyt design og ny menu til Godkend emner
 - [x] SalesBot som menugruppe (Godkend emner, Søgning og regler, Agenter og forbrug) på computer og under Mere; tal på punktet og på gruppen, når den er lukket.
 - [x] Godkend emner: søgelinje, fanerne Klar til dig/Kommer senere/Hold øje, ét kort pr. emne, Vælg flere, gamle links; ny side Søgning og regler med fire faner. Kun visning.

@@ -83,7 +83,7 @@ export const hentSalesbot = createServerFn({ method: "GET" })
     await kraevAdmin(sb, context.userId);
     await rydKoe(sb);
     const [ind, profil, agenter, oversigt, job, modeller] = await Promise.all([
-      sb.from("salesbot_indstillinger").select("aktiv, maanedsloft_usd, max_emner_pr_doegn, liste_id, stop_aarsag").maybeSingle(),
+      sb.from("salesbot_indstillinger").select("aktiv, maanedsloft_usd, max_emner_pr_doegn, liste_id, stop_aarsag, aflever_direkte, handl_maaneder").maybeSingle(),
       sb.from("salesbot_profil").select("id, firma, maalgruppe, roller, budskaber, maa_ikke_loves, tone, naeste_skridt, afsender").eq("aktiv", true).maybeSingle(),
       sb.from("salesbot_agenter").select("kode, navn, instruks, model, max_soegninger, max_hentninger, max_tokens, aktiv, max_soegninger_nat").order("kode"),
       sb.rpc("salesbot_oversigt"),
@@ -123,6 +123,8 @@ export const hentSalesbot = createServerFn({ method: "GET" })
         liste_id: (ind.data?.liste_id ?? null) as string | null,
         liste_navn: listeNavn,
         stop_aarsag: (ind.data?.stop_aarsag ?? null) as string | null,
+        aflever_direkte: !!ind.data?.aflever_direkte,
+        handl_maaneder: Number(ind.data?.handl_maaneder ?? 9),
       },
       noegle_findes: !!process.env["ANTHROPIC_API_KEY"],
       profil: (profil.data ?? null) as null | {
@@ -178,6 +180,8 @@ export const gemSalesbotIndstillinger = createServerFn({ method: "POST" })
         aktiv: z.boolean().optional(),
         maanedsloft_usd: z.number().min(0).max(10000).optional(),
         max_emner_pr_doegn: z.number().int().min(0).max(1000).optional(),
+        aflever_direkte: z.boolean().optional(),
+        handl_maaneder: z.number().int().min(1).max(24).optional(),
       })
       .parse(i),
   )

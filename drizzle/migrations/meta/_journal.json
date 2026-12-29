@@ -1464,6 +1464,20 @@
       "when": 1798569116437,
       "tag": "0208_salesbot_1b_natpris_vagt",
       "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1798573132434,
+      "tag": "0209_salesbot_loes_og_aflever",
+      "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1798574371430,
+      "tag": "0210_salesbot_distriktsliste_ved_brug",
+      "breakpoints": true
     }
   ]
 }

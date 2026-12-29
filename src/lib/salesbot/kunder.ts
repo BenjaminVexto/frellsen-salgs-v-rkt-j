@@ -55,18 +55,19 @@ export function kundeBesked(navn: string, s: Pick<Signal, "type" | "tekst">): st
 }
 
 /** Hører signalet til under Kunder på vej i dag? Kun stærke fund om stedet, mærket som kundefund, som ingen har taget stilling til. */
-export function erKundePaaVej(s: Signal, idag: string): boolean {
-  return s.kilde === "nyhed" && s.data?.["kunde"] === true && !s.behandling && STED_TYPER.includes(s.type) && signalStyrke(s, idag) === "staerk";
+export function erKundePaaVej(s: Signal, idag: string, mdr?: number): boolean {
+  return s.kilde === "nyhed" && s.data?.["kunde"] === true && !s.behandling && STED_TYPER.includes(s.type) && signalStyrke(s, idag, mdr) === "staerk";
 }
 
 export function bygKunderPaaVej(i: {
   signaler: Signal[]; konti: KundeKonto[]; idag: string;
   /** KAM for en konto (samme regel som på kundekortet), eller null. */
   kam: (k: KundeKonto) => { id: string; navn: string; aktiv: boolean } | null;
+  handlMaaneder?: number;
 }): KundePaaVej[] {
   const ud: KundePaaVej[] = [];
   for (const s of i.signaler) {
-    if (!erKundePaaVej(s, i.idag)) continue;
+    if (!erKundePaaVej(s, i.idag, i.handlMaaneder)) continue;
     // Kundestatus tjekkes igen ved læsning: kun konti, der stadig er kunder, og som må kontaktes.
     const konti = i.konti.filter((k) => !k.ikke_kontakt && ((s.cvr && k.cvr === s.cvr) || (!!s.company_id && k.id === s.company_id)));
     const valgt = vaelgKonto(konti, s.data?.["by"]);
@@ -79,7 +80,7 @@ export function bygKunderPaaVej(i: {
     const navn = s.navn?.trim() || valgt.navn;
     ud.push({
       signal_id: s.id, navn, tekst: s.tekst, tidspunkt: tidspunktTekst(s), kilde_url: s.kilde_url, kilde_dato: s.kilde_dato,
-      maerker: [...(vist.some((k) => k.udbud) ? ["Udbud"] : []), ...(tjekPlan(s, i.idag) ? [TJEK_PLAN_TEKST] : [])],
+      maerker: [...(vist.some((k) => k.udbud) ? ["Udbud"] : []), ...(tjekPlan(s, i.idag, i.handlMaaneder) ? [TJEK_PLAN_TEKST] : [])],
       konti: vist, foreslaaet: valgt.id, besked: kundeBesked(navn, s), fundet_at: s.oprettet_at,
     });
   }

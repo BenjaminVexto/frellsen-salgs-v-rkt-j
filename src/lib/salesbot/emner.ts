@@ -165,7 +165,11 @@ export type Relevans = { relevant: true; maerker: string[] } | { relevant: false
  * En tidligere kunde er kun relevant med et stærkt signal (o.staerkt); nuværende kunder, "ønsker ikke kontakt" og
  * spærrede er altid ude.
  */
-export function relevans(k: Kandidat, regler: Brancheregel[], afvisninger: Afvisning[], o: { idag: string; harSignal: boolean; staerkt?: boolean }): Relevans {
+export function relevans(
+  k: Kandidat, regler: Brancheregel[], afvisninger: Afvisning[],
+  /** kildeAnsatte = antal medarbejdere, som kilden selv oplyser (kun når det står dér). */
+  o: { idag: string; harSignal: boolean; staerkt?: boolean; kildeAnsatte?: number | null },
+): Relevans {
   const fast = fastFrafald(k);
   if (fast) return { relevant: false, aarsag: fast };
   // Tidligere kunde: kun med et stærkt signal. Middelsignaler – også to – og vækst fra CVR er aldrig nok.
@@ -173,9 +177,13 @@ export function relevans(k: Kandidat, regler: Brancheregel[], afvisninger: Afvis
   if (erAfvist(k, afvisninger, o.idag)) return { relevant: false, aarsag: "afvist" };
   const traef = regelTraeffer(k, regler);
   if (traef.some((r) => r.handling === "fravaelg")) return { relevant: false, aarsag: "branche" };
-  if (k.ansatte == null) {
+  // Oplyser kilden antal medarbejdere, bruges det tal. Ellers må "under 25" i CVR ikke kassere et stærkt signal:
+  // CVR tæller fx ikke partnere, og tallet kan gælde en anden adresse.
+  if (o.kildeAnsatte != null) {
+    if (o.kildeAnsatte < MIN_ANSATTE) return { relevant: false, aarsag: "under_25" };
+  } else if (k.ansatte == null) {
     if (!o.harSignal) return { relevant: false, aarsag: "ukendt_ansatte" };
-  } else if (k.ansatte < MIN_ANSATTE) return { relevant: false, aarsag: "under_25" };
+  } else if (k.ansatte < MIN_ANSATTE && o.staerkt !== true) return { relevant: false, aarsag: "under_25" };
   if (!k.distrikt_id) return { relevant: false, aarsag: "uden_distrikt" };
   return { relevant: true, maerker: [...new Set(traef.filter((r) => r.handling === "marker").map((r) => (r.maerke ?? "").trim()).filter(Boolean))] };
 }

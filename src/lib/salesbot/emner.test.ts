@@ -131,10 +131,12 @@ describe("Filteret (agent 1A): hvem er relevant", () => {
 });
 
 describe("Signaler: styrken beregnes i kode", () => {
-  it("kommende flytning er stærk – med dato i fremtiden eller tydeligt planlagt uden dato", () => {
+  it("kommende flytning er stærk med indflytning inden for 9 måneder – uden kendt tidspunkt holdes der øje", () => {
     expect(signalStyrke(sig({ haendelse_dato: "2027-03-01" }), IDAG)).toBe("staerk");
-    expect(signalStyrke(sig({ planlagt: true }), IDAG)).toBe("staerk");
-    expect(signalStyrke(sig({ type: "ny_afdeling", planlagt: true }), IDAG)).toBe("staerk");
+    expect(signalStyrke(sig({ haendelse_dato: "2027-11-01" }), IDAG)).toBe("senere"); // mere end 9 måneder ude
+    expect(signalStyrke(sig({ haendelse_dato: "2027-11-01" }), IDAG, 12)).toBe("staerk"); // grænsen er en indstilling
+    expect(signalStyrke(sig({ planlagt: true }), IDAG)).toBe("middel");
+    expect(signalStyrke(sig({ type: "ny_afdeling", planlagt: true }), IDAG)).toBe("middel");
     expect(signalStyrke(sig({ planlagt: null }), IDAG)).toBe("intet"); // hverken dato eller planlagt: ukendt
   });
   it("sket for 1 måned siden er middel, for 3 måneder siden er intet – datoen går forud for 'planlagt'", () => {
@@ -149,7 +151,7 @@ describe("Signaler: styrken beregnes i kode", () => {
     expect(signalStyrke(sig({ type: "nyt_domicil", haendelse_dato: "2027-06-01", kilde_dato: "2025-11-01" }), IDAG)).toBe("middel"); // ældre kilde, tjek status
     // Kendes tidspunktet slet ikke, skal kilden være under 6 måneder gammel – også ved byggeri.
     expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-05-01" }), IDAG)).toBe("intet");
-    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-09-01" }), IDAG)).toBe("staerk");
+    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-09-01" }), IDAG)).toBe("middel"); // tidspunkt ukendt: hold øje
     expect(signalStyrke(sig({ type: "nyt_domicil", haendelse_dato: "2026-12-01", kilde_dato: "2026-05-01" }), IDAG)).toBe("intet"); // færdigt byggeri: 6 måneder
     expect(signalStyrke(sig({ planlagt: true, kilde_dato: null }), IDAG)).toBe("middel"); // dato ukendt: højst middel
   });
@@ -176,19 +178,22 @@ describe("Signaler: styrken beregnes i kode", () => {
     expect(emneKlasse([flyttet, nyAfdeling], IDAG).klasse).toBe("B"); // begge handler om stedet
     expect(emneKlasse([vaekst, sig({ type: "vaekst", data: { fra: 40, til: 70 } })], IDAG).klasse).toBe("B");
     expect(emneKlasse([flyttet, vaekst], IDAG).klasse).toBe("A");
-    expect(emneKlasse([sig({ planlagt: true })], IDAG).klasse).toBe("A");
+    expect(emneKlasse([sig({ haendelse_dato: "2027-03-01" })], IDAG).klasse).toBe("A");
+    // Flytter på et ukendt tidspunkt: der holdes øje – men sammen med vækst er der to forskellige grunde.
+    expect(emneKlasse([sig({ planlagt: true })], IDAG).klasse).toBe("B");
+    expect(emneKlasse([sig({ planlagt: true }), vaekst], IDAG).klasse).toBe("A");
     expect(emneKlasse([sig({ type: "jubilaeum" })], IDAG).klasse).toBeNull();
   });
   it("grunden er én almindelig sætning, og to forskellige slags nævnes begge", () => {
     expect(grundTekst([sig({ tekst: "Flytter til nyt domicil i 2027." })])).toBe("Flytter til nyt domicil i 2027.");
     expect(grundTekst([sig({ tekst: "Flyttet til ny adresse" }), sig({ type: "vaekst", tekst: "Vokset fra 40 til 62 ansatte på et år" })]))
-      .toBe("Flyttet til ny adresse. Desuden: vokset fra 40 til 62 ansatte på et år.");
+      .toBe("Vokset fra 40 til 62 ansatte på et år og flyttet til ny adresse.");
   });
   it("signaler, der kun kender CVR-nummeret, lægges på virksomhedens adresse – uden CVR giver de intet emne", () => {
     const emner = samlEmner([
       sig({ p_nummer: "pa", cvr: "c1", haendelse_dato: "2026-12-01", planlagt: false }),
       sig({ p_nummer: null, cvr: "c1", type: "opkoeb" }),
-      sig({ p_nummer: null, cvr: "c2", planlagt: true }),
+      sig({ p_nummer: null, cvr: "c2", haendelse_dato: "2027-03-01" }),
       sig({ p_nummer: null, cvr: null, planlagt: true }),
     ], IDAG);
     expect(emner.map((e) => [e.p, e.cvr, e.klasse])).toEqual(expect.arrayContaining([["pa", "c1", "A"], [null, "c2", "A"]]));
@@ -230,13 +235,13 @@ describe("Signaler fra CVR", () => {
 describe("Oplagte emner: den løbende liste", () => {
   const A = k({ p: "pa", cvr: "ca", navn: "Alfa" });
   const B = k({ p: "pb", cvr: "cb", navn: "Beta" });
-  const sA = sig({ p_nummer: "pa", cvr: "ca", planlagt: true, oprettet_at: "2026-12-10T08:00:00Z" });
+  const sA = sig({ p_nummer: "pa", cvr: "ca", haendelse_dato: "2027-03-01", oprettet_at: "2026-12-10T08:00:00Z" });
   const sB = sig({ p_nummer: "pb", cvr: "cb", type: "opkoeb", oprettet_at: "2026-12-20T08:00:00Z" });
   const byg = (o: { penheder?: Kandidat[]; signaler?: Signal[]; beslutninger?: Beslutning[] } = {}) =>
     bygOplagte({ signaler: o.signaler ?? [sA, sB], penheder: o.penheder ?? [A, B], regler: REGLER, beslutninger: o.beslutninger ?? [], idag: IDAG });
 
   it("A-emner under Oplagte og B-emner under Næsten – uden loft og med nyeste først", () => {
-    const mange = Array.from({ length: 30 }, (_, i) => ({ k: k({ p: `m${i}`, cvr: `mc${i}` }), s: sig({ p_nummer: `m${i}`, cvr: `mc${i}`, planlagt: true, oprettet_at: `2026-12-${String(i % 28 + 1).padStart(2, "0")}T08:00:00Z` }) }));
+    const mange = Array.from({ length: 30 }, (_, i) => ({ k: k({ p: `m${i}`, cvr: `mc${i}` }), s: sig({ p_nummer: `m${i}`, cvr: `mc${i}`, haendelse_dato: "2027-03-01", oprettet_at: `2026-12-${String(i % 28 + 1).padStart(2, "0")}T08:00:00Z` }) }));
     const l = byg({ penheder: mange.map((m) => m.k), signaler: mange.map((m) => m.s) });
     expect(l.a).toHaveLength(30);
     expect(l.a.map((e) => e.nyeste)).toEqual([...l.a.map((e) => e.nyeste)].sort().reverse());
@@ -244,10 +249,11 @@ describe("Oplagte emner: den løbende liste", () => {
     expect(to.a.map((e) => e.navn)).toEqual(["Alfa"]);
     expect(to.b.map((e) => e.navn)).toEqual(["Beta"]);
   });
-  it("filteret fjerner og tæller: kunde, fravalgt branche og fjernet tidligere", () => {
+  it("filteret fjerner og tæller fravalgt branche og fjernet tidligere – en nuværende kunde holdes der øje med og kan aldrig godkendes", () => {
     const l = byg({ penheder: [{ ...A, frafald: "kunde" }, { ...B, branche: "551010" }] });
-    expect(l.a).toEqual([]); expect(l.b).toEqual([]);
-    expect(l.frafald).toEqual({ kunde: 1, branche: 1 });
+    expect(l.a).toEqual([]);
+    expect(l.b.map((e) => [e.navn, e.klasse, e.maerker])).toEqual([["Alfa", "B", ["Nuværende kunde"]]]);
+    expect(l.frafald).toEqual({ branche: 1 });
     expect(byg({ beslutninger: [{ p: "pa", cvr: "ca", status: "afvist", aarsag: "ikke_nu", at: "2026-12-01T08:00:00Z" }] }).frafald).toEqual({ afvist: 1 });
   });
   it("et godkendt emne vises ikke igen, før der kommer et nyt signal", () => {

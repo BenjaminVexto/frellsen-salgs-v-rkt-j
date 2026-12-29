@@ -162,6 +162,7 @@ export function EmneKort(p: KortProps) {
               {uklar && <>
                 <dt className="text-muted-foreground">Mulige virksomheder</dt>
                 <dd className="break-words">{uklar.forslag.length ? uklar.forslag.map((f) => `${f.navn}${f.by ? `, ${f.by}` : ""} (CVR ${f.cvr})`).join(" · ") : "Ingen forslag – skriv CVR-nummeret under Vælg virksomhed"}</dd>
+                {uklar.proevet?.length ? (<><dt className="text-muted-foreground">SalesBot har prøvet</dt><dd className="break-words">{uklar.proevet.join(" · ")}</dd></>) : null}
                 <dt className="text-muted-foreground">Fundet</dt><dd>{dag(uklar.oprettet_at)}</dd>
               </>}
             </dl>

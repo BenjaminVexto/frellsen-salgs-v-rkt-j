@@ -2,9 +2,11 @@
  * Signaler = grunde til at ringe. De kommer fra CVR (beregnet her i koden) eller fra nyheder (agent 1B).
  * Styrken beregnes ALTID her og gemmes aldrig: en model må levere type, dato og kilde, men aldrig styrken.
  *
- * Stærkt: flytning, nyt domicil, ombygning, ny afdeling eller sammenlægning, som IKKE er sket endnu.
- * Senere: samme som stærkt, men mere end 12 måneder ude (for en periode gælder periodens start).
- * Middel: stærk vækst, ny ansvarlig, opkøb/fusion, eller flyttet/åbnet inden for de seneste 2 måneder.
+ * Stærkt ("handl nu"): flytning, nyt domicil, ombygning, ny afdeling eller sammenlægning med indflytning inden for
+ *         de næste 9 måneder (indstilling). For en periode gælder periodens start; kun et årstal regnes som 1. juli.
+ * Senere: samme som stærkt, men længere ude.
+ * Middel: kommende ændring af stedet uden kendt tidspunkt, stærk vækst, ny ansvarlig, opkøb/fusion, eller
+ *         flyttet/åbnet inden for de seneste 2 måneder.
  * Intet:  flyttet for mere end 2 måneder siden, størrelse alene, jubilæum, pris, regnskab, støj og for gamle kilder.
  * A = ét stærkt eller to FORSKELLIGE slags middel. B = ét middel.
  */
@@ -70,34 +72,66 @@ export const udenKildedato = (s: Pick<Signal, "kilde_dato">): boolean => !s.kild
  * eller "2027-H1" (halvåret). Alt andet er ikke en periode.
  */
 export function periodeGraenser(v: unknown): { start: string; slut: string } | null {
-  const m = typeof v === "string" ? v.trim().match(/^(20\d{2})(?:-(0[1-9]|1[0-2])|-[Kk]([1-4])|-[Hh]([12]))?$/) : null;
+  const m = typeof v === "string" ? v.trim().match(/^(20\d{2})(?:-(0[1-9]|1[0-2])|-[Kk]([1-4])|-[Hh]([12])|-(MEDIO|medio))?$/) : null;
   if (!m) return null;
   const aar = Number(m[1]);
-  const [fra, til] = m[2] ? [Number(m[2]), Number(m[2])] : m[3] ? [Number(m[3]) * 3 - 2, Number(m[3]) * 3] : m[4] ? [Number(m[4]) * 6 - 5, Number(m[4]) * 6] : [1, 12];
+  // "MEDIO" = midt på året: 2. til 3. kvartal.
+  const [fra, til] = m[2] ? [Number(m[2]), Number(m[2])] : m[3] ? [Number(m[3]) * 3 - 2, Number(m[3]) * 3] : m[4] ? [Number(m[4]) * 6 - 5, Number(m[4]) * 6] : m[5] ? [4, 9] : [1, 12];
   return { start: ymd(new Date(Date.UTC(aar, fra - 1, 1))), slut: ymd(new Date(Date.UTC(aar, til, 0))) };
 }
 export const periodeSlut = (v: unknown): string | null => periodeGraenser(v)?.slut ?? null;
 export const periodeStart = (v: unknown): string | null => periodeGraenser(v)?.start ?? null;
+
+/** Ord for en del af året → perioden: primo/begyndelsen = K1, foråret = K2, medio = K2–K3, efteråret/ultimo/slut/udgangen = K4. */
+const AARSDELE: [RegExp, string][] = [
+  [/\b(primo|begyndelsen af|starten af|først på året|tidligt i)\b/, "K1"], [/\b(foråret|forår)\b/, "K2"], [/\b(medio|midten af|sommeren)\b/, "MEDIO"],
+  [/\b(efteråret|efterår|ultimo|slutningen af|slut|udgangen af|årsskiftet|sidst på året|julen)\b/, "K4"],
+  [/\b(første|1\.) halv(år|del)/, "H1"], [/\b(andet|anden|2\.) halv(år|del)/, "H2"],
+  [/\b(første|1\.) kvartal/, "K1"], [/\b(andet|2\.) kvartal/, "K2"], [/\b(tredje|3\.) kvartal/, "K3"], [/\b(fjerde|4\.) kvartal/, "K4"],
+];
+/**
+ * Er perioden kun et årstal, men sætningen fra kilden siger hvilken del af året ("i slutningen af 2027"), bruges den del.
+ * Ordet skal stå lige før netop det årstal; ellers er perioden uændret.
+ */
+export function forfinPeriode(periode: unknown, tekst: unknown): string | null {
+  const p = typeof periode === "string" && periodeGraenser(periode) ? periode.trim().toUpperCase() : null;
+  if (!p || p.length !== 4 || typeof tekst !== "string") return p;
+  const t = tekst.toLowerCase();
+  const i = t.indexOf(p);
+  if (i < 0) return p;
+  const foer = t.slice(Math.max(0, i - 40), i);
+  for (const [r, del] of AARSDELE) if (r.test(foer)) return `${p}-${del}`;
+  return p;
+}
+type Tid = Pick<Signal, "haendelse_dato" | "data"> & Partial<Pick<Signal, "tekst">>;
+/** Perioden, som koden regner med: den oplyste, forfinet med sætningen fra kilden, når perioden kun er et årstal. */
+export const signalPeriode = (s: Tid): string | null => forfinPeriode(s.data?.["periode"], s.tekst);
 /** Hvornår det sker ifølge kilden: den præcise dato, ellers slutningen af den oplyste periode (er det sket endnu?). */
-const oplystDato = (s: Pick<Signal, "haendelse_dato" | "data">): string | null => s.haendelse_dato ?? periodeSlut(s.data?.["periode"]);
-/** … og begyndelsen af perioden: den afgør, om hændelsen ligger inden for de næste 12 måneder. */
-const oplystStart = (s: Pick<Signal, "haendelse_dato" | "data">): string | null => s.haendelse_dato ?? periodeStart(s.data?.["periode"]);
+const oplystDato = (s: Tid): string | null => s.haendelse_dato ?? periodeSlut(signalPeriode(s));
+/** … og tidspunktet, der afgør, om der skal handles nu: periodens start – men kun et årstal regnes som 1. juli. */
+export const oplystStart = (s: Tid): string | null => {
+  if (s.haendelse_dato) return s.haendelse_dato;
+  const p = signalPeriode(s);
+  return p && p.length === 4 ? `${p}-07-01` : periodeStart(p);
+};
 
 const MD = ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"];
 /** Det forventede tidspunkt i almindelige ord: "1. marts 2027", "marts 2027", "4. kvartal 2027", "1. halvår 2027" eller "2027". */
-export function tidspunktTekst(s: Pick<Signal, "haendelse_dato" | "data">): string | null {
+export function tidspunktTekst(s: Tid): string | null {
   if (s.haendelse_dato) return `${Number(s.haendelse_dato.slice(8, 10))}. ${MD[Number(s.haendelse_dato.slice(5, 7)) - 1] ?? ""} ${s.haendelse_dato.slice(0, 4)}`;
-  const p = typeof s.data?.["periode"] === "string" ? (s.data["periode"] as string).trim().toUpperCase() : "";
+  const p = signalPeriode(s) ?? "";
   if (!periodeGraenser(p)) return null;
   const aar = p.slice(0, 4);
   if (p.length === 4) return aar;
+  if (p.endsWith("MEDIO")) return `midt i ${aar}`;
   if (p[5] === "K") return `${p[6]}. kvartal ${aar}`;
   if (p[5] === "H") return `${p[6]}. halvår ${aar}`;
   return `${MD[Number(p.slice(5, 7)) - 1] ?? ""} ${aar}`;
 }
 
-/** Hvor mange måneder frem en kommende hændelse må ligge for at være en grund til at ringe nu. */
-export const SENERE_MAANEDER = 12;
+/** Hvor mange måneder før indflytningen der skal handles (standard; kan rettes i indstillingerne). */
+export const HANDL_MAANEDER = 9;
+export const SENERE_MAANEDER = HANDL_MAANEDER;
 /** Dagen, signalet blev fundet. */
 const fundetDato = (s: Pick<Signal, "oprettet_at">, idag: string): string => {
   const d = (s.oprettet_at ?? "").slice(0, 10);
@@ -107,16 +141,19 @@ const fundetDato = (s: Pick<Signal, "oprettet_at">, idag: string): string => {
  * Lå hændelsen mere end 12 måneder ude, da signalet blev fundet ("Kommer senere")? Så måles kildens alder fra den dag,
  * signalet blev fundet – det kasseres ikke, fordi kilden bliver ældre, mens der ventes.
  */
-export function varSenere(s: Pick<Signal, "type" | "haendelse_dato" | "data" | "oprettet_at">, idag: string): boolean {
+type MedTid = Pick<Signal, "type" | "haendelse_dato" | "data" | "oprettet_at"> & Partial<Pick<Signal, "tekst">>;
+export function varSenere(s: MedTid, idag: string, mdr = HANDL_MAANEDER): boolean {
   const start = oplystStart(s);
-  return STED_TYPER.includes(s.type) && !!start && start > maanederEfter(fundetDato(s, idag), SENERE_MAANEDER);
+  return STED_TYPER.includes(s.type) && !!start && start > maanederEfter(fundetDato(s, idag), mdr);
 }
-const alderFra = (s: Pick<Signal, "type" | "haendelse_dato" | "data" | "oprettet_at">, idag: string): string => (varSenere(s, idag) ? fundetDato(s, idag) : idag);
+const alderFra = (s: MedTid, idag: string, mdr = HANDL_MAANEDER): string => (varSenere(s, idag, mdr) ? fundetDato(s, idag) : idag);
 /** Et signal, der har ligget under "Kommer senere" og nu er inden for 12 måneder: planen kan være ændret i mellemtiden. */
-export function tjekPlan(s: Pick<Signal, "type" | "haendelse_dato" | "data" | "oprettet_at">, idag: string): boolean {
+export function tjekPlan(s: MedTid, idag: string, mdr = HANDL_MAANEDER): boolean {
   const start = oplystStart(s);
   const slut = oplystDato(s);
-  return varSenere(s, idag) && !!start && start <= maanederEfter(idag, SENERE_MAANEDER) && !!slut && slut > idag;
+  // Har koden siden bekræftet planen med en ny søgning, er mærket ikke nødvendigt.
+  if (typeof s.data?.["plan_bekraeftet"] === "string") return false;
+  return varSenere(s, idag, mdr) && !!start && start <= maanederEfter(idag, mdr) && !!slut && slut > idag;
 }
 export const TJEK_PLAN_TEKST = "Tjek, at planen stadig holder";
 
@@ -124,30 +161,40 @@ export const TJEK_PLAN_TEKST = "Tjek, at planen stadig holder";
  * "Ældre kilde, tjek status": kilden er ældre end grænsen, men byggeriet oplyses færdigt i fremtiden (dato eller
  * periode fra kilden – aldrig blot "planlagt"). Fundet kasseres ikke, men tæller højst som middel og kan aldrig give A.
  */
-export function aeldreKilde(s: Pick<Signal, "type" | "kilde_dato" | "haendelse_dato" | "data"> & Partial<Pick<Signal, "oprettet_at">>, idag: string): boolean {
+export function aeldreKilde(s: Pick<Signal, "type" | "kilde_dato" | "haendelse_dato" | "data"> & Partial<Pick<Signal, "oprettet_at" | "tekst">>, idag: string): boolean {
   const d = oplystDato(s);
   const fra = s.oprettet_at ? alderFra({ ...s, oprettet_at: s.oprettet_at }, idag) : idag;
   return BYGGERI.includes(s.type) && !!s.kilde_dato && s.kilde_dato < maanederFoer(fra, 12) && !!d && d > idag;
 }
 export const AELDRE_KILDE_TEKST = "Ældre kilde, tjek status";
 
-/** To hændelser om stedet med forskellig ny adresse (postnummer, ellers by) er to hændelser – ikke en dublet. */
+const STED_STOP = new Set(["på", "i", "ved", "og", "den", "det", "nye", "ny", "nyt", "havn", "by", "kommune", "danmark"]);
+/** Ordene i et stednavn uden tal, småord og bydelsbogstaver: "Københavns Nordhavn" → københavn, nordhavn. */
+export function stedOrd(v: unknown): string[] {
+  return String(v ?? "").toLowerCase().replace(/aa/g, "å").split(/[^a-zæøåäöüé]+/).map((o) => o.replace(/s$/, "")).filter((o) => o.length >= 4 && !STED_STOP.has(o));
+}
+/**
+ * To hændelser om stedet er forskellige, når begge har en konkret gadeadresse (vej og nummer), og de er forskellige –
+ * eller når de nye steder tydeligt er forskellige kommuner. "Brøndby" og "Brøndby Sportsby" er samme sted, og det er
+ * "Nordhavn, København" og "Københavns Nordhavn" også. Kender kun den ene det nye sted, er det samme hændelse.
+ */
 export function forskelligNyAdresse(a: Record<string, unknown> | null | undefined, b: Record<string, unknown> | null | undefined): boolean {
-  const pz = (d: Record<string, unknown> | null | undefined) => (typeof d?.["ny_postnr"] === "string" && /^\d{4}$/.test(d["ny_postnr"] as string) ? (d["ny_postnr"] as string) : null);
-  const by = (d: Record<string, unknown> | null | undefined) => String(d?.["ny_by"] ?? "").toLowerCase().replace(/\./g, "").replace(/aa/g, "å").replace(/\s+(k|v|ø|n|s|c|m|nv|sv|sø|nø|j)$/i, "").replace(/\s+/g, " ").trim() || null;
-  // To fulde nye gadeadresser i samme by er også forskellige hændelser. Et rent bynavn er ikke en gadeadresse.
   const gade = (d: Record<string, unknown> | null | undefined) => {
-    const t = String(d?.["ny_adresse"] ?? "").toLowerCase().replace(/\s+/g, " ").trim();
-    return /\d/.test(t) && !/^\d{4}\s+[^\d]+$/.test(t) ? t.replace(/[,.]/g, "").trim() : null;
+    const m = String(d?.["ny_adresse"] ?? "").toLowerCase().replace(/\s+/g, " ").match(/([a-zæøåäöüé .'-]{3,}?)\s+(\d{1,3})\s?([a-z])?(?=$|[\s,])/);
+    return m && !/^\d{4}$/.test(m[2] ?? "") ? `${(m[1] ?? "").replace(/[.'-]/g, "").trim()} ${m[2]}${m[3] ?? ""}` : null;
   };
   const [ga, gb] = [gade(a), gade(b)];
-  if (ga && gb && ga !== gb) return true;
-  const [pa, pb, ba, bb] = [pz(a), pz(b), by(a), by(b)];
-  if (pa && pb) return pa !== pb;
-  return !!ba && !!bb && ba !== bb;
+  if (ga && gb) return ga !== gb;
+  const ord = (d: Record<string, unknown> | null | undefined) => [...new Set([...stedOrd(d?.["ny_by"]), ...stedOrd(String(d?.["ny_adresse"] ?? "").replace(/\d+/g, " "))])];
+  const [oa, ob] = [ord(a), ord(b)];
+  if (oa.length && ob.length) return !oa.some((x) => ob.some((y) => x === y || x.startsWith(y) || y.startsWith(x)));
+  // Uden stednavne: postnumre i hver sin del af landet er tydeligt forskellige steder.
+  const pz = (d: Record<string, unknown> | null | undefined) => (typeof d?.["ny_postnr"] === "string" && /^\d{4}$/.test(d["ny_postnr"] as string) ? (d["ny_postnr"] as string) : null);
+  const [pa, pb] = [pz(a), pz(b)];
+  return !!pa && !!pb && pa.slice(0, 2) !== pb.slice(0, 2);
 }
 
-export function signalStyrke(s: Signal, idag: string): Styrke {
+export function signalStyrke(s: Signal, idag: string, mdr = HANDL_MAANEDER): Styrke {
   if (s.vurdering === "stoej") return "intet";
   const sted = STED_TYPER.includes(s.type);
   if (aeldreKilde(s, idag)) return "middel";
@@ -157,13 +204,15 @@ export function signalStyrke(s: Signal, idag: string): Styrke {
   // Kilden må højst være 6 måneder gammel – 12 ved byggeri med et oplyst tidspunkt, der ikke er nået. Kendes tidspunktet
   // slet ikke, gælder de 6 måneder altid. Uden dato på kilden kan alderen ikke kontrolleres: signalet tæller da højst som middel.
   const maks = kommende && !!d && BYGGERI.includes(s.type) ? 12 : 6;
-  if (s.kilde_dato && s.kilde_dato < maanederFoer(alderFra(s, idag), maks)) return "intet";
+  if (s.kilde_dato && s.kilde_dato < maanederFoer(alderFra(s, idag, mdr), maks)) return "intet";
   const loft = (st: Styrke): Styrke => (udenKildedato(s) && st === "staerk" ? "middel" : st);
   if (sted) {
     if (kommende) {
-      // Stærkt kun, når det sker inden for de næste 12 måneder; for en periode gælder periodens START.
+      // Handl nu: indflytning inden for de næste 9 måneder (indstilling). Længere ude: senere. Kendes tidspunktet ikke
+      // (fx kun byggestart), holdes der øje: det tæller som middel, til tidspunktet kendes.
       const start = oplystStart(s);
-      if (start && start > maanederEfter(idag, SENERE_MAANEDER)) return "senere";
+      if (!start) return "middel";
+      if (start > maanederEfter(idag, mdr)) return "senere";
       return loft("staerk");
     }
     return s.haendelse_dato && s.haendelse_dato >= maanederFoer(idag, 2) ? "middel" : "intet";
@@ -176,8 +225,8 @@ export function signalStyrke(s: Signal, idag: string): Styrke {
 }
 
 /** Klassen for et emne ud fra dets signaler, og de signaler der tæller (stærkeste og nyeste først). */
-export function emneKlasse(signaler: Signal[], idag: string): { klasse: EmneKlasse | null; taeller: Signal[]; staerk: boolean } {
-  const alle = signaler.map((s) => ({ s, styrke: signalStyrke(s, idag) }));
+export function emneKlasse(signaler: Signal[], idag: string, mdr = HANDL_MAANEDER): { klasse: EmneKlasse | null; taeller: Signal[]; staerk: boolean } {
+  const alle = signaler.map((s) => ({ s, styrke: signalStyrke(s, idag, mdr) }));
   const med = alle.filter((x) => x.styrke !== "intet" && x.styrke !== "senere");
   // Intet tæller i dag, men noget kommer senere: emnet står under "Kommer senere", til der er 12 måneder til.
   const senere = alle.filter((x) => x.styrke === "senere").map((x) => x.s);
@@ -208,7 +257,7 @@ export type SignalEmne = {
  * virksomhedens adresser med signal – eller danner ét emne for CVR-nummeret, når ingen adresse har et signal.
  * Signaler uden både CVR- og P-nummer er ikke fundet endnu og giver intet emne.
  */
-export function samlEmner(signaler: Signal[], idag: string): SignalEmne[] {
+export function samlEmner(signaler: Signal[], idag: string, mdr = HANDL_MAANEDER): SignalEmne[] {
   const prP = new Map<string, Signal[]>();
   const prCvr = new Map<string, Signal[]>();
   for (const s of signaler) {
@@ -227,21 +276,28 @@ export function samlEmner(signaler: Signal[], idag: string): SignalEmne[] {
   for (const [cvr, liste] of prCvr) if (!cvrMedP.has(cvr)) grupper.push({ p: null, cvr, liste });
   const ud: SignalEmne[] = [];
   for (const g of grupper) {
-    const { klasse, taeller, staerk } = emneKlasse(g.liste, idag);
+    const { klasse, taeller, staerk } = emneKlasse(g.liste, idag, mdr);
     if (!klasse) continue;
     ud.push({ p: g.p, cvr: g.cvr, klasse, staerk, signaler: taeller, nyeste: taeller.map((s) => s.oprettet_at).sort().at(-1) ?? "" });
   }
   return ud.sort((a, b) => b.nyeste.localeCompare(a.nyeste));
 }
 
-/** Grunden i én almindelig sætning: det stærkeste signal, og det andet når to forskellige slags tilsammen gør emnet oplagt. */
+/**
+ * Grunden i én almindelig sætning med alt, der er kendt om virksomheden: "Vokset fra 40 til 62 ansatte på et år og
+ * flytter til Kolding i maj 2027." Væksten nævnes først; samme slags nævnes kun én gang.
+ */
 export function grundTekst(taeller: Signal[]): string {
   const foerste = taeller[0];
   if (!foerste) return "";
   const rens = (t: string) => t.trim().replace(/[.\s]+$/, "");
-  // En anden slags grund – eller en anden flytning/afdeling i samme virksomhed med en anden ny adresse.
-  const anden = taeller.find((s) => signalGruppe(s.type) !== signalGruppe(foerste.type) || (s !== foerste && forskelligNyAdresse(s.data, foerste.data)));
-  return anden ? `${rens(foerste.tekst)}. Desuden: ${rens(anden.tekst).replace(/^./, (c) => c.toLowerCase())}.` : `${rens(foerste.tekst)}.`;
+  const dele: Signal[] = [];
+  for (const s of taeller) {
+    if (dele.some((d) => signalGruppe(d.type) === signalGruppe(s.type) && !forskelligNyAdresse(s.data, d.data))) continue;
+    dele.push(s);
+  }
+  dele.sort((x, y) => Number(y.type === "vaekst") - Number(x.type === "vaekst"));
+  return `${dele.map((s, n) => (n === 0 ? rens(s.tekst) : rens(s.tekst).replace(/^./, (c) => c.toLowerCase()))).join(" og ")}.`;
 }
 
 /* ---------- Signaler fra CVR (ingen model) ---------- */

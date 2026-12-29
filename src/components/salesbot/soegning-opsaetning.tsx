@@ -13,7 +13,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { gemKildegruppe, gemSoegeemne, gemSoegeomraade, sletSoegning, startNyhedssoegning } from "@/lib/nyheds-soegning.functions";
+import { behandlKendteFund, gemKildegruppe, gemSoegeemne, gemSoegeomraade, sletSoegning, startNyhedssoegning } from "@/lib/nyheds-soegning.functions";
 import { gemBrancheregel, hentCvrSignalerNu, hentOplagteEmner, saetEmneGenopfriskning, sletBrancheregel } from "@/lib/oplagte-emner.functions";
 import { SAMMENLIGN_MODELLER } from "@/lib/salesbot/typer";
 import { FUND_TYPE_TEKST, KOERSEL_TEKST, SOEG_FRAFALD_TEKST, TILSTAND_TEKST, erFundType, frafaldLinje, type DistriktLog, type FundLog, type KoerselLog } from "@/lib/salesbot/soegning";
@@ -145,6 +145,7 @@ function Koersel({ k }: { k: KoerselLog }) {
 /** Fanen Søgning: status, "Søg nu", "Sammenlign modeller" og loggen. */
 export function SoegningFane({ d }: { d: Data }) {
   const start = useServerFn(startNyhedssoegning);
+  const behandl = useServerFn(behandlKendteFund);
   const { travl, koer } = useKoer([SOEG_KEY]);
   const [dialog, setDialog] = useState<"soeg" | "sammenlign" | null>(null);
   const [distrikt, setDistrikt] = useState(d.distrikter[0]?.id ?? "");
@@ -164,7 +165,28 @@ export function SoegningFane({ d }: { d: Data }) {
         <div className="flex flex-wrap gap-2">
           <Button className={KNAP} disabled={travl || iGang || !d.hoved_aktiv} onClick={() => setDialog("soeg")}>Søg nu</Button>
           <Button variant="outline" className={KNAP} disabled={travl || iGang || !d.hoved_aktiv || modeller.length < 2} onClick={() => setDialog("sammenlign")}>Sammenlign modeller</Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" className={KNAP} disabled={travl || iGang || !d.hoved_aktiv}>Behandl kendte fund igen</Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Behandl kendte fund igen?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  De gemte fund gennemgås igen: virksomheden findes, dubletter samles, og tidspunkter vurderes på ny. Der laves ingen nye nyhedssøgninger, og intet afleveres til sælgerne.{" "}
+                  {d.loes.uloeste === 0 && d.loes.bekraeft === 0
+                    ? "Der er ingen uløste fund, så det koster ikke noget."
+                    : `${d.loes.kan_soeges} af ${d.loes.uloeste} uløste fund kan slås op på virksomhedens hjemmeside${d.loes.bekraeft ? `, og ${d.loes.bekraeft} planer bekræftes` : ""}. ${d.loes.hoejst_usd != null ? `Forventet pris: højst ${usd(d.loes.hoejst_usd)}.` : "Agentens model mangler en pris, så der kan ikke slås op."}`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Fortryd</AlertDialogCancel>
+                <AlertDialogAction onClick={() => void koer(async () => { await behandl({ data: { noegle: crypto.randomUUID() } }); return "Behandlingen er startet. Resultatet står på Godkend emner om lidt."; })}>Behandl</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
+        {d.loes.uloeste > 0 && <p className="text-muted-foreground">SalesBot arbejder selv på {d.loes.uloeste} fund, hvor virksomheden ikke er fundet endnu. Først efter 3 nætter uden held skal du vælge virksomheden.</p>}
       </Afsnit>
 
       <Afsnit titel="Log" hjaelp="De seneste søgninger, nyeste først. Fold en linje ud for at se, hvad der blev søgt på og fundet.">

@@ -1,5 +1,5 @@
 import { advarsler, ansatteTekst, fastFrafald, reklame, relevans, vaekstTaellerIkke, type Afvisning, type AfvisAarsag, type Brancheregel, type Kandidat, type Reklame } from "./emner";
-import { aeldreKilde, AELDRE_KILDE_TEKST, danskDag, grundTekst, samlEmner, tidspunktTekst, tjekPlan, TJEK_PLAN_TEKST, type EmneKlasse, type Signal } from "./signaler";
+import { aeldreKilde, AELDRE_KILDE_TEKST, danskDag, grundTekst, HANDL_MAANEDER, samlEmner, tidspunktTekst, tjekPlan, TJEK_PLAN_TEKST, type EmneKlasse, type Signal } from "./signaler";
 
 /**
  * Den løbende liste "Oplagte emner": signaler (hvem er klar) gennem filteret (hvem er relevant).
@@ -58,7 +58,15 @@ export function nytDistrikt(signaler: Signal[]): string | null {
   return null;
 }
 
-export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler: Brancheregel[]; beslutninger: Beslutning[]; idag: string; distrikter?: Record<string, DistriktInfo> }): OplagteListe {
+/** Antal medarbejdere ifølge kilden selv (det største tal, signalerne oplyser) – ellers null. */
+export function kildeAnsatte(signaler: Pick<Signal, "data">[]): number | null {
+  const tal = signaler.map((s) => Number(s.data?.["medarbejdere"])).filter((n) => Number.isFinite(n) && n > 0);
+  return tal.length ? Math.max(...tal) : null;
+}
+export const KUNDE_MAERKE = "Nuværende kunde";
+
+export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler: Brancheregel[]; beslutninger: Beslutning[]; idag: string; distrikter?: Record<string, DistriktInfo>; handlMaaneder?: number }): OplagteListe {
+  const mdr = i.handlMaaneder ?? HANDL_MAANEDER;
   const prP = new Map(i.penheder.map((k) => [k.p, k]));
   const prCvr = new Map<string, Kandidat[]>();
   for (const k of i.penheder) prCvr.set(k.cvr, [...(prCvr.get(k.cvr) ?? []), k]);
@@ -74,7 +82,7 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
     return !k || !vaekstTaellerIkke(k, i.regler);
   });
 
-  for (const e of samlEmner(signaler, i.idag)) {
+  for (const e of samlEmner(signaler, i.idag, mdr)) {
     // Kender signalet kun CVR-nummeret, bruges virksomhedens største adresse, der ikke falder fra i databasen.
     const k0 = e.p
       ? prP.get(e.p)
@@ -88,8 +96,14 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
     const seneste = i.beslutninger.filter((b) => b.p === k.p && (b.status === "godkendt" || b.aarsag === "stoej")).map((b) => b.at).sort().at(-1);
     if (seneste && !(e.nyeste > seneste)) continue;
     // "Kommer senere" er en stærk grund, der blot ligger længere ude: en tidligere kunde må gerne stå dér.
-    const r = relevans(k, i.regler, afvisninger, { idag: i.idag, harSignal: true, staerkt: e.staerk || e.klasse === "senere" });
-    if (!r.relevant) { tael(r.aarsag); continue; }
+    const r0 = relevans(k, i.regler, afvisninger, { idag: i.idag, harSignal: true, staerkt: e.staerk || e.klasse === "senere", kildeAnsatte: kildeAnsatte(e.signaler) });
+    // Nuværende og tidligere kunder kasseres ikke: de står under Hold øje (bottens hukommelse) og kan ikke godkendes dér.
+    // Stærke nyhedsfund om nuværende kunder vises i stedet under Kunder på vej.
+    const holdOeje = !r0.relevant && (r0.aarsag === "kunde" || (r0.aarsag === "tidligere_kunde" && k.tidligere === true));
+    if (!r0.relevant && !holdOeje) { tael(r0.aarsag); continue; }
+    if (holdOeje && r0.aarsag === "kunde" && e.klasse === "A" && e.signaler.some((s) => s.data?.["kunde"] === true)) continue;
+    const r: { maerker: string[] } = r0.relevant ? r0 : { maerker: r0.aarsag === "kunde" ? [KUNDE_MAERKE] : [] };
+    const klasse: EmneKlasse = holdOeje && e.klasse === "A" ? "B" : e.klasse;
     brugt.add(k.p);
     const aeldre = e.signaler.length > 0 && e.signaler.every((s) => aeldreKilde(s, i.idag));
     const foerste = e.signaler[0];
@@ -98,14 +112,14 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
       p: k.p, cvr: k.cvr, navn: k.navn, adresse: k.adresse, postnr: k.postnr, by: k.by,
       distrikt_id: k.distrikt_id ?? "", distrikt_navn: k.distrikt_navn ?? null,
       saelger_id: aktiv ? k.saelger : null, saelger_navn: k.saelger_navn ?? null, saelger_aktiv: aktiv,
-      ansatte_tekst: ansatteTekst(k), klasse: e.klasse, grund: `${grundTekst(e.signaler)}${aeldre ? ` ${AELDRE_KILDE_TEKST}.` : ""}`,
+      ansatte_tekst: ansatteTekst(k), klasse, grund: `${grundTekst(e.signaler)}${aeldre ? ` ${AELDRE_KILDE_TEKST}.` : ""}`,
       forventet: foerste ? tidspunktTekst(foerste) : null,
       kilde_url: foerste?.kilde_url ?? null, kilde_dato: foerste?.kilde_dato ?? null, nyeste: e.nyeste,
-      maerker: [...(e.signaler.some((s) => tjekPlan(s, i.idag)) ? [TJEK_PLAN_TEKST] : []), ...r.maerker, ...(e.signaler.some((s) => s.type === "vaekst" && s.data?.["cvr_tjekket"] === false) ? ["Vækst ikke tjekket mod virksomhedens øvrige adresser"] : [])],
+      maerker: [...(e.signaler.some((s) => tjekPlan(s, i.idag, mdr)) ? [TJEK_PLAN_TEKST] : []), ...r.maerker, ...(e.signaler.some((s) => s.type === "vaekst" && s.data?.["cvr_tjekket"] === false) ? ["Vækst ikke tjekket mod virksomhedens øvrige adresser"] : [])],
       advarsler: advarsler(k), reklame: reklame(k), ringeliste: k.ringeliste, signal_ids: e.signaler.map((s) => s.id),
       tidligere_kunde: k.tidligere === true, seneste_koeb: k.tidligere === true ? (k.seneste_koeb ?? null) : null,
     };
-    (e.klasse === "A" ? ud.a : e.klasse === "B" ? ud.b : ud.senere).push(emne);
+    (klasse === "A" ? ud.a : klasse === "B" ? ud.b : ud.senere).push(emne);
   }
   return ud;
 }

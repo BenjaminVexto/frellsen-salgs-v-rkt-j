@@ -131,11 +131,13 @@ function Hovedkort({ d }: { d: Data }) {
   const i = d.indstillinger;
   const [loft, setLoft] = useState(String(i.maanedsloft_usd));
   const [kvote, setKvote] = useState(String(i.max_emner_pr_doegn));
-  useEffect(() => { setLoft(String(i.maanedsloft_usd)); setKvote(String(i.max_emner_pr_doegn)); }, [i.maanedsloft_usd, i.max_emner_pr_doegn]);
+  const [mdr, setMdr] = useState(String(i.handl_maaneder));
+  useEffect(() => { setLoft(String(i.maanedsloft_usd)); setKvote(String(i.max_emner_pr_doegn)); setMdr(String(i.handl_maaneder)); }, [i.maanedsloft_usd, i.max_emner_pr_doegn, i.handl_maaneder]);
   const loftTal = Number(loft.replace(",", "."));
   const kvoteTal = Number(kvote);
-  const gyldig = Number.isFinite(loftTal) && loftTal >= 0 && Number.isInteger(kvoteTal) && kvoteTal >= 0;
-  const aendret = loftTal !== i.maanedsloft_usd || kvoteTal !== i.max_emner_pr_doegn;
+  const mdrTal = Number(mdr);
+  const gyldig = Number.isFinite(loftTal) && loftTal >= 0 && Number.isInteger(kvoteTal) && kvoteTal >= 0 && Number.isInteger(mdrTal) && mdrTal >= 1 && mdrTal <= 24;
+  const aendret = loftTal !== i.maanedsloft_usd || kvoteTal !== i.max_emner_pr_doegn || mdrTal !== i.handl_maaneder;
   const pct = i.maanedsloft_usd > 0 ? Math.min(100, Math.round((d.forbrug_usd / i.maanedsloft_usd) * 100)) : 100;
 
   return (
@@ -158,6 +160,25 @@ function Hovedkort({ d }: { d: Data }) {
         />
       </div>
       {i.stop_aarsag && <p className="text-sm text-destructive">{i.stop_aarsag}. SalesBot er slukket, indtil den tændes igen.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h2 className="font-semibold">Aflever direkte til sælgerne</h2>
+            <Badge variant={i.aflever_direkte ? "default" : "secondary"}>{i.aflever_direkte ? "Tændt" : "Slukket"}</Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {i.aflever_direkte
+              ? "Efter nattens søgning lægges færdige emner på distriktets liste hos sælgeren, og den ansvarlige får besked om kunder, der flytter. Ingen kunde eller emne bliver kontaktet."
+              : "Slukket: hele forløbet køres til og med beslutningen, men intet oprettes, lægges på lister eller sendes. Resultatet vises som \"Ville have sendt …\" på Godkend emner."}
+          </p>
+        </div>
+        <Switch
+          aria-label="Aflever direkte til sælgerne"
+          checked={i.aflever_direkte}
+          disabled={gemmer}
+          onCheckedChange={(v) => void gem({ aflever_direkte: v }, v ? "Emner afleveres nu direkte til sælgerne" : "Emner afleveres ikke længere direkte")}
+        />
+      </div>
       {!d.noegle_findes && <p className="text-sm text-destructive">API-nøglen mangler. SalesBot kan ikke foretage kald.</p>}
 
       <div>
@@ -181,7 +202,11 @@ function Hovedkort({ d }: { d: Data }) {
           <Label htmlFor="sb-kvote" className="text-xs">Højst emner pr. døgn</Label>
           <Input id="sb-kvote" inputMode="numeric" className="w-[140px]" value={kvote} onChange={(e) => setKvote(e.target.value)} />
         </div>
-        <Button size="sm" disabled={!gyldig || !aendret || gemmer} onClick={() => void gem({ maanedsloft_usd: loftTal, max_emner_pr_doegn: kvoteTal }, "Grænserne er gemt")}>
+        <div>
+          <Label htmlFor="sb-mdr" className="text-xs">Handl, når indflytning er inden for (måneder)</Label>
+          <Input id="sb-mdr" inputMode="numeric" className="w-[140px]" value={mdr} onChange={(e) => setMdr(e.target.value)} />
+        </div>
+        <Button size="sm" disabled={!gyldig || !aendret || gemmer} onClick={() => void gem({ maanedsloft_usd: loftTal, max_emner_pr_doegn: kvoteTal, handl_maaneder: mdrTal }, "Grænserne er gemt")}>
           Gem grænser
         </Button>
       </div>

@@ -1,3 +1,4 @@
+import { afleverTekst } from "@/lib/salesbot/aflevering";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -80,6 +81,7 @@ function GodkendEmnerSide() {
   const [status, setStatus] = useState<Status | null>(null);
   const [visSoegning, setVisSoegning] = useState(false);
   const [holdAntal, setHoldAntal] = useState(HOLD_SIDE);
+  const [lagt, setLagt] = useState<{ id: string; navn: string } | null>(null);
 
   if (auth.loading) return null;
   if (!erAdmin) return <div className="p-6 text-sm text-muted-foreground">Kun administratorer har adgang til Godkend emner.</div>;
@@ -129,11 +131,13 @@ function GodkendEmnerSide() {
     const r = await godkend({ data: { emner: [{ p: k.emne.p, modtager: m }] } });
     if (r.godkendt < 1) return { fejl: `Emnet blev ikke godkendt: ${r.sprunget[0]?.grund ?? "det kunne ikke lægges på listen"}.` };
     const hvem = m ? d?.modtagere.find((x) => x.id === m)?.navn : k.emne.saelger_navn;
-    return { tekst: `${k.emne.navn} er lagt på ${d?.liste?.navn ?? "listen"}${hvem ? ` hos ${hvem}` : ""}.`, liste: true };
+    setLagt(r.liste);
+    return { tekst: `${k.emne.navn} er lagt på ${r.liste?.navn ?? "listen"}${hvem ? ` hos ${hvem}` : ""}.`, liste: true };
   });
   const godkendValgte = () => void udfoer(godkendbare.map((k) => k.noegle), async () => {
     const r = await godkend({ data: { emner: godkendbare.flatMap((k) => ("emne" in k ? [{ p: k.emne.p, modtager: valgtModtager(k.emne) }] : [])) } });
-    return { tekst: `${r.godkendt} ${r.godkendt === 1 ? "emne" : "emner"} er lagt på ${d?.liste?.navn ?? "listen"}.`, liste: r.godkendt > 0, sprunget: r.sprunget };
+    setLagt(r.liste);
+    return { tekst: `${r.godkendt} ${r.godkendt === 1 ? "emne" : "emner"} er lagt på ${r.godkendt === 1 ? (r.liste?.navn ?? "listen") : "sælgernes lister"}.`, liste: r.godkendt > 0, sprunget: r.sprunget };
   }, false);
   const fjernMed = (a: AfvisAarsag, stoej?: StoejAarsag) => {
     const kort = fjernFor ?? [];
@@ -186,6 +190,25 @@ function GodkendEmnerSide() {
         {visSoegning && soeg.data && <div className="pt-2"><SenesteSoegning d={soeg.data} /></div>}
       </header>
 
+      {d && d.afleveringer.length > 0 && (
+        <section aria-labelledby="aflevering-titel" className="space-y-2 border-y py-4 text-sm">
+          <h2 id="aflevering-titel" className="font-semibold">{d.aflever_direkte ? "SalesBots afleveringer" : "Det ville SalesBot have afleveret"}</h2>
+          <p className="text-muted-foreground">
+            {d.aflever_direkte
+              ? "Det, SalesBot har afleveret de seneste 14 dage, og det, der venter på dig."
+              : "Kontakten \"Aflever direkte til sælgerne\" er slukket, så intet er oprettet eller sendt. Du kan stadig godkende emnerne herunder."}
+          </p>
+          <ul className="space-y-1.5">
+            {d.afleveringer.map((l) => (
+              <li key={l.id} className="break-words">
+                {afleverTekst(l)}
+                {l.tidspunkt ? <span className="text-muted-foreground"> · {l.tidspunkt}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {q.isLoading ? (
         <p className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Henter …</p>
       ) : q.isError || !d ? (
@@ -234,7 +257,7 @@ function GodkendEmnerSide() {
                 <div className="min-w-0 grow space-y-1">
                   <p>
                     {status.tekst}{" "}
-                    {status.liste && d.liste && <Link to="/kontaktlister/$id" params={{ id: d.liste.id }} className="text-primary underline underline-offset-2">Åbn {d.liste.navn}</Link>}
+                    {status.liste && (lagt ?? d.liste) && <Link to="/kontaktlister/$id" params={{ id: (lagt ?? d.liste)!.id }} className="text-primary underline underline-offset-2">Åbn {(lagt ?? d.liste)!.navn}</Link>}
                     {status.kort && <Link to="/virksomheder/$id" params={{ id: status.kort }} className="text-primary underline underline-offset-2">Åbn kundekortet</Link>}
                   </p>
                   {!!status.sprunget?.length && (
@@ -362,7 +385,7 @@ function GodkendEmnerSide() {
       )}
       {afklarFor && (
         <AfklarDialog
-          u={afklarFor.uklar} onLuk={() => setAfklarFor(null)}
+          u={{ ...afklarFor.uklar, proevet: afklarFor.uklar.proevet ?? [] }} onLuk={() => setAfklarFor(null)}
           onFaerdig={(tekst) => { const n = afklarFor.noegle; const navn = afklarFor.uklar.navn; setAfklarFor(null); void udfoer([n], async () => ({ tekst: `${navn}: ${tekst.charAt(0).toLowerCase()}${tekst.slice(1)}.` })); }}
         />
       )}

@@ -3,7 +3,7 @@ import { danskDato, type Brancheregel, type Kandidat } from "./emner";
 import { bygOplagte, nytDistrikt, type Beslutning, type DistriktInfo, type OplagteListe } from "./oplagte";
 import { findKam, type AftaleKam, type KamRaekke } from "@/lib/kam";
 import { bygKunderPaaVej, type KundeKonto, type KundePaaVej } from "./kunder";
-import { cvrSignaler, maanederFoer, samlEmner, type CvrKandidat, type Signal } from "./signaler";
+import { cvrSignaler, HANDL_MAANEDER, maanederFoer, samlEmner, type CvrKandidat, type Signal } from "./signaler";
 import { fristBesked, fristPlan, type AabentEmne } from "./arbejdsdage";
 
 /**
@@ -23,15 +23,23 @@ const portioner = <T>(liste: T[], n: number): T[][] => {
 
 export const SIGNAL_FELTER = "id, company_id, cvr, p_nummer, navn, type, haendelse_dato, planlagt, kilde, kilde_url, kilde_dato, tekst, data, vurdering, oprettet_at, behandling";
 
+/** Hvor mange måneder før indflytningen der skal handles (indstilling; 9 som standard). */
+export async function hentHandlMaaneder(sb: any): Promise<number> {
+  const { data } = await sb.from("salesbot_indstillinger").select("handl_maaneder").maybeSingle();
+  const n = Number(data?.handl_maaneder);
+  return Number.isInteger(n) && n >= 1 && n <= 24 ? n : HANDL_MAANEDER;
+}
+
 export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { regler: Brancheregel[] }> {
   const idag = danskDato(nu);
+  const handlMaaneder = await hentHandlMaaneder(sb);
   // Tre år tilbage: et signal under "Kommer senere" kan være fundet længe før, det sker. Ældre signaler kan aldrig tælle.
   const fra = maanederFoer(idag, 37);
   const signaler = await hentAlle<Signal>((f, t) =>
     sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("vurdering", "god").gte("oprettet_at", fra).order("oprettet_at", { ascending: false }).order("id").range(f, t),
   );
   const regler = (tjek<any[]>(await sb.from("salesbot_brancheregel").select("id, type, vaerdi, handling, maerke, aktiv")) ?? []) as Brancheregel[];
-  const cvr = [...new Set(samlEmner(signaler, idag).map((e) => e.cvr))];
+  const cvr = [...new Set(samlEmner(signaler, idag, handlMaaneder).map((e) => e.cvr))];
   const penheder: Kandidat[] = [];
   const beslutninger: Beslutning[] = [];
   for (const del of portioner(cvr, 200)) {
@@ -52,7 +60,7 @@ export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { reg
       distrikter[x.id] = { navn: x.navn ?? null, saelger, saelger_navn: pr?.full_name ?? null, saelger_aktiv: pr?.is_active === true };
     }
   }
-  return { ...bygOplagte({ signaler, penheder, regler, beslutninger, idag, distrikter }), regler };
+  return { ...bygOplagte({ signaler, penheder, regler, beslutninger, idag, distrikter, handlMaaneder }), regler };
 }
 
 /**
@@ -77,7 +85,7 @@ export async function hentKunderPaaVej(sb: any, nu: Date): Promise<KundePaaVej[]
   const profiler = kamIds.length ? ((tjek<any[]>(await sb.from("profiles").select("id, full_name, is_active").in("id", kamIds)) ?? []) as any[]) : [];
   const prId = new Map(profiler.map((p) => [p.id as string, p]));
   return bygKunderPaaVej({
-    signaler, konti: k, idag,
+    signaler, konti: k, idag, handlMaaneder: await hentHandlMaaneder(sb),
     kam: (konto) => {
       const f = findKam({ id: konto.id, cvr: konto.cvr, segment1: konto.segment1, segment2: konto.segment2 }, a, rows);
       const p = f ? prId.get(f.userId) : undefined;

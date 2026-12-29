@@ -5412,6 +5412,73 @@ export type Database = {
           },
         ]
       }
+      salesbot_aflevering: {
+        Row: {
+          assignment_id: string | null
+          company_id: string | null
+          cvr: string | null
+          distrikt_navn: string | null
+          forklaring: string | null
+          grund: string | null
+          id: string
+          modtager_id: string | null
+          modtager_navn: string | null
+          navn: string
+          noegle: string
+          opdateret_at: string
+          oprettet_at: string
+          p_nummer: string | null
+          signal_ids: string[]
+          slags: string
+          tidspunkt: string | null
+          tilstand: string
+          udfoert_af: string
+        }
+        ComputedFields: never
+        Insert: {
+          assignment_id?: string | null
+          company_id?: string | null
+          cvr?: string | null
+          distrikt_navn?: string | null
+          forklaring?: string | null
+          grund?: string | null
+          id?: string
+          modtager_id?: string | null
+          modtager_navn?: string | null
+          navn: string
+          noegle: string
+          opdateret_at?: string
+          oprettet_at?: string
+          p_nummer?: string | null
+          signal_ids?: string[]
+          slags: string
+          tidspunkt?: string | null
+          tilstand: string
+          udfoert_af?: string
+        }
+        Update: {
+          assignment_id?: string | null
+          company_id?: string | null
+          cvr?: string | null
+          distrikt_navn?: string | null
+          forklaring?: string | null
+          grund?: string | null
+          id?: string
+          modtager_id?: string | null
+          modtager_navn?: string | null
+          navn?: string
+          noegle?: string
+          opdateret_at?: string
+          oprettet_at?: string
+          p_nummer?: string | null
+          signal_ids?: string[]
+          slags?: string
+          tidspunkt?: string | null
+          tilstand?: string
+          udfoert_af?: string
+        }
+        Relationships: []
+      }
       salesbot_agent_historik: {
         Row: {
           aendret_af: string | null
@@ -5524,6 +5591,40 @@ export type Database = {
           vaerdi?: string
         }
         Relationships: []
+      }
+      salesbot_distriktsliste: {
+        Row: {
+          created_at: string
+          distrikt_id: string
+          liste_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          distrikt_id: string
+          liste_id: string
+        }
+        Update: {
+          created_at?: string
+          distrikt_id?: string
+          liste_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_distriktsliste_distrikt_id_fkey"
+            columns: ["distrikt_id"]
+            isOneToOne: true
+            referencedRelation: "distrikter"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "salesbot_distriktsliste_liste_id_fkey"
+            columns: ["liste_id"]
+            isOneToOne: true
+            referencedRelation: "contact_lists"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       salesbot_emne: {
         Row: {
@@ -5765,8 +5866,10 @@ export type Database = {
       }
       salesbot_indstillinger: {
         Row: {
+          aflever_direkte: boolean
           aktiv: boolean
           emne_sync_fra: string | null
+          handl_maaneder: number
           id: boolean
           liste_id: string | null
           maanedsloft_usd: number
@@ -5779,8 +5882,10 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          aflever_direkte?: boolean
           aktiv?: boolean
           emne_sync_fra?: string | null
+          handl_maaneder?: number
           id?: boolean
           liste_id?: string | null
           maanedsloft_usd?: number
@@ -5792,8 +5897,10 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          aflever_direkte?: boolean
           aktiv?: boolean
           emne_sync_fra?: string | null
+          handl_maaneder?: number
           id?: boolean
           liste_id?: string | null
           maanedsloft_usd?: number
@@ -7176,6 +7283,18 @@ export type Database = {
         Returns: boolean
       }
       _import_type_label: { Args: { _t: string }; Returns: string }
+      _kun_server: { Args: Record<PropertyKey, never>; Returns: undefined }
+      _kunde_paa_vej_besked: {
+        Args: {
+          _af: string
+          _company: string
+          _dato: string
+          _modtager: string
+          _signal: string
+          _tekst: string
+        }
+        Returns: Json
+      }
       _kundetjek_adgang: {
         Args: { _list: string; _user: string }
         Returns: boolean
@@ -7233,6 +7352,23 @@ export type Database = {
       }
       _map_kategori_from_pg2: { Args: { _pg2: string }; Returns: string }
       _oplagt_emne_tilstand: { Args: { _id: string }; Returns: string }
+      _oplagte_emner_godkend: {
+        Args: { _af: string; _emner: Json }
+        Returns: {
+          company_id: string
+          godkendt: boolean
+          grund: string
+          navn: string
+          oprettet: boolean
+          p_nummer: string
+          sat_paa_pause: number
+        }[]
+      }
+      _oplagte_liste: {
+        Args: { _af: string; _distrikt: string }
+        Returns: string
+      }
+      _oplagte_lister: { Args: Record<PropertyKey, never>; Returns: string[] }
       _penhed_sted: {
         Args: { _cvr?: string }
         Returns: {
@@ -8850,6 +8986,10 @@ export type Database = {
           saeson_indeks: number
         }[]
       }
+      salesbot_aflever: {
+        Args: { _kun_proeve: boolean; _plan: Json }
+        Returns: Json
+      }
       salesbot_bestil: {
         Args: {
           _agent: string
@@ -8939,6 +9079,15 @@ export type Database = {
       salesbot_gem_soegning: {
         Args: { _job: string; _r: Json; _rotation: Json }
         Returns: boolean
+      }
+      salesbot_kort: { Args: { _cvr: string }; Returns: string }
+      salesbot_laer_afvisninger: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      salesbot_loes_opret: {
+        Args: { _bestilt_af: string; _plan: Json; _type: string }
+        Returns: Json
       }
       salesbot_noegle_afvist: { Args: { _job: string }; Returns: undefined }
       salesbot_oversigt: { Args: Record<PropertyKey, never>; Returns: Json }
