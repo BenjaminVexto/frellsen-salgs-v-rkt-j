@@ -17,18 +17,20 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { fjernOplagte, gemBrancheregel, godkendOplagte, hentCvrSignalerNu, hentOplagteEmner, saetEmneGenopfriskning, sletBrancheregel, type OplagtEmne } from "@/lib/oplagte-emner.functions";
 import { Nyhedssoegning, SenesteSoegning, SkalAfklares, useNyhedssoegning } from "@/components/salesbot/nyheds-soegning";
+import { KunderPaaVej } from "@/components/salesbot/kunder-paa-vej";
 import { GODKEND_EMNER_KEY } from "@/components/admin-side-menu";
 import { STOEJ_AARSAGER, type StoejAarsag } from "@/lib/salesbot/soegning";
 import { tidligereKundeTekst } from "@/lib/salesbot/oplagte";
 import { AARSAG_FORKLARING, AARSAG_TEKST, REKLAME_TEKST, frafaldTekst, type AfvisAarsag } from "@/lib/salesbot/emner";
 
-type Fane = "oplagte" | "naesten";
+type Fane = "oplagte" | "naesten" | "senere" | "kunder";
+const FANER: readonly Fane[] = ["naesten", "senere", "kunder"];
 type Soeg = { fane?: Fane; distrikt?: string };
 
 export const Route = createFileRoute("/_authenticated/admin/oplagte-emner")({
   component: OplagteEmnerSide,
   validateSearch: (s: Record<string, unknown>): Soeg => ({
-    ...(s["fane"] === "naesten" ? { fane: "naesten" as const } : {}),
+    ...(FANER.includes(s["fane"] as Fane) ? { fane: s["fane"] as Fane } : {}),
     ...(typeof s["distrikt"] === "string" && s["distrikt"] ? { distrikt: s["distrikt"] } : {}),
   }),
   head: () => ({
@@ -74,8 +76,8 @@ function OplagteEmnerSide() {
   const fane: Fane = search.fane ?? "oplagte";
   const distrikt = search.distrikt ?? ALLE;
   const d = q.data;
-  const alle = d ? (fane === "oplagte" ? d.a : d.b) : [];
-  const distrikter = d ? [...new Map([...d.a, ...d.b].map((e) => [e.distrikt_id, e.distrikt_navn ?? "Uden navn"])).entries()].sort((x, y) => x[1].localeCompare(y[1], "da")) : [];
+  const alle = d ? (fane === "oplagte" ? d.a : fane === "naesten" ? d.b : fane === "senere" ? d.senere : []) : [];
+  const distrikter = d ? [...new Map([...d.a, ...d.b, ...d.senere].map((e) => [e.distrikt_id, e.distrikt_navn ?? "Uden navn"])).entries()].sort((x, y) => x[1].localeCompare(y[1], "da")) : [];
   const vist = alle.filter((e) => distrikt === ALLE || e.distrikt_id === distrikt);
   const valgte = vist.filter((e) => valgt.has(e.p));
   const mangler = valgte.filter((e) => !e.saelger_aktiv && !modtager[e.p]);
@@ -158,23 +160,23 @@ function OplagteEmnerSide() {
 
           <Card className="p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div role="tablist" aria-label="Vælg liste" className="inline-flex rounded-md border p-0.5">
-                {([["oplagte", `Oplagte (${d.a.length})`], ["naesten", `Næsten (${d.b.length})`]] as const).map(([v, tekst]) => (
+              <div role="tablist" aria-label="Vælg liste" className="inline-flex max-w-full flex-wrap rounded-md border p-0.5">
+                {([["oplagte", `Oplagte (${d.a.length})`], ["naesten", `Næsten (${d.b.length})`], ["senere", `Kommer senere (${d.senere.length})`], ["kunder", `Kunder på vej (${d.kunder.length})`]] as const).map(([v, tekst]) => (
                   <button
                     key={v}
                     role="tab"
                     type="button"
                     aria-selected={fane === v}
                     className={`rounded px-3 py-1.5 text-sm ${fane === v ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-                    onClick={() => saet({ ...(v === "naesten" ? { fane: "naesten" } : {}), ...(distrikt !== ALLE ? { distrikt } : {}) })}
+                    onClick={() => saet({ ...(v !== "oplagte" ? { fane: v } : {}), ...(distrikt !== ALLE && v !== "kunder" ? { distrikt } : {}) })}
                   >
                     {tekst}
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2">
+              <div className={fane === "kunder" ? "hidden" : "flex items-center gap-2"}>
                 <Label htmlFor="distrikt" className="text-sm text-muted-foreground">Distrikt</Label>
-                <Select value={distrikt} onValueChange={(v) => saet({ ...(fane === "naesten" ? { fane } : {}), ...(v !== ALLE ? { distrikt: v } : {}) })}>
+                <Select value={distrikt} onValueChange={(v) => saet({ ...(fane !== "oplagte" ? { fane } : {}), ...(v !== ALLE ? { distrikt: v } : {}) })}>
                   <SelectTrigger id="distrikt" className="w-[200px]"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value={ALLE}>Alle distrikter</SelectItem>
@@ -186,11 +188,17 @@ function OplagteEmnerSide() {
             <p className="mt-2 text-sm text-muted-foreground">
               {fane === "oplagte"
                 ? "Én stærk grund, eller to forskellige. Står emnet på en ringeliste, sættes det på pause dér, når du godkender."
-                : "Én grund, som ikke er stærk nok alene. Emner på en ringeliste bliver dér og kan ikke godkendes herfra."}
+                : fane === "naesten"
+                  ? "Én grund, som ikke er stærk nok alene. Emner på en ringeliste bliver dér og kan ikke godkendes herfra."
+                  : fane === "senere"
+                    ? "Flytninger og byggerier, der ligger mere end 12 måneder ude. De flytter selv til Oplagte, når der er 12 måneder til."
+                    : "Nuværende kunder, der skal flytte, bygge om eller åbne en ny afdeling. De lægges aldrig på en liste, og kunden bliver ikke kontaktet herfra."}
             </p>
 
-            {vist.length === 0 ? (
-              <p className="mt-4 text-sm text-muted-foreground">{fane === "oplagte" ? "Ingen oplagte emner lige nu." : "Ingen emner under Næsten lige nu."}</p>
+            {fane === "kunder" ? (
+              <KunderPaaVej kunder={d.kunder} modtagere={d.modtagere} listeKey={KEY} />
+            ) : vist.length === 0 ? (
+              <p className="mt-4 text-sm text-muted-foreground">{fane === "oplagte" ? "Ingen oplagte emner lige nu." : fane === "naesten" ? "Ingen emner under Næsten lige nu." : "Ingen emner under Kommer senere lige nu."}</p>
             ) : (
               <ul className="mt-2 divide-y">
                 {vist.map((e) => (
@@ -198,7 +206,7 @@ function OplagteEmnerSide() {
                     <Checkbox className="mt-1" checked={valgt.has(e.p)} disabled={!!arbejder} aria-label={`Vælg ${e.navn}`} onCheckedChange={(v) => skift(e.p, v === true)} />
                     <div className="min-w-0 space-y-1">
                       <Emnelinje e={e} />
-                      {!e.saelger_aktiv && (
+                      {fane !== "senere" && !e.saelger_aktiv && (
                         <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="font-medium text-destructive">
                             {e.saelger_navn ? `${e.saelger_navn} er deaktiveret.` : "Distriktet har ingen sælger."} Vælg en modtager:
@@ -215,8 +223,9 @@ function OplagteEmnerSide() {
               </ul>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-3 border-t pt-3">
+            <div className={fane === "kunder" ? "hidden" : "mt-3 flex flex-wrap items-center gap-3 border-t pt-3"}>
               <Button
+                className={fane === "senere" ? "hidden" : undefined}
                 disabled={!!arbejder || valgte.length === 0 || mangler.length > 0}
                 onClick={() => void koer("godkend", async () => {
                   const r = await godkend({ data: { emner: valgte.map((e) => ({ p: e.p, modtager: e.saelger_aktiv ? null : (modtager[e.p] ?? null) })) } });
@@ -227,7 +236,9 @@ function OplagteEmnerSide() {
               </Button>
               <Button variant="outline" disabled={!!arbejder || valgte.length === 0} onClick={() => setFjernAabn(true)}>Fjern valgte …</Button>
               <p className="min-w-0 text-sm text-muted-foreground">
-                {mangler.length > 0
+                {fane === "senere"
+                  ? "Emnerne kan godkendes, når de står under Oplagte."
+                  : mangler.length > 0
                   ? `Vælg en modtager for ${mangler.length === 1 ? mangler[0]?.navn : `${mangler.length} emner`}, før du godkender.`
                   : `Emnerne lægges på ${d.liste?.navn ?? "listen"} hos distriktets sælger. Kontaktpersoner findes ikke automatisk.`}
               </p>
@@ -289,6 +300,7 @@ function Emnelinje({ e }: { e: OplagtEmne }) {
         {e.tidligere_kunde && <Badge className="bg-warning text-warning-foreground hover:bg-warning">{tidligereKundeTekst(e.seneste_koeb)}</Badge>}
       </div>
       <p>{e.grund}</p>
+      {e.klasse === "senere" && <p className="text-xs font-medium">Ventes: {e.forventet ?? "tidspunkt ikke oplyst"}</p>}
       <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
         <span>{e.ansatte_tekst}</span>
         <span aria-hidden>·</span>
@@ -319,7 +331,8 @@ function Foldehoved({ titel, kort }: { titel: string; kort: string }) {
   );
 }
 
-const TOM_REGEL = { type: "kode" as "kode" | "ord", vaerdi: "", handling: "fravaelg" as "fravaelg" | "marker", maerke: "" };
+type Handling = "fravaelg" | "marker" | "uden_vaekst";
+const TOM_REGEL = { type: "kode" as "kode" | "ord", vaerdi: "", handling: "fravaelg" as Handling, maerke: "" };
 
 function Regelkort({ d }: { d: Data }) {
   const qc = useQueryClient();
@@ -345,7 +358,7 @@ function Regelkort({ d }: { d: Data }) {
       <div className="min-w-0">
         <span className="font-medium">{r.type === "kode" ? `Branchekode ${r.vaerdi}…` : `Navn med "${r.vaerdi}"`}</span>{" "}
         <span className="text-muted-foreground">
-          {r.handling === "fravaelg" ? "fravælges" : `markeres "${r.maerke ?? ""}"`}{r.note ? ` · ${r.note}` : ""}
+          {r.handling === "fravaelg" ? "fravælges" : r.handling === "uden_vaekst" ? "vækst tæller ikke" : `markeres "${r.maerke ?? ""}" (vækst tæller ikke)`}{r.note ? ` · ${r.note}` : ""}
           {""}
         </span>
       </div>
@@ -365,9 +378,9 @@ function Regelkort({ d }: { d: Data }) {
   return (
     <Card className="p-4">
       <Collapsible>
-        <Foldehoved titel="Brancheregler" kort={`${fravalg} fravælger · ${d.regler.length - fravalg} markerer`} />
+        <Foldehoved titel="Brancheregler" kort={`${fravalg} fravælger · ${d.regler.filter((r) => r.handling === "marker").length} markerer · ${d.regler.filter((r) => r.handling === "uden_vaekst").length} uden vækst`} />
         <CollapsibleContent className="pt-3 space-y-3">
-          <p className="text-sm text-muted-foreground">Reglerne tjekker både adressens branche og virksomhedens hovedbranche. Ændringer gælder med det samme for listen.</p>
+          <p className="text-sm text-muted-foreground">Reglerne tjekker både adressens branche og virksomhedens hovedbranche. Ændringer gælder med det samme for listen. For markerede brancher og "Vækst tæller ikke" er vækst i antal ansatte ikke en grund til at ringe; virksomhederne kan stadig komme med på en nyhed.</p>
           <ul className="divide-y">{d.regler.map(linje)}</ul>
           <div className="flex flex-wrap items-end gap-3 border-t pt-3">
             <div>
@@ -383,9 +396,9 @@ function Regelkort({ d }: { d: Data }) {
             </div>
             <div>
               <Label className="text-xs" htmlFor="r-handling">Handling</Label>
-              <Select value={ny.handling} onValueChange={(v) => setNy({ ...ny, handling: v as "fravaelg" | "marker" })}>
-                <SelectTrigger id="r-handling" className="w-[130px]"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="fravaelg">Fravælg</SelectItem><SelectItem value="marker">Markér</SelectItem></SelectContent>
+              <Select value={ny.handling} onValueChange={(v) => setNy({ ...ny, handling: v as Handling })}>
+                <SelectTrigger id="r-handling" className="w-[190px]"><SelectValue /></SelectTrigger>
+                <SelectContent><SelectItem value="fravaelg">Fravælg</SelectItem><SelectItem value="marker">Markér</SelectItem><SelectItem value="uden_vaekst">Vækst tæller ikke</SelectItem></SelectContent>
               </Select>
             </div>
             {ny.handling === "marker" && (

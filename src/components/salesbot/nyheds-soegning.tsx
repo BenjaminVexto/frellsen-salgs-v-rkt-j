@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { afklarFund, gemSoegeemne, gemSoegeomraade, hentNyhedssoegning, sletSoegning, startNyhedssoegning } from "@/lib/nyheds-soegning.functions";
+import { afklarFund, gemKildegruppe, gemSoegeemne, gemSoegeomraade, hentNyhedssoegning, sletSoegning, startNyhedssoegning } from "@/lib/nyheds-soegning.functions";
 import { SAMMENLIGN_MODELLER } from "@/lib/salesbot/typer";
 import { FUND_TYPE_TEKST, KOERSEL_TEKST, SOEG_FRAFALD_TEKST, TILSTAND_TEKST, distriktTilstandTekst, erFundType, frafaldLinje, fundUdfaldTekst, senesteSoegning, type DistriktLog, type FundLog, type KoerselLog } from "@/lib/salesbot/soegning";
 import { danskDato } from "@/lib/salesbot/emner";
@@ -123,7 +123,7 @@ export function SenesteSoegning({ d }: { d: Data }) {
         <>
           <p className="mt-1 text-muted-foreground">
             {k.type === "nat" ? "Natkørsel" : "Søgning startet med \"Søg nu\""} {new Date(k.tidspunkt).toLocaleString("da-DK", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}
-            {" · "}{k.taelling.fund} fund i {k.distrikter.length} distrikter
+            {" · "}{k.taelling.fund} fund i {k.distrikter.length} søgninger (hele landet og distrikter)
           </p>
           <div className="mt-3 space-y-4">
             {k.distrikter.map((x) => {
@@ -143,10 +143,11 @@ export function SenesteSoegning({ d }: { d: Data }) {
                           </p>
                           {f.tekst && <p className="break-words">{f.tekst}</p>}
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
-                            <Badge variant={f.udfald === "nyt" && f.klasse === "A" ? "default" : "outline"} className="whitespace-normal text-left">{fundUdfaldTekst(f, idag)}</Badge>
+                            <Badge variant={(f.udfald === "nyt" && f.klasse === "A") || (f.udfald === "kunde" && f.klasse !== "senere") ? "default" : "outline"} className="whitespace-normal text-left">{fundUdfaldTekst(f, idag)}</Badge>
                             {link(f.kilde_url) ? <a href={link(f.kilde_url) ?? ""} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">Kilde</a> : <span>Ingen kilde</span>}
                             <span aria-hidden>·</span>
-                            <span>{f.kilde_dato ? dag(f.kilde_dato) : "dato ukendt"}</span>
+                            <span>{f.kilde_dato ? dag(f.kilde_dato) : f.dato_ubekraeftet ? "dato ikke bekræftet" : "dato ukendt"}</span>
+                            {f.tidspunkt && <><span aria-hidden>·</span><span>Ventes: {f.tidspunkt}</span></>}
                           </div>
                         </li>
                       ))}
@@ -163,7 +164,9 @@ export function SenesteSoegning({ d }: { d: Data }) {
 }
 
 function Fundlinje({ f }: { f: FundLog }) {
-  const udfald = f.udfald === "nyt" ? (f.klasse ? `Nyt ${f.klasse}-emne` : (f.aarsag ?? "Nyt signal")) : f.udfald === "uklar" ? "Skal afklares" : (SOEG_FRAFALD_TEKST[f.aarsag ?? ""] ?? f.aarsag ?? "Faldt fra");
+  const udfald = f.udfald === "kunde" ? (f.klasse === "senere" ? "Kunde på vej (kommer senere)" : "Kunde på vej")
+    : f.udfald === "nyt" ? (f.klasse === "senere" ? "Kommer senere" : f.klasse ? `Nyt ${f.klasse}-emne` : (f.aarsag ?? "Nyt signal"))
+    : f.udfald === "uklar" ? "Skal afklares" : (SOEG_FRAFALD_TEKST[f.aarsag ?? ""] ?? f.aarsag ?? "Faldt fra");
   return (
     <li className="py-1.5">
       <span className="font-medium">{f.navn ?? "Uden navn"}</span>
@@ -171,7 +174,7 @@ function Fundlinje({ f }: { f: FundLog }) {
       {f.tekst && <span className="block">{f.tekst}</span>}
       <span className="block text-xs text-muted-foreground">
         {udfald} · {link(f.kilde_url) ? <a href={link(f.kilde_url) ?? ""} target="_blank" rel="noopener noreferrer nofollow" className="text-primary hover:underline">Kilde</a> : "intet gyldigt link"}
-        {" · "}{f.kilde_dato ? dag(f.kilde_dato) : "dato ukendt"}
+        {" · "}{f.kilde_dato ? dag(f.kilde_dato) : f.dato_ubekraeftet ? "dato ikke bekræftet" : "dato ukendt"}
       </span>
     </li>
   );
@@ -179,7 +182,7 @@ function Fundlinje({ f }: { f: FundLog }) {
 
 function Distriktlinje({ x, visModel }: { x: DistriktLog; visModel: boolean }) {
   const t = x.taelling;
-  const tal = [`${x.soegninger} søgninger`, `${t.fund} fund`, `${t.koblede} koblede`, `${t.uklare} uklare`, `${t.nye_a} nye A`, `${t.nye_b} nye B`, usd(x.pris_usd)];
+  const tal = [`${x.soegninger} søgninger`, `${t.fund} fund`, `${t.koblede} koblede`, `${t.uklare} uklare`, `${t.nye_a} nye A`, `${t.nye_b} nye B`, `${t.senere ?? 0} senere`, `${t.kunder ?? 0} kunder på vej`, usd(x.pris_usd)];
   return (
     <div className="min-w-0 rounded-md border p-3 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -200,7 +203,7 @@ function Koersel({ k }: { k: KoerselLog }) {
   const ikke = k.distrikter.filter((d) => d.tilstand === "ikke_soegt").length;
   const fejl = k.distrikter.filter((d) => d.tilstand === "fejl").length;
   const kort = [
-    `${k.soegninger} søgninger`, `${t.fund} fund`, `${t.koblede} koblede`, `${t.uklare} uklare`, `${t.nye_a} nye A`, `${t.nye_b} nye B`,
+    `${k.soegninger} søgninger`, `${t.fund} fund`, `${t.koblede} koblede`, `${t.uklare} uklare`, `${t.nye_a} nye A`, `${t.nye_b} nye B`, `${t.senere ?? 0} senere`, `${t.kunder ?? 0} kunder på vej`,
     ...(ikke ? [`${ikke} ikke søgt`] : []), ...(fejl ? [`${fejl} fejl`] : []), usd(k.pris_usd),
   ].join(" · ");
   const sammenlign = k.type === "sammenlign";
@@ -225,11 +228,13 @@ export function Nyhedssoegning({ d }: { d: Data }) {
   const start = useServerFn(startNyhedssoegning);
   const gemOmraade = useServerFn(gemSoegeomraade);
   const gemEmne = useServerFn(gemSoegeemne);
+  const gemGruppe = useServerFn(gemKildegruppe);
   const slet = useServerFn(sletSoegning);
   const { travl, koer } = useKoer([SOEG_KEY]);
   const [dialog, setDialog] = useState<"soeg" | "sammenlign" | null>(null);
   const [distrikt, setDistrikt] = useState(d.distrikter[0]?.id ?? "");
-  const [ny, setNy] = useState({ distrikt: d.distrikter[0]?.id ?? "", byer: "", emne: "" });
+  const [ny, setNy] = useState({ distrikt: d.distrikter[0]?.id ?? "", byer: "", emne: "", omfang: "land" as "by" | "land", gruppe: "", domaener: "" });
+  const [ret, setRet] = useState<Record<string, string>>({});
   const iGang = d.log.some((k) => k.distrikter.some((x) => x.tilstand === "i_gang"));
   const a = d.agent;
   const navn = new Map(d.distrikter.map((x) => [x.id, x.navn]));
@@ -252,7 +257,7 @@ export function Nyhedssoegning({ d }: { d: Data }) {
         </h2>
         <CollapsibleContent className="space-y-4 pt-3 text-sm">
           <p className="text-muted-foreground">
-            {status} Højst {a?.max_soegninger ?? 0} søgninger pr. distrikt og {a?.max_soegninger_nat ?? 0} pr. nat; begge tal rettes på{" "}
+            {status} Først søges der i hele landet: højst {a?.max_soegninger ?? 0} søgninger pr. kildegruppe. Derefter én søgning pr. distrikt. Højst {a?.max_soegninger_nat ?? 0} søgninger pr. nat i alt; de to tal rettes på{" "}
             <Link to="/admin/salesbot" className="text-primary underline underline-offset-2">agent 1B</Link>. Ingen bliver kontaktet.
           </p>
           <div className="flex flex-wrap gap-2">
@@ -266,8 +271,52 @@ export function Nyhedssoegning({ d }: { d: Data }) {
           </div>
 
           <div>
+            <h3 className="font-medium">Kildegrupper (hele landet)</h3>
+            <p className="text-muted-foreground">Hver nat laves én søgning pr. kildegruppe, og den holdes til gruppens domæner. Ret domænerne, og tryk Gem.</p>
+            <ul className="mt-1 divide-y">
+              {d.kildegrupper.map((g) => {
+                const tekst = ret[g.id] ?? g.domaener.join(", ");
+                const aendret = tekst.trim() !== g.domaener.join(", ");
+                const dele = (t: string) => t.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+                return (
+                  <li key={g.id} className="space-y-1 py-2">
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+                      <span className="min-w-0 font-medium">{g.navn}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        <Switch aria-label={`Kildegruppe ${g.navn} ${g.aktiv ? "til" : "fra"}`} checked={g.aktiv} disabled={travl}
+                          onCheckedChange={(v) => void koer(async () => { await gemGruppe({ data: { id: g.id, navn: g.navn, domaener: g.domaener, aktiv: v } }); return v ? "Kildegruppen er slået til" : "Kildegruppen er slået fra"; })} />
+                        <Button variant="ghost" size="icon" aria-label={`Slet kildegruppe ${g.navn}`} disabled={travl} onClick={() => void koer(async () => { await slet({ data: { slags: "kildegruppe", id: g.id } }); return "Kildegruppen er slettet"; })}><Trash2 className="h-4 w-4" /></Button>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input aria-label={`Domæner for ${g.navn}`} className="min-w-0 grow basis-[240px]" value={tekst} onChange={(e) => setRet((r) => ({ ...r, [g.id]: e.target.value }))} />
+                      <Button size="sm" variant="outline" disabled={travl || !aendret || dele(tekst).length === 0}
+                        onClick={() => void koer(async () => { await gemGruppe({ data: { id: g.id, navn: g.navn, domaener: dele(tekst), aktiv: g.aktiv } }); setRet((r) => { const n = { ...r }; delete n[g.id]; return n; }); return "Domænerne er gemt"; })}>Gem</Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-2 flex flex-wrap items-end gap-3">
+              <div>
+                <Label className="text-xs" htmlFor="kg-navn">Ny kildegruppe</Label>
+                <Input id="kg-navn" className="w-[220px]" value={ny.gruppe} onChange={(e) => setNy({ ...ny, gruppe: e.target.value })} />
+              </div>
+              <div className="min-w-0 grow">
+                <Label className="text-xs" htmlFor="kg-dom">Domæner, adskilt med komma</Label>
+                <Input id="kg-dom" value={ny.domaener} onChange={(e) => setNy({ ...ny, domaener: e.target.value })} />
+              </div>
+              <Button size="sm" disabled={travl || ny.gruppe.trim().length < 2 || ny.domaener.trim().length < 4} onClick={() => void koer(async () => {
+                await gemGruppe({ data: { navn: ny.gruppe.trim(), domaener: ny.domaener.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean), aktiv: true } });
+                setNy({ ...ny, gruppe: "", domaener: "" });
+                return "Kildegruppen er tilføjet";
+              })}><Plus className="mr-1 h-4 w-4" />Tilføj kildegruppe</Button>
+            </div>
+          </div>
+
+          <div>
             <h3 className="font-medium">Søgeområder</h3>
-            <p className="text-muted-foreground">3-4 byer pr. gruppe. Hver nat søges de byer og emner, det er længst tid siden der er søgt på.</p>
+            <p className="text-muted-foreground">3-4 byer pr. gruppe. Hver nat søges ét område pr. distrikt, højst 2 byer ad gangen: det, det er længst tid siden der er søgt på.</p>
             <ul className="mt-1 divide-y">
               {d.omraader.map((o) => (
                 <li key={o.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-1.5">
@@ -302,14 +351,14 @@ export function Nyhedssoegning({ d }: { d: Data }) {
 
           <div>
             <h3 className="font-medium">Søgeemner</h3>
-            <p className="text-muted-foreground">Måned og år sættes selv ind i søgningen.</p>
+            <p className="text-muted-foreground">Året sættes selv ind i søgningen: det år, indflytningen ventes. Emner for hele landet bruges i kildegrupperne, de øvrige sammen med byerne.</p>
             <ul className="mt-1 divide-y">
               {d.emner.map((e) => (
                 <li key={e.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-1.5">
-                  <span className="min-w-0">{e.tekst}</span>
+                  <span className="min-w-0">{e.tekst} <Badge variant="outline" className="ml-1">{e.omfang === "land" ? "Hele landet" : "Byer"}</Badge></span>
                   <span className="flex shrink-0 items-center gap-2">
                     <Switch aria-label={`Søgeemne ${e.tekst} ${e.aktiv ? "til" : "fra"}`} checked={e.aktiv} disabled={travl}
-                      onCheckedChange={(v) => void koer(async () => { await gemEmne({ data: { id: e.id, tekst: e.tekst, aktiv: v } }); return v ? "Emnet er slået til" : "Emnet er slået fra"; })} />
+                      onCheckedChange={(v) => void koer(async () => { await gemEmne({ data: { id: e.id, tekst: e.tekst, aktiv: v, omfang: e.omfang } }); return v ? "Emnet er slået til" : "Emnet er slået fra"; })} />
                     <Button variant="ghost" size="icon" aria-label={`Slet søgeemne ${e.tekst}`} disabled={travl} onClick={() => void koer(async () => { await slet({ data: { slags: "emne", id: e.id } }); return "Emnet er slettet"; })}><Trash2 className="h-4 w-4" /></Button>
                   </span>
                 </li>
@@ -320,7 +369,14 @@ export function Nyhedssoegning({ d }: { d: Data }) {
                 <Label className="text-xs" htmlFor="so-emne">Nyt søgeemne</Label>
                 <Input id="so-emne" value={ny.emne} onChange={(e) => setNy({ ...ny, emne: e.target.value })} />
               </div>
-              <Button size="sm" disabled={travl || ny.emne.trim().length < 3} onClick={() => void koer(async () => { await gemEmne({ data: { tekst: ny.emne.trim(), aktiv: true } }); setNy({ ...ny, emne: "" }); return "Emnet er tilføjet"; })}><Plus className="mr-1 h-4 w-4" />Tilføj emne</Button>
+              <div>
+                <Label className="text-xs" htmlFor="so-omfang">Bruges til</Label>
+                <Select value={ny.omfang} onValueChange={(v) => setNy({ ...ny, omfang: v as "by" | "land" })}>
+                  <SelectTrigger id="so-omfang" className="w-[150px]"><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="land">Hele landet</SelectItem><SelectItem value="by">Byer</SelectItem></SelectContent>
+                </Select>
+              </div>
+              <Button size="sm" disabled={travl || ny.emne.trim().length < 3} onClick={() => void koer(async () => { await gemEmne({ data: { tekst: ny.emne.trim(), aktiv: true, omfang: ny.omfang } }); setNy({ ...ny, emne: "" }); return "Emnet er tilføjet"; })}><Plus className="mr-1 h-4 w-4" />Tilføj emne</Button>
             </div>
           </div>
         </CollapsibleContent>
@@ -333,7 +389,7 @@ export function Nyhedssoegning({ d }: { d: Data }) {
               <DialogHeader>
                 <DialogTitle>Søg nu</DialogTitle>
                 <DialogDescription>
-                  {antal} søgninger i {aktive.length} distrikter med {a?.model ?? "agentens model"}.{" "}
+                  {antal} søgninger ({aktive.length} søgejob: hele landet og distrikter) med {a?.model ?? "agentens model"}.{" "}
                   {d.hoejst_usd != null ? `Forventet pris: højst ${usd(d.hoejst_usd)}.` : "Agentens model mangler en pris, så der kan ikke søges."}
                 </DialogDescription>
               </DialogHeader>

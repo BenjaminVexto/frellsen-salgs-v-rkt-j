@@ -5,8 +5,9 @@ import { motorDb } from "./db.server";
 import { hentListe, SIGNAL_FELTER } from "./oplagte-db";
 import type { Modelpris } from "./pris";
 import { maanederFoer, signalGruppe, type Signal } from "./signaler";
+import { byNorm } from "./soegning";
 import { koerSoegeJobHelt, type KoblingDb, type SoegeDb } from "./soeg-motor.server";
-import { firmaKerne, lavPlan, stoejRegler, type KoerselType, type MatchKandidat, type Omraade, type Plan, type Rotation, type Soegeemne } from "./soegning";
+import { firmaKerne, lavPlan, stoejRegler, type Kildegruppe, type KoerselType, type Landsrotation, type MatchKandidat, type Omraade, type Plan, type Rotation, type Soegeemne } from "./soegning";
 import { SAMMENLIGN_MODELLER } from "./typer";
 
 /** Databasen og CVR-opslaget for agent 1B. Alle regler ligger i soegning.ts, signaler.ts, emner.ts og SQL-funktionerne. */
@@ -36,16 +37,19 @@ export function koblingDb(sb: any, jobId: string | null, nu: Date): KoblingDb {
       return r.map((x): Afvisning => ({ p: x.p_nummer, cvr: x.cvr, aarsag: x.aarsag, at: x.behandlet_at }));
     },
     async kendteSignaler(q) {
-      let s = sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("kilde", "nyhed").gte("oprettet_at", maanederFoer(idag, 12)).limit(200);
+      // Tre år tilbage: en hændelse under "Kommer senere" kan være fundet længe før, den sker.
+      let s = sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("kilde", "nyhed").gte("oprettet_at", maanederFoer(idag, 36)).limit(200);
       s = q.cvr ? s.eq("cvr", q.cvr) : s.is("cvr", null);
       return (tjek<any[]>(await s) ?? []) as Signal[];
     },
     async gemSignal(s) {
       const hvem = s.cvr ?? `${firmaKerne(s.navn)}|${String(s.data["by"] ?? "").toLowerCase()}`;
+      // To hændelser i samme virksomhed med forskellig ny adresse er to signaler.
+      const nyt = String(s.data["ny_postnr"] ?? "") || byNorm(s.data["ny_by"]);
       const r = await sb.from("salesbot_signal").insert({
-        cvr: s.cvr, p_nummer: s.p_nummer, navn: s.navn, type: s.type, haendelse_dato: s.haendelse_dato, planlagt: s.planlagt, kilde: "nyhed",
+        cvr: s.cvr, p_nummer: s.p_nummer, company_id: s.company_id ?? null, navn: s.navn, type: s.type, haendelse_dato: s.haendelse_dato, planlagt: s.planlagt, kilde: "nyhed",
         kilde_url: s.kilde_url, kilde_dato: s.kilde_dato, tekst: s.tekst, data: s.data, job_id: jobId,
-        noegle: `nyhed|${hvem}|${signalGruppe(s.type)}|${idag}`.slice(0, 300),
+        noegle: `nyhed|${hvem}|${signalGruppe(s.type)}|${idag}${nyt ? `|${nyt}` : ""}`.slice(0, 300),
       }).select("id");
       if (r.error?.code === "23505") return null; // samme hændelse er netop gemt
       return (tjek<any[]>(r)?.[0]?.id ?? null) as string | null;
@@ -140,8 +144,8 @@ export function soegeDb(nu: Date = new Date()): SoegeDb {
     cvrOpslag: cvrNavneopslag,
     async klasser(ids) {
       const liste = await hentListe(sb, nu);
-      const ud: Record<string, "A" | "B"> = {};
-      for (const e of [...liste.a, ...liste.b]) for (const id of e.signal_ids) if (ids.includes(id)) ud[id] = e.klasse;
+      const ud: Record<string, "A" | "B" | "senere"> = {};
+      for (const e of [...liste.a, ...liste.b, ...liste.senere]) for (const id of e.signal_ids) if (ids.includes(id)) ud[id] = e.klasse;
       return ud;
     },
     async gemSoegning(jobId, resultat, rotation) {
@@ -170,21 +174,25 @@ export type SoegeGrundlag = {
   omraader: Omraade[];
   emner: Soegeemne[];
   rotation: Rotation[];
+  kildegrupper: Kildegruppe[];
+  landsrotation: Landsrotation[];
   priser: Record<string, Modelpris>;
 };
 
 /** Alt, planen bygges af. Læses med den klient, der kalder (serverens eller administratorens egen). */
 export async function hentSoegeGrundlag(sb: any): Promise<SoegeGrundlag> {
-  const [ind, agent, distrikter, omraader, emner, rotation, priser] = await Promise.all([
+  const [ind, agent, distrikter, omraader, emner, rotation, priser, grupper, land] = await Promise.all([
     sb.from("salesbot_indstillinger").select("aktiv").maybeSingle(),
     sb.from("salesbot_agenter").select(AGENT_FELTER).eq("kode", "1B").maybeSingle(),
     sb.from("distrikter").select("id, navn").eq("aktiv", true).order("navn"),
     sb.from("salesbot_soegeomraade").select("id, distrikt_id, byer, sort, aktiv").order("sort").order("id"),
-    sb.from("salesbot_soegeemne").select("id, tekst, sort, aktiv").order("sort").order("id"),
+    sb.from("salesbot_soegeemne").select("id, tekst, sort, aktiv, omfang").order("sort").order("id"),
     sb.from("salesbot_soegerotation").select("omraade_id, emne_id, sidst_soegt_at").limit(5000),
     sb.from("salesbot_modelpriser").select("*"),
+    sb.from("salesbot_kildegruppe").select("id, navn, domaener, sort, aktiv").order("sort").order("navn"),
+    sb.from("salesbot_landsrotation").select("kildegruppe_id, emne_id, sidst_soegt_at").limit(2000),
   ]);
-  for (const r of [ind, agent, distrikter, omraader, emner, rotation, priser]) tjek(r);
+  for (const r of [ind, agent, distrikter, omraader, emner, rotation, priser, grupper, land]) tjek(r);
   const a = agent.data;
   return {
     hovedAktiv: !!ind.data?.aktiv,
@@ -193,6 +201,8 @@ export async function hentSoegeGrundlag(sb: any): Promise<SoegeGrundlag> {
     omraader: (omraader.data ?? []) as Omraade[],
     emner: (emner.data ?? []) as Soegeemne[],
     rotation: (rotation.data ?? []) as Rotation[],
+    kildegrupper: (grupper.data ?? []) as Kildegruppe[],
+    landsrotation: (land.data ?? []) as Landsrotation[],
     priser: Object.fromEntries(((priser.data ?? []) as any[]).map((p) => [p.model as string, modelpris(p) as Modelpris])),
   };
 }
@@ -200,7 +210,7 @@ export async function hentSoegeGrundlag(sb: any): Promise<SoegeGrundlag> {
 export function planFraGrundlag(g: SoegeGrundlag, type: KoerselType, idag: string, distriktId?: string | null) {
   return lavPlan({
     type, hovedAktiv: g.hovedAktiv, agentAktiv: !!g.agent?.aktiv, prKald: g.agent?.max_soegninger ?? 0, prNat: g.agent?.max_soegninger_nat ?? 0, idag,
-    distrikter: g.distrikter, omraader: g.omraader, emner: g.emner, rotation: g.rotation, distriktId: distriktId ?? null,
+    distrikter: g.distrikter, omraader: g.omraader, emner: g.emner, rotation: g.rotation, kildegrupper: g.kildegrupper, landsrotation: g.landsrotation, distriktId: distriktId ?? null,
     modeller: SAMMENLIGN_MODELLER.filter((m) => !!g.priser[m]),
   });
 }

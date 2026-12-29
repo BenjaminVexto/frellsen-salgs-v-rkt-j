@@ -1,9 +1,11 @@
-import { advarsler, ansatteTekst, fastFrafald, reklame, relevans, type Afvisning, type AfvisAarsag, type Brancheregel, type Kandidat, type Reklame } from "./emner";
-import { aeldreKilde, AELDRE_KILDE_TEKST, danskDag, grundTekst, samlEmner, type Klasse, type Signal } from "./signaler";
+import { advarsler, ansatteTekst, fastFrafald, reklame, relevans, vaekstTaellerIkke, type Afvisning, type AfvisAarsag, type Brancheregel, type Kandidat, type Reklame } from "./emner";
+import { aeldreKilde, AELDRE_KILDE_TEKST, danskDag, grundTekst, samlEmner, tidspunktTekst, tjekPlan, TJEK_PLAN_TEKST, type EmneKlasse, type Signal } from "./signaler";
 
 /**
  * Den løbende liste "Oplagte emner": signaler (hvem er klar) gennem filteret (hvem er relevant).
  * Ingen lofter, ingen trin, ingen "næste i rækken" – alle nye A-emner vises, nyeste først; B-emner står under "Næsten".
+ * En kommende ændring af stedet, der ligger mere end 12 måneder ude, står under "Kommer senere" og flytter selv til
+ * Oplagte, når der er 12 måneder til – med mærket "Tjek, at planen stadig holder".
  */
 
 export type Beslutning = { p: string; cvr: string; status: "godkendt" | "afvist"; aarsag: AfvisAarsag | null; at: string };
@@ -22,7 +24,9 @@ export type OplagtEmne = {
   saelger_navn: string | null;
   saelger_aktiv: boolean;
   ansatte_tekst: string;
-  klasse: Klasse;
+  klasse: EmneKlasse;
+  /** Hvornår det ventes at ske, i almindelige ord – når kilden oplyser det. */
+  forventet: string | null;
   /** Grunden til at ringe, i én almindelig sætning. */
   grund: string;
   kilde_url: string | null;
@@ -43,7 +47,7 @@ export type OplagtEmne = {
 export const tidligereKundeTekst = (senesteKoeb: string | null | undefined): string =>
   senesteKoeb && /^\d{4}-\d{2}-\d{2}/.test(senesteKoeb) ? `Tidligere kunde · seneste køb ${danskDag(senesteKoeb)}` : "Tidligere kunde · seneste køb ukendt";
 
-export type OplagteListe = { a: OplagtEmne[]; b: OplagtEmne[]; frafald: Record<string, number> };
+export type OplagteListe = { a: OplagtEmne[]; b: OplagtEmne[]; senere: OplagtEmne[]; frafald: Record<string, number> };
 
 /** Et distrikts sælger – bruges, når et signal kender den NYE adresse, og distriktet derfor følger den. */
 export type DistriktInfo = { navn: string | null; saelger: string | null; saelger_navn: string | null; saelger_aktiv: boolean };
@@ -61,10 +65,16 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
   const afvisninger: Afvisning[] = i.beslutninger.filter((b) => b.status === "afvist").map((b) => ({ p: b.p, cvr: b.cvr, aarsag: b.aarsag, at: b.at }));
   const frafald: Record<string, number> = {};
   const tael = (a: string) => { frafald[a] = (frafald[a] ?? 0) + 1; };
-  const ud: OplagteListe = { a: [], b: [], frafald };
+  const ud: OplagteListe = { a: [], b: [], senere: [], frafald };
   const brugt = new Set<string>();
+  // Vækst fra CVR tæller ikke for markerede brancher og redning/ambulance; virksomheden kan stadig komme med på en nyhed.
+  const signaler = i.signaler.filter((s) => {
+    if (s.type !== "vaekst") return true;
+    const k = s.p_nummer ? prP.get(s.p_nummer) : prCvr.get(s.cvr ?? "")?.[0];
+    return !k || !vaekstTaellerIkke(k, i.regler);
+  });
 
-  for (const e of samlEmner(i.signaler, i.idag)) {
+  for (const e of samlEmner(signaler, i.idag)) {
     // Kender signalet kun CVR-nummeret, bruges virksomhedens største adresse, der ikke falder fra i databasen.
     const k0 = e.p
       ? prP.get(e.p)
@@ -77,7 +87,8 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
     // Allerede godkendt eller fjernet som støj: vises først igen, når der er kommet et nyt signal siden.
     const seneste = i.beslutninger.filter((b) => b.p === k.p && (b.status === "godkendt" || b.aarsag === "stoej")).map((b) => b.at).sort().at(-1);
     if (seneste && !(e.nyeste > seneste)) continue;
-    const r = relevans(k, i.regler, afvisninger, { idag: i.idag, harSignal: true, staerkt: e.staerk });
+    // "Kommer senere" er en stærk grund, der blot ligger længere ude: en tidligere kunde må gerne stå dér.
+    const r = relevans(k, i.regler, afvisninger, { idag: i.idag, harSignal: true, staerkt: e.staerk || e.klasse === "senere" });
     if (!r.relevant) { tael(r.aarsag); continue; }
     brugt.add(k.p);
     const aeldre = e.signaler.length > 0 && e.signaler.every((s) => aeldreKilde(s, i.idag));
@@ -88,12 +99,13 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
       distrikt_id: k.distrikt_id ?? "", distrikt_navn: k.distrikt_navn ?? null,
       saelger_id: aktiv ? k.saelger : null, saelger_navn: k.saelger_navn ?? null, saelger_aktiv: aktiv,
       ansatte_tekst: ansatteTekst(k), klasse: e.klasse, grund: `${grundTekst(e.signaler)}${aeldre ? ` ${AELDRE_KILDE_TEKST}.` : ""}`,
+      forventet: foerste ? tidspunktTekst(foerste) : null,
       kilde_url: foerste?.kilde_url ?? null, kilde_dato: foerste?.kilde_dato ?? null, nyeste: e.nyeste,
-      maerker: [...r.maerker, ...(e.signaler.some((s) => s.type === "vaekst" && s.data?.["cvr_tjekket"] === false) ? ["Vækst ikke tjekket mod virksomhedens øvrige adresser"] : [])],
+      maerker: [...(e.signaler.some((s) => tjekPlan(s, i.idag)) ? [TJEK_PLAN_TEKST] : []), ...r.maerker, ...(e.signaler.some((s) => s.type === "vaekst" && s.data?.["cvr_tjekket"] === false) ? ["Vækst ikke tjekket mod virksomhedens øvrige adresser"] : [])],
       advarsler: advarsler(k), reklame: reklame(k), ringeliste: k.ringeliste, signal_ids: e.signaler.map((s) => s.id),
       tidligere_kunde: k.tidligere === true, seneste_koeb: k.tidligere === true ? (k.seneste_koeb ?? null) : null,
     };
-    (e.klasse === "A" ? ud.a : ud.b).push(emne);
+    (e.klasse === "A" ? ud.a : e.klasse === "B" ? ud.b : ud.senere).push(emne);
   }
   return ud;
 }

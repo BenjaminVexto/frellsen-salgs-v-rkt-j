@@ -145,8 +145,11 @@ describe("Signaler: styrken beregnes i kode", () => {
   });
   it("kilden må højst være 6 måneder gammel – 12 ved byggeri, der ikke er færdigt", () => {
     expect(signalStyrke(sig({ planlagt: true, kilde_dato: "2026-05-01" }), IDAG)).toBe("intet");
-    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-05-01" }), IDAG)).toBe("staerk");
-    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2025-11-01" }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ type: "nyt_domicil", haendelse_dato: "2027-06-01", kilde_dato: "2026-05-01" }), IDAG)).toBe("staerk");
+    expect(signalStyrke(sig({ type: "nyt_domicil", haendelse_dato: "2027-06-01", kilde_dato: "2025-11-01" }), IDAG)).toBe("middel"); // ældre kilde, tjek status
+    // Kendes tidspunktet slet ikke, skal kilden være under 6 måneder gammel – også ved byggeri.
+    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-05-01" }), IDAG)).toBe("intet");
+    expect(signalStyrke(sig({ type: "nyt_domicil", planlagt: true, kilde_dato: "2026-09-01" }), IDAG)).toBe("staerk");
     expect(signalStyrke(sig({ type: "nyt_domicil", haendelse_dato: "2026-12-01", kilde_dato: "2026-05-01" }), IDAG)).toBe("intet"); // færdigt byggeri: 6 måneder
     expect(signalStyrke(sig({ planlagt: true, kilde_dato: null }), IDAG)).toBe("middel"); // dato ukendt: højst middel
   });

@@ -125,7 +125,11 @@ export const AFLEVER_SIDE = "aflever_side";
 
 const str = (description: string) => ({ type: ["string", "null"], description });
 
-export const soegevaerktoej = (max: number) => ({ type: "web_search_20250305", name: "web_search", max_uses: max, user_location: { type: "approximate", country: "DK" } });
+/** Websøgningen. Enten kun de tilladte domæner (allowed_domains) eller uden de spærrede (blocked_domains) – aldrig begge. */
+export const soegevaerktoej = (max: number, d?: { tilladte?: string[] | null; spaerrede?: string[] | null }) => ({
+  type: "web_search_20250305", name: "web_search", max_uses: max, user_location: { type: "approximate", country: "DK" },
+  ...(d?.tilladte?.length ? { allowed_domains: d.tilladte } : d?.spaerrede?.length ? { blocked_domains: d.spaerrede } : {}),
+});
 
 const KONTAKT_FELTER = {
   navn: str("Personens fulde navn."),

@@ -6,7 +6,12 @@ import { emneKlasse, signalStyrke, type Signal } from "./signaler";
 import { koerSoegeJob, koerSoegeJobHelt, type NytNyhedssignal, type SoegeDb } from "./soeg-motor.server";
 import { reservation } from "./pris";
 import { bygOplagte } from "./oplagte";
+import { bygKunderPaaVej, kundeBesked, vaelgKonto, type KundeKonto } from "./kunder";
+import { cvrSignaler, tjekPlan, type CvrKandidat } from "./signaler";
+import { vaekstTaellerIkke, type Brancheregel } from "./emner";
+import { readFileSync } from "node:fs";
 import {
+  afvisteDomaener, BY_SPAERREDE, dagensByer, kildeDatoer, laesSideAlder, reneDomaener, soegeAar, vaelgLandssoegninger, type Kildegruppe,
   datoISiden, datoKandidater, distriktTilstandTekst, fundUdfaldTekst, senesteSoegning, fundSvarSchema, genbrugeligt, kompletteFund, laesDatoer, MAX_DATO_HENT, MAX_FUND,
   bygLog, bygSoegeBruger, bygSoegeVaerktoejer, findDublet, fundTilUdkast, hoejstPris, lavPlan, normLink, soegeLinks, soegetekst, stoejRegler, STOEJ_AARSAGER, vaelgMatch, vaelgSoegninger,
   type JobLog, type MatchKandidat, type Omraade, type Plan, type PlanInd, type RaaFund, type Soegeemne,
@@ -37,10 +42,17 @@ const adresse = (o: Partial<Kandidat> = {}): Kandidat => ({
   reklame_p: false, reklame_v: false, distrikt_id: "d1", distrikt_navn: "Sydjylland", saelger: "s1", saelger_navn: "Sælger", saelger_aktiv: true, ringeliste: null, deler_adresse: null, parent_kunde: null, frafald: null, ...o,
 });
 const usage = (i: number, o: number, soeg = 0) => ({ input_tokens: i, output_tokens: o, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, server_tool_use: { web_search_requests: soeg } });
-const resultater = (...urls: string[]) => ({ type: "web_search_tool_result", tool_use_id: "s1", content: urls.map((url) => ({ type: "web_search_result", url, title: "t", page_age: null })) });
+/** Søgeresultater. Kildens dato kommer fra feltet page_age – som standard 10. december 2026. */
+const ALDER = "December 10, 2026";
+const resultaterMed = (alder: string | null, ...urls: string[]) => ({ type: "web_search_tool_result", tool_use_id: "s1", content: urls.map((url) => ({ type: "web_search_result", url, title: "t", page_age: alder })) });
+const resultater = (...urls: string[]) => resultaterMed(ALDER, ...urls);
 /** Et svar fra Messages API: søgeresultater og afleveringen. */
-const svar = (f: unknown, urls: string[] = [KILDE], u = usage(20000, 400, 2)) =>
-  new Response(JSON.stringify({ stop_reason: "tool_use", content: [resultater(...urls), { type: "tool_use", id: "t1", name: "aflever_fund", input: { fund: f } }], usage: u }), { status: 200 });
+const svar = (f: unknown, urls: string[] = [KILDE], u = usage(20000, 400, 2), alder: string | null = ALDER) =>
+  new Response(JSON.stringify({ stop_reason: "tool_use", content: [resultaterMed(alder, ...urls), { type: "tool_use", id: "t1", name: "aflever_fund", input: { fund: f } }], usage: u }), { status: 200 });
+
+/** Søgeresultater uden dato (page_age mangler): kildens dato er ukendt, uanset hvad modellen skriver. */
+const svarUdenAlder = (f: unknown) => svar(f, [KILDE], usage(20000, 400, 2), null);
+const BEKRAEFTET = new Map([[normLink(KILDE) as string, "2026-12-10"]]);
 
 type Mock = {
   agent?: Agent; pris?: Modelpris | null; model?: string; aktiv?: boolean; agentAktiv?: boolean; manuel?: boolean; loft?: number; brugt?: number; proeve?: boolean; plan?: Plan | null;
@@ -70,7 +82,7 @@ function mockDb(o: Mock = {}) {
     noegleAfvist: vi.fn(async () => { t.slukket = true; t.status = "fejl"; t.fejltekst = "API-nøglen afvises"; }),
     kandidater: vi.fn(async () => o.kandidater ?? []),
     cvrOpslag: vi.fn(async () => o.cvr ?? []),
-    distrikt: vi.fn(async (_p, by) => (by === "Aarhus" ? { distrikt_id: "d2", distrikt_navn: "Midtjylland" } : null)),
+    distrikt: vi.fn(async (_p, by) => (by === "Aarhus" ? { distrikt_id: "d2", distrikt_navn: "Midtjylland" } : by === "Nordhavn" ? { distrikt_id: "d9", distrikt_navn: "Storkøbenhavn" } : null)),
     filter: vi.fn(async (cvr) => adresser[cvr] ?? []),
     hentAdresser: vi.fn(async (cvr) => { t.hentet.push(cvr); adresser[cvr] = o.efterHent?.[cvr] ?? []; }),
     afvisninger: vi.fn(async () => []),
@@ -129,10 +141,10 @@ describe("agent 1B: fra fund til signal", () => {
 
   it("dato ukendt: et fund uden dato på kilden kan højst blive B – også en kildedato i fremtiden tæller som ukendt", async () => {
     const m = mockDb({ kandidater: CRM, adresser: { "11111111": [adresse()] } });
-    await koer(m.db, [svar([fund({ kilde_dato: null })])]).resultat;
+    await koer(m.db, [svarUdenAlder([fund({ kilde_dato: null })])]).resultat;
     expect(m.t.gemt[0]?.kilde_dato).toBeNull();
     expect(m.t.resultat?.taelling).toMatchObject({ nye_a: 0, nye_b: 1 });
-    const u = fundTilUdkast(fund({ kilde_dato: "2027-06-01" }), new Set([normLink(KILDE) as string]), IDAG);
+    const u = fundTilUdkast(fund(), new Set([normLink(KILDE) as string]), IDAG, new Map([[normLink(KILDE) as string, "2027-06-01"]]));
     expect("udkast" in u && u.udkast.kilde_dato).toBeNull();
     const s = (o: Partial<Signal>): Signal => ({ id: "1", cvr: "1", p_nummer: "1", type: "nyt_domicil", haendelse_dato: null, planlagt: true, kilde: "nyhed", kilde_url: KILDE, kilde_dato: null, tekst: "t", vurdering: "god", oprettet_at: "2026-12-20T00:00:00Z", ...o });
     expect(signalStyrke(s({}), IDAG)).toBe("middel");
@@ -143,26 +155,44 @@ describe("agent 1B: fra fund til signal", () => {
 
   it("en flytning, der allerede er sket for mere end 2 måneder siden, gemmes ikke", async () => {
     const m = mockDb({ kandidater: CRM, adresser: { "11111111": [adresse()] } });
-    await koer(m.db, [svar([
-      fund({ type: "flytning", status: "sket", haendelse_dato: "2026-08-01" }),
-      fund({ virksomhed: "Gammel A/S", status: "planlagt", haendelse_dato: null, kilde_dato: "2025-01-01" }),
-      fund({ virksomhed: "Jubilar A/S", type: "jubilaeum" }),
-    ])]).resultat;
+    const GAMMEL = "https://avisen.example/arkiv/gammel";
+    await koer(m.db, [new Response(JSON.stringify({ stop_reason: "tool_use", usage: usage(20000, 400, 2), content: [
+      resultater(KILDE), resultaterMed("January 1, 2025", GAMMEL),
+      { type: "tool_use", id: "t1", name: "aflever_fund", input: { fund: [
+        fund({ type: "flytning", status: "sket", haendelse_dato: "2026-08-01" }),
+        fund({ virksomhed: "Gammel A/S", status: "planlagt", haendelse_dato: null, kilde_url: GAMMEL }),
+        fund({ virksomhed: "Jubilar A/S", type: "jubilaeum" }),
+      ] } },
+    ] }), { status: 200 })]).resultat;
     expect(m.t.gemt).toHaveLength(0);
     expect(m.t.resultat?.taelling.frafald).toEqual({ uden_vaerdi: 2, anden_type: 1 });
     expect(m.db.kandidater).not.toHaveBeenCalled();
   });
 
-  it("nuværende kunder gemmes ikke som emne og tælles pr. årsag", async () => {
-    const m = mockDb({ kandidater: CRM, adresser: { "11111111": [adresse({ frafald: "kunde" })] } });
+  it("nuværende kunder bliver aldrig et emne: et stærkt fund gemmes som kunde på vej, alt andet tælles pr. årsag", async () => {
+    const kunde = { kandidater: CRM, adresser: { "11111111": [adresse({ frafald: "kunde" })] } };
+    const m = mockDb(kunde);
     await koer(m.db, [svar([fund()])]).resultat;
-    expect(m.t.gemt).toHaveLength(0);
-    expect(m.t.resultat?.taelling).toMatchObject({ koblede: 1, frafald: { kunde: 1 } });
-    // En kunde uden CVR-nummer med samme navn og by er også en kunde.
-    const m2 = mockDb({ kandidater: [{ cvr: null, navn: "Nordfirma A/S", by: "Kolding", kilde: "crm", kunde: true }] });
+    expect(m.t.gemt).toHaveLength(1);
+    expect(m.t.gemt[0]).toMatchObject({ cvr: "11111111", data: { kunde: true } });
+    expect(m.t.resultat?.fund[0]).toMatchObject({ udfald: "kunde", klasse: null });
+    expect(m.t.resultat?.taelling).toMatchObject({ kunder: 1, nye_a: 0, nye_b: 0, frafald: {} });
+    // Et fund, der ikke er stærkt (opkøb, eller en kilde uden bekræftet dato), kasseres som før.
+    for (const s of [svar([fund({ type: "opkoeb" })]), svarUdenAlder([fund()])]) {
+      const svag = mockDb(kunde);
+      await koer(svag.db, [s]).resultat;
+      expect(svag.t.gemt).toHaveLength(0);
+      expect(svag.t.resultat?.taelling).toMatchObject({ koblede: 1, kunder: 0, frafald: { kunde_uden_grund: 1 } });
+    }
+    // En kunde uden CVR-nummer med samme navn og by: fundet hænger på kundekortet, når præcis ét kort passer.
+    const m2 = mockDb({ kandidater: [{ cvr: null, navn: "Nordfirma A/S", by: "Kolding", kilde: "crm", kunde: true, id: "konto-1" }] });
     await koer(m2.db, [svar([fund()])]).resultat;
-    expect(m2.t.gemt).toHaveLength(0);
-    expect(m2.t.resultat?.taelling.frafald).toEqual({ kunde: 1 });
+    expect(m2.t.gemt[0]).toMatchObject({ cvr: null, company_id: "konto-1", data: { kunde: true } });
+    expect(m2.t.resultat?.fund[0]).toMatchObject({ udfald: "kunde" });
+    const m3 = mockDb({ kandidater: [1, 2].map((n) => ({ cvr: null, navn: "Nordfirma A/S", by: "Kolding", kilde: "crm" as const, kunde: true, id: `konto-${n}` })) });
+    await koer(m3.db, [svar([fund()])]).resultat;
+    expect(m3.t.gemt).toHaveLength(0);
+    expect(m3.t.resultat?.taelling.frafald).toEqual({ kunde: 1 });
   });
 
   it("uklart match: flere virksomheder med samme navn og by kobles ikke, men lægges under Skal afklares med højst 3 forslag", async () => {
@@ -311,8 +341,8 @@ describe("agent 1B: plan, rotation og log", () => {
     distrikter: [{ id: "d1", navn: "Sydjylland" }, { id: "d2", navn: "Midtjylland" }, { id: "d3", navn: "Nordjylland" }], omraader, emner, rotation: [], ...o,
   });
 
-  it("måned og år sættes ind af koden, og den kombination, der er længst tid siden, kommer først", () => {
-    expect(soegetekst(["Kolding", "Vejen"], "flytter til nyt domicil", "2027-03-02")).toBe("flytter til nyt domicil Kolding OR Vejen marts 2027");
+  it("året sættes ind af koden uden månedsnavn og uden OR, og den kombination, der er længst tid siden, kommer først", () => {
+    expect(soegetekst(["Kolding", "Vejen", "Esbjerg"], "flytter til nyt domicil", "2027-03-02")).toBe("flytter til nyt domicil Kolding Vejen 2027");
     const d1 = omraader.filter((o) => o.distrikt_id === "d1");
     const foerste = vaelgSoegninger(d1, emner, [], 2, IDAG);
     // Aldrig søgt: to forskellige områder og to forskellige emner samme nat.
@@ -508,7 +538,6 @@ describe("agent 1B: tidligere kunder", () => {
   it("ønsker ikke kontakt, nuværende kunde på en anden konto og en database uden det nye felt er stadig altid ude", async () => {
     for (const [a, aarsag] of [
       [tidligere({ frafald_ellers: "ikke_kontakt" }), "ikke_kontakt"],
-      [adresse({ frafald: "kunde", tidligere: false, frafald_ellers: "kunde" }), "kunde"],
       [adresse({ frafald: "tidligere_kunde" }), "tidligere_kunde"],
     ] as [Kandidat, string][]) {
       const m = mockDb({ kandidater: CRM, adresser: { "11111111": [a] } });
@@ -516,6 +545,14 @@ describe("agent 1B: tidligere kunder", () => {
       expect(m.t.gemt).toHaveLength(0);
       expect(m.t.resultat?.taelling.frafald).toEqual({ [aarsag]: 1 });
     }
+    // Nuværende kunde på en anden konto med samme CVR-nummer: aldrig et emne – kun en kunde på vej.
+    const m = mockDb({ kandidater: CRM, adresser: { "11111111": [adresse({ frafald: "kunde", tidligere: false, frafald_ellers: "kunde" })] } });
+    await koer(m.db, [svar([fund()])]).resultat;
+    expect(m.t.resultat?.fund[0]).toMatchObject({ udfald: "kunde" });
+    expect(m.t.resultat?.taelling).toMatchObject({ nye_a: 0, nye_b: 0 });
+    const s: Signal = { ...(m.t.gemt[0] as NytNyhedssignal & { id: string }), vurdering: "god", oprettet_at: `${IDAG}T04:00:00Z` };
+    const liste = bygOplagte({ signaler: [s], penheder: [adresse({ frafald: "kunde" })], regler: [], beslutninger: [], idag: IDAG });
+    expect([liste.a, liste.b, liste.senere]).toEqual([[], [], []]);
   });
 
   it("Oplagte emner: kun et stærkt signal bringer en tidligere kunde på listen – aldrig to middel eller vækst fra CVR", () => {
@@ -546,7 +583,7 @@ describe("agent 1B: manglende kildedato", () => {
 
   it("et fund, der ellers ville være stærkt, får kildesiden hentet én gang, og datoen bruges kun, når den står på siden", async () => {
     const m = mockDb(MED);
-    const k = koer(m.db, [svar([udenDato()]), datosvar([{ url: KILDE, tekst: "Erhverv\nUdgivet 3. december 2026 kl. 07.10\nNordfirma flytter" }], [{ url: KILDE, dato: "2026-12-03" }])]);
+    const k = koer(m.db, [svarUdenAlder([udenDato()]), datosvar([{ url: KILDE, tekst: "Erhverv\nUdgivet 3. december 2026 kl. 07.10\nNordfirma flytter" }], [{ url: KILDE, dato: "2026-12-03" }])]);
     expect((await k.resultat).status).toBe("faerdig");
     expect(k.kald).toHaveLength(2);
     const hent = k.kald[1]?.body;
@@ -567,7 +604,7 @@ describe("agent 1B: manglende kildedato", () => {
       new Response(JSON.stringify({ error: { type: "api_error", message: "nede" } }), { status: 500 }),
     ]) {
       const m = mockDb(MED);
-      expect((await koer(m.db, [svar([udenDato()]), d]).resultat).status).toBe("faerdig");
+      expect((await koer(m.db, [svarUdenAlder([udenDato()]), d]).resultat).status).toBe("faerdig");
       expect(m.t.gemt[0]).toMatchObject({ kilde_dato: null });
       expect(m.t.resultat?.fund[0]).toMatchObject({ klasse: "B" });
     }
@@ -579,7 +616,9 @@ describe("agent 1B: manglende kildedato", () => {
     expect(datoKandidater(mange, links, IDAG)).toEqual(["https://a.dk/1", "https://a.dk/2", "https://a.dk/3"]);
     expect(MAX_DATO_HENT).toBe(3);
     // Har kilden en dato, eller er fundet under alle omstændigheder ikke stærkt, hentes intet.
-    expect(datoKandidater([fund({ kilde_url: "https://a.dk/1" })], links, IDAG)).toEqual([]);
+    expect(datoKandidater([udenDato({ kilde_url: "https://a.dk/1" })], links, IDAG, new Map([["a.dk/1", "2026-12-10"]]))).toEqual([]);
+    // Modellens egen dato er ikke en bekræftelse: siden hentes alligevel.
+    expect(datoKandidater([fund({ kilde_url: "https://a.dk/1" })], links, IDAG)).toEqual(["https://a.dk/1"]);
     expect(datoKandidater([udenDato({ kilde_url: "https://a.dk/1", type: "opkoeb" })], links, IDAG)).toEqual([]);
     expect(datoKandidater([udenDato({ kilde_url: "https://a.dk/1", status: "uklart", haendelse_dato: null })], links, IDAG)).toEqual([]);
     expect(datoKandidater([udenDato({ kilde_url: "https://ukendt.dk/x" })], links, IDAG)).toEqual([]);
@@ -594,7 +633,8 @@ describe("agent 1B: manglende kildedato", () => {
   it("ældre kilde, men byggeriet oplyses færdigt i fremtiden: vises som B med 'Ældre kilde, tjek status' i stedet for at blive kasseret", async () => {
     const gammel = fund({ kilde_dato: "2024-09-06", haendelse_dato: null, haendelse_periode: "2027", status: "planlagt", tekst: "Får nyt hovedkontor, som ventes færdigt i 2027" });
     const m = mockDb(MED);
-    const k = koer(m.db, [svar([gammel])]);
+    const k = koer(m.db, [svar([gammel], [KILDE], usage(20000, 400, 2), "September 6, 2024")]);
+    const GAMMEL_DATO = new Map([[normLink(KILDE) as string, "2024-09-06"]]);
     expect((await k.resultat).status).toBe("faerdig");
     expect(k.kald).toHaveLength(1);
     expect(m.t.gemt[0]).toMatchObject({ kilde_dato: "2024-09-06", data: { periode: "2027" } });
@@ -608,10 +648,11 @@ describe("agent 1B: manglende kildedato", () => {
     expect(liste.a).toHaveLength(0);
     expect(liste.b[0]?.grund).toMatch(/Ældre kilde, tjek status\.$/);
     // Uden en oplyst dato eller periode i fremtiden – eller når perioden er passeret – kasseres en for gammel kilde som før.
-    expect(fundTilUdkast({ ...gammel, haendelse_periode: null }, new Set([normLink(KILDE) as string]), IDAG)).toEqual({ kasseret: "uden_vaerdi" });
-    expect(fundTilUdkast({ ...gammel, haendelse_periode: "2025" }, new Set([normLink(KILDE) as string]), IDAG)).toEqual({ kasseret: "uden_vaerdi" });
-    // En periode fra en frisk kilde tæller som en dato i fremtiden.
-    expect(signalStyrke({ ...s, kilde_dato: "2026-12-01", data: { periode: "2028-K1" } }, IDAG)).toBe("staerk");
+    expect(fundTilUdkast({ ...gammel, haendelse_periode: null }, new Set([normLink(KILDE) as string]), IDAG, GAMMEL_DATO)).toEqual({ kasseret: "uden_vaerdi" });
+    expect(fundTilUdkast({ ...gammel, haendelse_periode: "2025" }, new Set([normLink(KILDE) as string]), IDAG, GAMMEL_DATO)).toEqual({ kasseret: "uden_vaerdi" });
+    // En periode fra en frisk kilde tæller som en dato i fremtiden – inden for 12 måneder er den stærk, længere ude "senere".
+    expect(signalStyrke({ ...s, kilde_dato: "2026-12-01", data: { periode: "2027-K4" } }, IDAG)).toBe("staerk");
+    expect(signalStyrke({ ...s, kilde_dato: "2026-12-01", data: { periode: "2028-K1" } }, IDAG)).toBe("senere");
   });
 });
 
@@ -635,5 +676,365 @@ describe("Seneste søgning: nattens fund i almindelige ord", () => {
     const k = (id: string, type: "nat" | "manuel" | "sammenlign") => ({ id, type, tidspunkt: "", distrikter: [], soegninger: 0, pris_usd: 0, taelling: { fund: 0, koblede: 0, uklare: 0, dubletter: 0, nye_a: 0, nye_b: 0, frafald: {} } });
     expect(senesteSoegning([k("1", "sammenlign"), k("2", "manuel"), k("3", "nat")])?.id).toBe("2");
     expect(senesteSoegning([k("1", "sammenlign")])).toBeNull();
+  });
+});
+
+/* ---------- Landsdækkende søgning, kildens dato, 12-måneders-reglen og kunder på vej ---------- */
+
+const RITZAU = (n: string) => `https://via.ritzau.dk/pressemeddelelse/${n}`;
+const GRUPPER: Kildegruppe[] = [
+  { id: "g1", navn: "Pressemeddelelser", domaener: ["via.ritzau.dk"], sort: 1, aktiv: true },
+  { id: "g2", navn: "Erhvervsmæglere og udlejere", domaener: ["edc.dk", "colliers.com", "cbre.dk", "wihlborgs.dk", "jeudan.dk", "nyboligerhverv.dk"], sort: 2, aktiv: true },
+  { id: "g3", navn: "Bygge- og ejendomsmedier", domaener: ["byggeri-arkitektur.dk", "dansk-byudvikling.dk", "estatemedia.dk", "ejendomswatch.dk", "byrummonitor.dk", "licitationen.dk", "building-supply.dk"], sort: 3, aktiv: true },
+];
+const LANDSEMNER: Soegeemne[] = [
+  { id: "l1", tekst: "flytter hovedkontor nyt domicil medarbejdere flytter ind", sort: 11, aktiv: true, omfang: "land" },
+  { id: "l2", tekst: "nyt kontordomicil rejsegilde lejer indflytning", sort: 12, aktiv: true, omfang: "land" },
+  { id: "l3", tekst: "indgår lejekontrakt nyt kontor indflytning", sort: 13, aktiv: true, omfang: "land" },
+];
+const BYEMNER: Soegeemne[] = [{ id: "e1", tekst: "flytter til nyt domicil", sort: 1, aktiv: true }, { id: "e6", tekst: "opkøb eller fusion", sort: 7, aktiv: false }];
+const SEKS = ["Midtjylland", "Nordjylland", "Sønderjylland/Fyn", "Storkøbenhavn", "Nord- og Nordvestsjælland", "Syd- og Midtsjælland"].map((navn, n) => ({ id: `d${n + 1}`, navn }));
+const SEKS_OMRAADER: Omraade[] = SEKS.map((d, n) => ({ id: `o${n + 1}`, distrikt_id: d.id, byer: ["Aby", "Bby", "Cby", "Dby"], sort: 1, aktiv: true }));
+const natInd = (o: Partial<PlanInd> = {}): PlanInd => ({
+  type: "nat", hovedAktiv: true, agentAktiv: true, prKald: 2, prNat: 12, idag: IDAG, distrikter: SEKS, omraader: SEKS_OMRAADER, emner: [...BYEMNER, ...LANDSEMNER], rotation: [],
+  kildegrupper: GRUPPER, landsrotation: [], ...o,
+});
+const LANDSPLAN: Plan = {
+  type: "soegning", omfang: "land", distrikt_id: null, distrikt_navn: "Hele landet: Pressemeddelelser", kildegruppe_id: "g1", tilladte: ["via.ritzau.dk"],
+  soegninger: [{ omraade_id: null, kildegruppe_id: "g1", emne_id: "l1", byer: [], emne: "flytter hovedkontor nyt domicil medarbejdere flytter ind", tekst: "flytter hovedkontor nyt domicil medarbejdere flytter ind 2027" }],
+};
+/** De fire fund fra den landsdækkende søgning i pressemeddelelser. Navne og tal er kun testdata. */
+const EG = fund({ virksomhed: "EG A/S", by: "Ballerup", ny_adresse: "Nordhavn", type: "flytning", haendelse_dato: null, haendelse_periode: "2027-02", kilde_url: RITZAU("eg"), tekst: "Flytter hovedkontor fra Ballerup til Nordhavn i februar 2027 med 250 medarbejdere" });
+const BRUUN = fund({ virksomhed: "Bruun & Hjejle", by: "København", ny_adresse: "Nordhavn", type: "flytning", haendelse_dato: null, haendelse_periode: "2027-H1", kilde_url: RITZAU("bh"), tekst: "Flytter til Nordhavn i første halvår 2027" });
+const FAGLIGE = fund({ virksomhed: "Det Faglige Hus", by: "Esbjerg", type: "nyt_domicil", haendelse_dato: null, haendelse_periode: "2027-K4", kilde_url: RITZAU("dfh"), tekst: "Flytter 350 medarbejdere til nyt domicil i Esbjerg i slutningen af 2027" });
+const NRGI = fund({ virksomhed: "NRGi", by: "Aarhus", type: "nyt_domicil", haendelse_dato: null, haendelse_periode: "2027-K4", kilde_url: RITZAU("nrgi"), tekst: "Flytter til nyt hovedkontor i Aarhus i slutningen af 2027" });
+const FIRE_CRM: MatchKandidat[] = [
+  { cvr: "20000001", navn: "EG A/S", by: "Ballerup", p: "2000000001", kilde: "penhed" },
+  { cvr: "20000002", navn: "Bruun & Hjejle", by: "København K", p: "2000000002", kilde: "penhed" },
+  { cvr: "20000003", navn: "Det Faglige Hus", by: "Esbjerg", p: "2000000003", kilde: "penhed" },
+  { cvr: "20000004", navn: "NRGi", by: "Aarhus C", p: "2000000004", kilde: "penhed" },
+];
+const FIRE_ADR: Record<string, Kandidat[]> = {
+  "20000001": [adresse({ p: "2000000001", cvr: "20000001", navn: "EG A/S", by: "Ballerup", frafald: "kunde" })],
+  "20000002": [adresse({ p: "2000000002", cvr: "20000002", navn: "Bruun & Hjejle", by: "København K" })],
+  "20000003": [adresse({ p: "2000000003", cvr: "20000003", navn: "Det Faglige Hus", by: "Esbjerg" })],
+  "20000004": [adresse({ p: "2000000004", cvr: "20000004", navn: "NRGi", by: "Aarhus C" })],
+};
+const FIRE_URLS = ["eg", "bh", "dfh", "nrgi"].map(RITZAU);
+
+describe("agent 1B: landsdækkende søgning først", () => {
+  it("ét job pr. kildegruppe med højst 2 søgninger, derefter 1 bysøgning pr. distrikt – og nattens loft gælder dem alle", () => {
+    const p = lavPlan(natInd());
+    expect(p.job.map((j) => [j.plan.distrikt_navn, j.plan.soegninger.length, j.stop])).toEqual([
+      ["Hele landet: Pressemeddelelser", 2, null], ["Hele landet: Erhvervsmæglere og udlejere", 2, null], ["Hele landet: Bygge- og ejendomsmedier", 2, null],
+      ...SEKS.map((d) => [d.navn, 1, null]).sort((a, b) => String(a[0]).localeCompare(String(b[0]), "da")),
+    ]);
+    const land = p.job[0]?.plan;
+    expect(land).toMatchObject({ omfang: "land", distrikt_id: null, kildegruppe_id: "g1", tilladte: ["via.ritzau.dk"] });
+    expect(land?.soegninger.map((s) => s.tekst)).toEqual(["flytter hovedkontor nyt domicil medarbejdere flytter ind 2027", "nyt kontordomicil rejsegilde lejer indflytning 2027"]);
+    // Loftet: de landsdækkende kommer først, og distrikter, der ikke når med, står som ikke søgt.
+    const stram = lavPlan(natInd({ prNat: 7 }));
+    expect(stram.job.filter((j) => !j.stop).reduce((n, j) => n + j.plan.soegninger.length, 0)).toBe(7);
+    expect(stram.job.filter((j) => j.stop === "Nattens loft på 7 søgninger er nået")).toHaveLength(5);
+    // Det emne, det er længst tid siden der er søgt på i gruppen, kommer først.
+    expect(vaelgLandssoegninger(GRUPPER[0] as Kildegruppe, LANDSEMNER, [{ kildegruppe_id: "g1", emne_id: "l1", sidst_soegt_at: "2026-12-27T04:00:00Z" }], 2, IDAG).map((s) => s.emne_id)).toEqual(["l2", "l3"]);
+    // En slukket kildegruppe søges ikke, og en gruppe uden et rigtigt domæne står i loggen i stedet for at vælte resten.
+    const uden = lavPlan(natInd({ kildegrupper: [{ ...(GRUPPER[0] as Kildegruppe), aktiv: false }, { id: "g9", navn: "Forkert", domaener: ["nybolig-erhverv"], sort: 9, aktiv: true }] }));
+    expect(uden.job[0]).toMatchObject({ stop: "Kildegruppen har ingen gyldige domæner" });
+    expect(uden.job.filter((j) => !j.stop)).toHaveLength(6);
+    expect(reneDomaener(["https://www.EDC.dk/erhverv", "edc.dk", "nybolig-erhverv", " cbre.dk "])).toEqual({ ok: ["edc.dk", "cbre.dk"], ugyldige: ["nybolig-erhverv"] });
+  });
+
+  it("årstallet er det år, indflytningen ventes: 1. halvår i år, 3. kvartal skiftevis, 4. kvartal altid næste år – aldrig et månedsnavn", () => {
+    expect(soegeAar("2027-01-04")).toBe(2027);
+    expect(soegeAar("2027-06-30")).toBe(2027);
+    expect(soegeAar("2027-10-01")).toBe(2028);
+    expect(soegeAar("2026-12-28")).toBe(2027);
+    // 3. kvartal: skiftevis – fra dag til dag og fra søgning til søgning samme nat.
+    expect(new Set([soegeAar("2027-08-10"), soegeAar("2027-08-11")])).toEqual(new Set([2027, 2028]));
+    expect(new Set([soegeAar("2027-08-10", 0), soegeAar("2027-08-10", 1)])).toEqual(new Set([2027, 2028]));
+    for (const j of lavPlan(natInd({ idag: "2027-08-10" })).job) for (const x of j.plan.soegninger) {
+      expect(x.tekst).toMatch(/ 202[78]$/);
+      expect(x.tekst).not.toMatch(/ OR |januar|februar|marts|april|maj|juni|juli|august|september|oktober|november|december/i);
+    }
+  });
+
+  it("bysøgninger: højst 2 byer uden OR, alle byer kommer med over tid, og siderne med automatiske adresseskift er spærret", () => {
+    const by = lavPlan(natInd()).job.find((j) => j.plan.omfang === "by")?.plan;
+    expect(by?.spaerrede).toEqual(["danskcvrapi.dk", "ownr.dk", "proff.dk", "linkedin.com"]);
+    expect(by?.soegninger[0]?.byer).toHaveLength(2);
+    const set = new Set(["2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"].flatMap((d) => dagensByer(["Aby", "Bby", "Cby", "Dby"], d)));
+    expect(set.size).toBe(4);
+    expect(bygSoegeVaerktoejer({ soegninger: 1, hentninger: 0, spaerrede: [...BY_SPAERREDE] }).tools[0]).toMatchObject({ blocked_domains: [...BY_SPAERREDE] });
+    const land = bygSoegeVaerktoejer({ soegninger: 2, hentninger: 0, tilladte: ["via.ritzau.dk"], spaerrede: [...BY_SPAERREDE] }).tools[0] as Record<string, unknown>;
+    expect(land).toMatchObject({ allowed_domains: ["via.ritzau.dk"], max_uses: 2 });
+    expect(land["blocked_domains"]).toBeUndefined();
+    // Slåede-fra emner (ny facility manager, opkøb) søges ikke i byerne, og landsemner bruges aldrig dér.
+    expect(vaelgSoegninger(SEKS_OMRAADER.slice(0, 1), [...BYEMNER, ...LANDSEMNER], [], 9, IDAG).map((x) => x.emne_id)).toEqual(["e1"]);
+  });
+
+  it("nattens højeste pris på Haiku holder sig under 0,40 USD med 3 kildegrupper og 6 distrikter", () => {
+    const p = lavPlan(natInd());
+    expect(p.job.reduce((n, j) => n + j.plan.soegninger.length, 0)).toBe(12);
+    const pris = hoejstPris(p.job, { max_tokens: 8000, max_hentninger: 0 }, HAIKU);
+    expect(pris).toBeLessThan(0.4);
+    expect(pris).toBeGreaterThan(0.25);
+  });
+
+  it("de fire fund: EG er kunde på vej, Bruun & Hjejle er oplagt, og Det Faglige Hus og NRGi følger 12-måneders-reglen", async () => {
+    const m = mockDb({ plan: LANDSPLAN, kandidater: FIRE_CRM, adresser: FIRE_ADR });
+    const k = koer(m.db, [svar([EG, BRUUN, FAGLIGE, NRGI], FIRE_URLS, usage(20000, 600, 1))]);
+    expect((await k.resultat).status).toBe("faerdig");
+    // Søgningen holdes til kildegruppens domæner, og rotationen mærkes pr. kildegruppe.
+    expect(k.kald[0]?.body.tools[0]).toMatchObject({ name: "web_search", allowed_domains: ["via.ritzau.dk"], max_uses: 1 });
+    expect(m.t.rotation).toEqual([{ kildegruppe_id: "g1", emne_id: "l1" }]);
+    const f = m.t.resultat?.fund as { navn: string; udfald: string; klasse: string | null; tidspunkt: string | null }[];
+    expect(f.map((x) => [x.navn, x.udfald, x.klasse])).toEqual([["EG A/S", "kunde", null], ["Bruun & Hjejle", "nyt", "A"], ["Det Faglige Hus", "nyt", "A"], ["NRGi", "nyt", "A"]]);
+    expect(f.map((x) => x.tidspunkt)).toEqual(["februar 2027", "1. halvår 2027", "4. kvartal 2027", "4. kvartal 2027"]);
+    // Distriktet findes ud fra den nye adresse (Nordhavn), ellers den nuværende.
+    expect(m.t.gemt[0]).toMatchObject({ cvr: "20000001", data: { kunde: true, distrikt_navn: "Storkøbenhavn" } });
+    expect(m.t.gemt[1]?.data).toMatchObject({ distrikt_id: "d9" });
+    expect(m.t.gemt[2]?.data["distrikt_id"]).toBeUndefined();
+    expect(fundUdfaldTekst({ udfald: "kunde", aarsag: null, klasse: null, kilde_dato: "2026-12-10" }, IDAG)).toBe("Kunde på vej");
+    // EG står aldrig blandt emnerne.
+    const signaler = m.t.gemt.map((x): Signal => ({ ...x, vurdering: "god", oprettet_at: `${IDAG}T04:00:00Z` }));
+    const liste = bygOplagte({ signaler, penheder: Object.values(FIRE_ADR).flat(), regler: [], beslutninger: [], idag: IDAG });
+    expect(liste.a.map((e) => e.navn).sort()).toEqual(["Bruun & Hjejle", "Det Faglige Hus", "NRGi"]);
+    expect([...liste.b, ...liste.senere]).toEqual([]);
+  });
+
+  it("12-måneders-reglen: en periode mere end 12 måneder ude gemmes som Kommer senere og bliver selv oplagt, når der er 12 måneder til", async () => {
+    // Fundet i september 2026: "slut 2027" begynder 1. oktober 2027, altså mere end 12 måneder ude.
+    const sept = "2026-09-01";
+    const u = fundTilUdkast(FAGLIGE, new Set([normLink(RITZAU("dfh")) as string]), sept, new Map([[normLink(RITZAU("dfh")) as string, "2026-08-20"]]));
+    if (!("udkast" in u)) throw new Error("fundet blev kasseret");
+    const s: Signal = { ...u.udkast, id: "s1", cvr: "20000003", p_nummer: "2000000003", vurdering: "god", oprettet_at: `${sept}T04:00:00Z` };
+    expect(signalStyrke(s, sept)).toBe("senere");
+    const tidlig = bygOplagte({ signaler: [s], penheder: FIRE_ADR["20000003"] ?? [], regler: [], beslutninger: [], idag: sept });
+    expect([tidlig.a.length, tidlig.b.length, tidlig.senere.length]).toEqual([0, 0, 1]);
+    expect(tidlig.senere[0]).toMatchObject({ klasse: "senere", forventet: "4. kvartal 2027" });
+    // 1. oktober 2026 er der 12 måneder til: emnet flytter til Oplagte med mærket.
+    expect(signalStyrke(s, "2026-10-01")).toBe("staerk");
+    const senere = bygOplagte({ signaler: [s], penheder: FIRE_ADR["20000003"] ?? [], regler: [], beslutninger: [], idag: "2026-10-01" });
+    expect(senere.a[0]?.maerker).toContain("Tjek, at planen stadig holder");
+    // Det kasseres ikke, fordi kilden i mellemtiden bliver ældre: alderen måles fra den dag, fundet blev gjort.
+    const langt: Signal = { ...s, data: { ...s.data, periode: "2029" } };
+    expect(signalStyrke(langt, "2027-12-01")).toBe("senere");
+    expect(signalStyrke(langt, "2028-02-01")).toBe("staerk");
+    expect(tjekPlan(langt, "2028-02-01")).toBe(true);
+    expect(signalStyrke(langt, "2030-01-02")).toBe("intet"); // perioden er passeret
+    // For en periode gælder periodens START: "2027" begynder 1. januar 2027.
+    expect(signalStyrke({ ...s, data: { periode: "2027" } }, "2026-02-01")).toBe("staerk");
+    expect(signalStyrke({ ...s, data: { periode: "2028" } }, "2026-12-28")).toBe("senere");
+    // Kendes tidspunktet slet ikke, men flytningen er tydeligt planlagt, og kilden er bekræftet under 6 måneder gammel: stadig stærkt.
+    const uden: Signal = { ...s, data: {}, planlagt: true, oprettet_at: `${IDAG}T04:00:00Z` };
+    expect(signalStyrke({ ...uden, kilde_dato: "2026-08-01" }, IDAG)).toBe("staerk");
+    expect(signalStyrke({ ...uden, kilde_dato: "2026-06-01" }, IDAG)).toBe("intet");
+    expect(signalStyrke({ ...uden, kilde_dato: null }, IDAG)).toBe("middel");
+    // I loggen står et fund langt ude som "Kommer senere".
+    const m = mockDb({ plan: LANDSPLAN, kandidater: FIRE_CRM, adresser: FIRE_ADR });
+    await koer(m.db, [svar([{ ...NRGI, haendelse_periode: "2029" }], FIRE_URLS)]).resultat;
+    expect(m.t.resultat?.fund[0]).toMatchObject({ udfald: "nyt", klasse: "senere", tidspunkt: "2029" });
+    expect(m.t.resultat?.taelling).toMatchObject({ senere: 1, nye_a: 0, nye_b: 0 });
+    expect(fundUdfaldTekst({ udfald: "nyt", aarsag: null, klasse: "senere", kilde_dato: "2026-12-10" }, IDAG)).toBe("Kommer senere");
+  });
+
+  it("samme virksomhed i flere kilder samme nat er ét fund – men to flytninger med forskellig ny adresse er to hændelser", async () => {
+    const m = mockDb({ plan: LANDSPLAN, kandidater: FIRE_CRM, adresser: FIRE_ADR });
+    const anden = "https://estatemedia.dk/dk/nyheder/bruun-hjejle";
+    await koer(m.db, [svar([BRUUN, { ...BRUUN, kilde_url: anden, tekst: "Lejer nyt kontor i Nordhavn" }], [...FIRE_URLS, anden])]).resultat;
+    expect(m.t.gemt).toHaveLength(1);
+    expect((m.t.resultat?.fund as { udfald: string }[]).map((x) => x.udfald)).toEqual(["nyt", "dublet"]);
+    // En anden afdeling i samme virksomhed flytter til en anden adresse: det er en ny hændelse.
+    const kendt: Signal = { ...(m.t.gemt[0] as NytNyhedssignal & { id: string }), vurdering: "god", oprettet_at: `${IDAG}T04:00:00Z` };
+    const ny = (ny_by: string | null, ny_postnr: string | null = null) => findDublet({ cvr: "20000002", type: "flytning", navn: "Bruun & Hjejle", by: "Aarhus", data: { ny_by, ny_postnr } }, [kendt]);
+    expect(ny("Nordhavn")?.id).toBe(kendt.id);
+    expect(ny("Aarhus")).toBeNull();
+    expect(ny(null)?.id).toBe(kendt.id); // uden ny adresse kan forskellen ikke ses: samme hændelse
+    expect(findDublet({ cvr: "20000002", type: "flytning", navn: "x", by: null, data: { ny_postnr: "8000" } }, [{ ...kendt, data: { ny_postnr: "2150" } }])).toBeNull();
+  });
+
+  it("afvist domæne: det tages ud, de øvrige søges, og det står i loggen – afvises alle, fejler kun dette job", async () => {
+    const afvis = (d: string) => new Response(JSON.stringify({ error: { type: "invalid_request_error", message: `tools.0.web_search_20250305.allowed_domains: The following domains are not accessible to our user agent: ['${d}']` } }), { status: 400 });
+    const plan: Plan = { ...LANDSPLAN, kildegruppe_id: "g2", tilladte: ["edc.dk", "nyboligerhverv.dk", "jeudan.dk"] };
+    const m = mockDb({ plan, kandidater: FIRE_CRM, adresser: FIRE_ADR });
+    const k = koer(m.db, [afvis("nyboligerhverv.dk"), svar([BRUUN], FIRE_URLS)]);
+    expect((await k.resultat).status).toBe("faerdig");
+    expect(k.kald[0]?.body.tools[0].allowed_domains).toEqual(["edc.dk", "nyboligerhverv.dk", "jeudan.dk"]);
+    expect(k.kald[1]?.body.tools[0].allowed_domains).toEqual(["edc.dk", "jeudan.dk"]);
+    expect(m.t.resultat?.bemaerkning).toContain("API'et afviste domænet nyboligerhverv.dk");
+    expect(m.t.gemt).toHaveLength(1);
+    // Budgetvagten gælder også det nye forsøg.
+    expect(m.db.foerKald).toHaveBeenCalledTimes(2);
+    // Alle domæner afvist: jobbet fejler med domænerne i fejlteksten, og rotationen røres ikke.
+    const alle = mockDb({ plan: { ...LANDSPLAN, tilladte: ["via.ritzau.dk"] } });
+    const r = await koer(alle.db, [afvis("via.ritzau.dk")]).resultat;
+    expect(r.status).toBe("fejl");
+    expect(alle.t.fejltekst).toContain("via.ritzau.dk");
+    expect(alle.t.rotation).toBeNull();
+    // En anden 400-fejl er ikke et afvist domæne.
+    expect(afvisteDomaener("API-fejl 400 (invalid_request_error: max_tokens too large)", ["edc.dk"])).toEqual([]);
+    expect(afvisteDomaener("API-fejl 400 (invalid_request_error: domains not accessible: ['edc.dk'])", ["edc.dk", "nyedc.dk", "cbre.dk"])).toEqual(["edc.dk"]);
+  });
+});
+
+describe("agent 1B: kildens dato", () => {
+  it("page_age læses i flere former – absolut og relativ, dansk og engelsk – og en tvetydig dato er ukendt", () => {
+    const idag = "2026-12-28";
+    for (const [tekst, dato] of [
+      ["April 30, 2025", "2025-04-30"], ["Apr 30, 2025", "2025-04-30"], ["30 April 2025", "2025-04-30"], ["30. april 2025", "2025-04-30"], ["3. okt. 2026", "2026-10-03"],
+      ["2026-11-03", "2026-11-03"], ["2026-11-03T08:15:00", "2026-11-03"], ["31/10/2026", "2026-10-31"], ["31.10.2026", "2026-10-31"],
+      ["12 days ago", "2026-12-16"], ["1 day ago", "2026-12-27"], ["2 weeks ago", "2026-12-14"], ["3 months ago", "2026-09-28"], ["a year ago", "2025-12-28"],
+      ["5 hours ago", "2026-12-28"], ["yesterday", "2026-12-27"], ["12 dage siden", "2026-12-16"], ["for 2 uger siden", "2026-12-14"], ["i går", "2026-12-27"],
+    ] as const) expect([tekst, laesSideAlder(tekst, idag)]).toEqual([tekst, dato]);
+    for (const tekst of ["", "snart", "03/04/2026", "February 30, 2026", "March 3, 2027", "in 2 days", null, 42]) expect(laesSideAlder(tekst, idag)).toBeNull();
+    // Datoen kobles på det normaliserede link.
+    const d = kildeDatoer([resultaterMed("12 days ago", "https://www.Avisen.example/a/?utm_source=x"), resultaterMed(null, "https://avisen.example/b")], idag);
+    expect([...d]).toEqual([["avisen.example/a", "2026-12-16"]]);
+  });
+
+  it("rækkefølge: page_age, dernæst datoen fundet på den hentede side, ellers ukendt – modellens egen dato giver aldrig et stærkt signal", async () => {
+    const links = new Set([normLink(KILDE) as string]);
+    // 1) page_age går forud for det, modellen skriver.
+    const a = fundTilUdkast(fund({ kilde_dato: "2026-12-24" }), links, IDAG, BEKRAEFTET);
+    expect("udkast" in a && [a.udkast.kilde_dato, a.udkast.data["dato_ubekraeftet"]]).toEqual(["2026-12-10", undefined]);
+    // 2) Kun modellens dato: vises som "dato ikke bekræftet" og tæller som ukendt.
+    const b = fundTilUdkast(fund({ kilde_dato: "2026-12-24" }), links, IDAG);
+    expect("udkast" in b && [b.udkast.kilde_dato, b.udkast.data["dato_ubekraeftet"]]).toEqual([null, "2026-12-24"]);
+    const m = mockDb({ kandidater: CRM, adresser: { "11111111": [adresse()] } });
+    await koer(m.db, [svarUdenAlder([fund({ kilde_dato: "2026-12-24" })])]).resultat;
+    expect(m.t.gemt[0]).toMatchObject({ kilde_dato: null });
+    expect(m.t.resultat?.fund[0]).toMatchObject({ klasse: "B", kilde_dato: null, dato_ubekraeftet: true });
+    expect(fundUdfaldTekst({ udfald: "nyt", aarsag: null, klasse: "B", kilde_dato: null, dato_ubekraeftet: true }, IDAG)).toBe("Næsten: dato ikke bekræftet");
+    // 3) Uden page_age hentes siden, og datoen bruges, når den står dér.
+    const m2 = mockDb({ kandidater: CRM, adresser: { "11111111": [adresse()] } });
+    const hentet = new Response(JSON.stringify({ stop_reason: "tool_use", usage: usage(9000, 80), content: [
+      { type: "server_tool_use", id: "f1", name: "web_fetch", input: { url: KILDE } },
+      { type: "web_fetch_tool_result", tool_use_id: "f1", content: { type: "web_fetch_result", url: KILDE, content: { type: "document", title: "Nyt domicil", source: { type: "text", data: "Udgivet 3. december 2026" } } } },
+      { type: "tool_use", id: "t2", name: "aflever_datoer", input: { datoer: [{ url: KILDE, dato: "2026-12-03" }] } },
+    ] }), { status: 200 });
+    await koer(m2.db, [svarUdenAlder([fund({ kilde_dato: "2026-12-24" })]), hentet]).resultat;
+    expect(m2.t.resultat?.fund[0]).toMatchObject({ klasse: "A", kilde_dato: "2026-12-03" });
+  });
+});
+
+describe("Kunder på vej", () => {
+  const konto = (o: Partial<KundeKonto> = {}): KundeKonto => ({
+    id: "k1", cvr: "20000001", navn: "EG A/S", by: "Ballerup", postnr: "2750", kundetype: "aktiv_kunde", segment1: null, segment2: null, segment3: null,
+    seneste_koeb: "2026-11-20", saelger_id: "s1", saelger_navn: "Sælger Et", saelger_aktiv: true, ikke_kontakt: false, ...o,
+  });
+  const signal = (o: Partial<Signal> = {}): Signal => ({
+    id: "sig1", cvr: "20000001", p_nummer: "2000000001", navn: "EG A/S", type: "flytning", haendelse_dato: null, planlagt: true, kilde: "nyhed", kilde_url: RITZAU("eg"), kilde_dato: "2026-12-10",
+    tekst: "Flytter hovedkontor til Nordhavn i februar 2027", data: { kunde: true, by: "Ballerup", periode: "2027-02" }, vurdering: "god", oprettet_at: `${IDAG}T04:00:00Z`, ...o,
+  });
+  const byg = (signaler: Signal[], konti: KundeKonto[], kam: (k: KundeKonto) => { id: string; navn: string; aktiv: boolean } | null = () => null) => bygKunderPaaVej({ signaler, konti, idag: IDAG, kam });
+
+  it("rækken viser kunde, hvad der sker, hvornår, kilde, seneste køb og ansvarlig – KAM, ellers kontoens sælger", () => {
+    const r = byg([signal()], [konto()])[0];
+    expect(r).toMatchObject({ navn: "EG A/S", tidspunkt: "februar 2027", kilde_url: RITZAU("eg"), kilde_dato: "2026-12-10", foreslaaet: "k1", maerker: [] });
+    expect(r?.konti[0]).toMatchObject({ kundetype: "Aktiv kunde", seneste_koeb: "2026-11-20", ansvarlig: { id: "s1", navn: "Sælger Et", rolle: "Sælger", aktiv: true } });
+    expect(byg([signal()], [konto()], () => ({ id: "kam1", navn: "Kam Person", aktiv: true }))[0]?.konti[0]?.ansvarlig).toMatchObject({ id: "kam1", rolle: "KAM" });
+    expect(r?.besked).toBe("EG flytter hovedkontor til Nordhavn i februar 2027. Kontakt kunden om kaffe på den nye adresse.");
+    expect(kundeBesked("Nordfirma ApS", { type: "ombygning", tekst: "Nordfirma bygger kontoret om i 2027." })).toBe("Nordfirma bygger kontoret om i 2027. Kontakt kunden om kaffeløsningen i de nye lokaler.");
+    // Ingen interne ord i beskeden.
+    expect(r?.besked).not.toMatch(/salesbot|agent|signal|prøvekørsel|\bA\b|\bB\b/i);
+  });
+
+  it("flere konti vises, og den mest relevante foreslås: samme by som den gamle adresse, ellers seneste køb", () => {
+    const konti = [konto({ id: "k1", by: "Aarhus", seneste_koeb: "2026-12-01" }), konto({ id: "k2", by: "Ballerup", seneste_koeb: "2025-01-01" }), konto({ id: "k3", by: "Odense", seneste_koeb: "2026-06-01" })];
+    const r = byg([signal()], konti)[0];
+    expect(r?.konti).toHaveLength(3);
+    expect(r?.foreslaaet).toBe("k2");
+    expect(vaelgKonto(konti, "Herning")?.id).toBe("k1");
+    expect(vaelgKonto(konti, null)?.id).toBe("k1");
+    // En kunde uden CVR-nummer hænger på kundekortet selv.
+    expect(byg([signal({ cvr: null, p_nummer: null, company_id: "k9" })], [konto({ id: "k9", cvr: null })])[0]?.foreslaaet).toBe("k9");
+  });
+
+  it("udbudskunder (KPG3 40) mærkes Udbud, og et tidligere 'kommer senere' får mærket om at tjekke planen", () => {
+    expect(byg([signal()], [konto({ segment3: "40 [Offentlige Udbudskunder]" })])[0]?.maerker).toEqual(["Udbud"]);
+    expect(byg([signal()], [konto({ segment3: "45 [Offentlige aftale kunder]" })])[0]?.maerker).toEqual([]);
+    const gammelt = signal({ oprettet_at: "2025-11-01T04:00:00Z", kilde_dato: "2025-10-20" });
+    expect(byg([gammelt], [konto()])[0]?.maerker).toEqual(["Tjek, at planen stadig holder"]);
+  });
+
+  it("kun stærke fund om nuværende kunder, som ingen har taget stilling til – og aldrig blandt emnerne", () => {
+    const vises = (s: Signal, konti = [konto()]) => byg([s], konti).length;
+    expect(vises(signal())).toBe(1);
+    expect(vises(signal({ behandling: "besked" }))).toBe(0);
+    expect(vises(signal({ behandling: "fjernet" }))).toBe(0);
+    expect(vises(signal({ vurdering: "stoej" }))).toBe(0);
+    expect(vises(signal({ kilde_dato: null }))).toBe(0); // dato ikke bekræftet: ikke stærkt
+    expect(vises(signal({ data: { kunde: true, periode: "2029" } }))).toBe(0); // kommer senere
+    expect(vises(signal({ data: { by: "Ballerup", periode: "2027-02" } }))).toBe(0); // ikke mærket som kundefund
+    expect(vises(signal({ type: "opkoeb" }))).toBe(0);
+    // Kundestatus tjekkes igen ved læsning: ingen kundekonto, eller en konto der ikke ønsker kontakt, giver ingen række.
+    expect(vises(signal(), [])).toBe(0);
+    expect(vises(signal(), [konto({ ikke_kontakt: true })])).toBe(0);
+    const liste = bygOplagte({ signaler: [signal()], penheder: FIRE_ADR["20000001"] ?? [], regler: [], beslutninger: [], idag: IDAG });
+    expect([liste.a, liste.b, liste.senere]).toEqual([[], [], []]);
+    expect(liste.frafald).toEqual({ kunde: 1 });
+  });
+
+  it("sælgere og bureauet kan ikke se siden: hver serverfunktion kræver intern bruger og tjekker administrator", async () => {
+    for (const fil of ["src/lib/oplagte-emner.functions.ts", "src/lib/nyheds-soegning.functions.ts"]) {
+      const kode = readFileSync(fil, "utf8");
+      const funktioner = kode.split(/\nexport const \w+ = createServerFn/).slice(1);
+      expect(funktioner.length).toBeGreaterThan(5);
+      for (const f of funktioner) {
+        expect(f).toContain(".middleware([kraevIntern])");
+        expect(f).toContain("await adgang(sb, context.userId)");
+      }
+    }
+    // Den nye skrivende databasefunktion tjekker selv administrator og er spærret for bureauet og sælgere.
+    const sql = readFileSync("drizzle/migrations/0206_salesbot_1b_landsdaekkende_og_kunder_paa_vej.sql", "utf8");
+    const besked = sql.slice(sql.indexOf("FUNCTION public.kunde_paa_vej_besked"));
+    expect(besked).toContain("PERFORM public._ugens_emner_adgang();");
+    for (const tabel of ["salesbot_kildegruppe", "salesbot_landsrotation"]) expect(sql).toContain(`CREATE POLICY tm_spaerret ON public.${tabel} AS RESTRICTIVE`);
+    const afvist = { erAdmin: async () => false, erTelemarketing: async () => false };
+    await expect(kraevEmneAdgang(afvist)).rejects.toThrow("Ingen adgang");
+    await expect(kraevEmneAdgang({ erAdmin: async () => true, erTelemarketing: async () => true })).rejects.toThrow("Ingen adgang");
+  });
+});
+
+describe("Vækst fra CVR", () => {
+  const REGLER: Brancheregel[] = [
+    { id: "1", type: "kode", vaerdi: "47", handling: "marker", maerke: "Butik, ofte mange deltidsansatte", aktiv: true },
+    { id: "2", type: "kode", vaerdi: "41", handling: "marker", maerke: "Mange ansatte kan være ude af huset", aktiv: true },
+    { id: "3", type: "kode", vaerdi: "8692", handling: "uden_vaekst", maerke: null, aktiv: true },
+    { id: "4", type: "kode", vaerdi: "8425", handling: "uden_vaekst", maerke: null, aktiv: true },
+    { id: "5", type: "ord", vaerdi: "falck", handling: "uden_vaekst", maerke: null, aktiv: true },
+    { id: "6", type: "kode", vaerdi: "49", handling: "marker", maerke: "x", aktiv: false },
+  ];
+  const vaekst = (p: string): Signal => ({ id: `v${p}`, cvr: "11111111", p_nummer: p, type: "vaekst", haendelse_dato: null, planlagt: false, kilde: "cvr", kilde_url: null, kilde_dato: "2026-12-20", tekst: "Vokset fra 40 til 62 ansatte på et år", data: { fra: 40, til: 62 }, vurdering: "god", oprettet_at: "2026-12-20T05:00:00Z" });
+
+  it("vækst tæller ikke for markerede brancher, redning/ambulance og navne med falck – men virksomheden kan komme med på en nyhed", () => {
+    for (const [o, ude] of [
+      [{ branche: "471110" }, true], [{ vbranche: "412000" }, true], [{ branche: "869200" }, true], [{ branche: "842500" }, true], [{ navn: "Falck Danmark A/S" }, true],
+      [{ branche: "620100" }, false], [{ branche: "494100" }, false], // slået-fra regel gælder ikke
+    ] as [Partial<Kandidat>, boolean][]) {
+      const k = adresse(o);
+      expect([o, vaekstTaellerIkke(k, REGLER)]).toEqual([o, ude]);
+      const liste = bygOplagte({ signaler: [vaekst(k.p)], penheder: [k], regler: REGLER, beslutninger: [], idag: IDAG });
+      expect(liste.b).toHaveLength(ude ? 0 : 1);
+    }
+    // Samme butik med en nyhed om et nyt domicil: stadig oplagt, og mærket vises.
+    const butik = adresse({ branche: "471110" });
+    const nyhed: Signal = { ...vaekst(butik.p), id: "n1", type: "nyt_domicil", kilde: "nyhed", planlagt: true, haendelse_dato: "2027-03-01", kilde_dato: "2026-12-10", tekst: "Flytter til nyt domicil i marts 2027", data: {} };
+    const liste = bygOplagte({ signaler: [vaekst(butik.p), nyhed], penheder: [butik], regler: REGLER, beslutninger: [], idag: IDAG });
+    expect(liste.a[0]).toMatchObject({ grund: "Flytter til nyt domicil i marts 2027.", maerker: ["Butik, ofte mange deltidsansatte"] });
+  });
+
+  it("falder virksomhedens samlede antal ansatte, tæller vækst på én adresse aldrig", () => {
+    const kand = (o: Partial<CvrKandidat> = {}): CvrKandidat => ({
+      p: "1", cvr: "11111111", navn: "Nordfirma", by: "Kolding", synced_at: "2026-12-20T05:00:00Z", startdato: null, flyttet: null, ansatte: 62, foer: 40, serie: "maaned", periode: "2026-10", foer_periode: "2025-10",
+      cvr_enheder: 3, cvr_nu: 200, cvr_foer: 150, cvr_kendt: false, par_nu: 200, par_foer: 150, ...o,
+    });
+    expect(cvrSignaler(kand(), IDAG).map((s) => s.type)).toEqual(["vaekst"]);
+    // Ikke alle adresser har begge tal, men på dem, der har, er virksomheden faldet.
+    expect(cvrSignaler(kand({ par_nu: 180, par_foer: 210 }), IDAG)).toEqual([]);
+    expect(cvrSignaler(kand({ cvr_kendt: true, cvr_nu: 180, cvr_foer: 210, par_nu: 180, par_foer: 210 }), IDAG)).toEqual([]);
+    // En database uden de nye tal opfører sig som før.
+    expect(cvrSignaler(kand({ par_nu: null, par_foer: null }), IDAG)).toHaveLength(1);
   });
 });

@@ -1443,6 +1443,20 @@
       "when": 1798549630984,
       "tag": "0205_oplagte_emner_tidligere_kunde",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798551310141,
+      "tag": "0206_salesbot_1b_landsdaekkende_og_kunder_paa_vej",
+      "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1798552137365,
+      "tag": "0207_kunde_paa_vej_besked_kort_tjek",
+      "breakpoints": true
     }
   ]
 }

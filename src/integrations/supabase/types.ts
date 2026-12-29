@@ -5914,6 +5914,71 @@ export type Database = {
           },
         ]
       }
+      salesbot_kildegruppe: {
+        Row: {
+          aktiv: boolean
+          domaener: string[]
+          id: string
+          navn: string
+          sort: number
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          aktiv?: boolean
+          domaener: string[]
+          id?: string
+          navn: string
+          sort?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          aktiv?: boolean
+          domaener?: string[]
+          id?: string
+          navn?: string
+          sort?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      salesbot_landsrotation: {
+        Row: {
+          emne_id: string
+          kildegruppe_id: string
+          sidst_soegt_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          emne_id: string
+          kildegruppe_id: string
+          sidst_soegt_at?: string
+        }
+        Update: {
+          emne_id?: string
+          kildegruppe_id?: string
+          sidst_soegt_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "salesbot_landsrotation_emne_id_fkey"
+            columns: ["emne_id"]
+            isOneToOne: false
+            referencedRelation: "salesbot_soegeemne"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "salesbot_landsrotation_kildegruppe_id_fkey"
+            columns: ["kildegruppe_id"]
+            isOneToOne: false
+            referencedRelation: "salesbot_kildegruppe"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       salesbot_modelpriser: {
         Row: {
           aendret_at: string | null
@@ -5996,6 +6061,10 @@ export type Database = {
       }
       salesbot_signal: {
         Row: {
+          activity_id: string | null
+          behandlet_af: string | null
+          behandlet_at: string | null
+          behandling: string | null
           company_id: string | null
           cvr: string | null
           data: NonNullable<Json>
@@ -6005,6 +6074,7 @@ export type Database = {
           kilde: string
           kilde_dato: string | null
           kilde_url: string | null
+          modtager_id: string | null
           navn: string | null
           noegle: string | null
           oprettet_at: string
@@ -6019,6 +6089,10 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          activity_id?: string | null
+          behandlet_af?: string | null
+          behandlet_at?: string | null
+          behandling?: string | null
           company_id?: string | null
           cvr?: string | null
           data?: NonNullable<Json>
@@ -6028,6 +6102,7 @@ export type Database = {
           kilde: string
           kilde_dato?: string | null
           kilde_url?: string | null
+          modtager_id?: string | null
           navn?: string | null
           noegle?: string | null
           oprettet_at?: string
@@ -6041,6 +6116,10 @@ export type Database = {
           vurdering_aarsag?: string | null
         }
         Update: {
+          activity_id?: string | null
+          behandlet_af?: string | null
+          behandlet_at?: string | null
+          behandling?: string | null
           company_id?: string | null
           cvr?: string | null
           data?: NonNullable<Json>
@@ -6050,6 +6129,7 @@ export type Database = {
           kilde?: string
           kilde_dato?: string | null
           kilde_url?: string | null
+          modtager_id?: string | null
           navn?: string | null
           noegle?: string | null
           oprettet_at?: string
@@ -6090,6 +6170,7 @@ export type Database = {
         Row: {
           aktiv: boolean
           id: string
+          omfang: string
           sort: number
           tekst: string
           updated_at: string
@@ -6099,6 +6180,7 @@ export type Database = {
         Insert: {
           aktiv?: boolean
           id?: string
+          omfang?: string
           sort?: number
           tekst: string
           updated_at?: string
@@ -6107,6 +6189,7 @@ export type Database = {
         Update: {
           aktiv?: boolean
           id?: string
+          omfang?: string
           sort?: number
           tekst?: string
           updated_at?: string
@@ -7954,6 +8037,20 @@ export type Database = {
           navn: string
           rang: number
         }[]
+      }
+      kunde_paa_vej_besked: {
+        Args: {
+          _company: string
+          _dato: string
+          _modtager: string
+          _signal: string
+          _tekst: string
+        }
+        Returns: Json
+      }
+      kunde_paa_vej_konti: {
+        Args: { _cvr: string[]; _ids: string[] }
+        Returns: Json
       }
       kunde_rytme_genberegn: {
         Args: { _company_ids?: string[] }

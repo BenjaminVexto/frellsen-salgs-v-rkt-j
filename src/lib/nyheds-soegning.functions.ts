@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { danskDato, kraevEmneAdgang, type Brancheregel } from "@/lib/salesbot/emner";
-import { bygLog, hoejstPris, type Forslag, type JobLog, type SignalUdkast } from "@/lib/salesbot/soegning";
+import { bygLog, hoejstPris, reneDomaener, type Forslag, type JobLog, type SignalUdkast } from "@/lib/salesbot/soegning";
 
 /**
  * Søgning efter nyheder (SalesBot agent 1B) – serverfunktioner. Kun administrator; bureauet og sælgere afvises her og
@@ -39,7 +39,7 @@ export const hentNyhedssoegning = createServerFn({ method: "GET" })
       sb.from("salesbot_job").select("id, koersel_id, koersel_type, status, fejltekst, model, oprettet_at, pris_usd, soegninger, kald, resultat")
         .eq("agent_kode", "1B").not("koersel_id", "is", null).order("oprettet_at", { ascending: false }).limit(240),
       sb.from("salesbot_signal").select("id, navn, type, tekst, kilde_url, kilde_dato, haendelse_dato, data, oprettet_at")
-        .eq("kilde", "nyhed").eq("vurdering", "god").is("cvr", null).order("oprettet_at", { ascending: false }).limit(100),
+        .eq("kilde", "nyhed").eq("vurdering", "god").is("cvr", null).is("company_id", null).order("oprettet_at", { ascending: false }).limit(100),
     ]);
     fejl(job.error); fejl(uklare.error);
     const idag = danskDato(new Date());
@@ -53,7 +53,8 @@ export const hentNyhedssoegning = createServerFn({ method: "GET" })
       model_har_pris: !!pris,
       distrikter: g.distrikter,
       omraader: g.omraader,
-      emner: g.emner,
+      emner: g.emner.map((e) => ({ ...e, omfang: e.omfang ?? "by" })),
+      kildegrupper: g.kildegrupper,
       plan: nat.job.map((j) => ({ distrikt: j.plan.distrikt_navn, soegninger: j.plan.soegninger.map((s) => s.tekst), stop: j.stop })),
       hoejst_usd: g.agent && pris ? hoejstPris(nat.job, g.agent, pris) : null,
       sammenlign_usd: sammenlign,
@@ -142,11 +143,11 @@ export const gemSoegeomraade = createServerFn({ method: "POST" })
 
 export const gemSoegeemne = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
-  .inputValidator((i: unknown) => z.object({ id: z.string().uuid().optional(), tekst: z.string().trim().min(3).max(120), aktiv: z.boolean() }).parse(i))
+  .inputValidator((i: unknown) => z.object({ id: z.string().uuid().optional(), tekst: z.string().trim().min(3).max(120), aktiv: z.boolean(), omfang: z.enum(["by", "land"]).optional() }).parse(i))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
-    const raekke = { tekst: data.tekst, aktiv: data.aktiv, updated_by: context.userId, updated_at: new Date().toISOString() };
+    const raekke = { tekst: data.tekst, aktiv: data.aktiv, ...(data.omfang ? { omfang: data.omfang } : {}), updated_by: context.userId, updated_at: new Date().toISOString() };
     const q = data.id ? sb.from("salesbot_soegeemne").update(raekke).eq("id", data.id) : sb.from("salesbot_soegeemne").insert({ ...raekke, sort: 99 });
     const { data: r, error } = await q.select("id");
     if (error?.code === "23505") throw new Error("Søgeemnet findes allerede");
@@ -155,13 +156,32 @@ export const gemSoegeemne = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-export const sletSoegning = createServerFn({ method: "POST" })
+/** Kildegrupper til de landsdækkende søgninger. Domænerne kontrolleres: alt, der ikke er et domæne, afvises med navnet. */
+export const gemKildegruppe = createServerFn({ method: "POST" })
   .middleware([kraevIntern])
-  .inputValidator((i: unknown) => z.object({ slags: z.enum(["omraade", "emne"]), id: z.string().uuid() }).parse(i))
+  .inputValidator((i: unknown) => z.object({ id: z.string().uuid().optional(), navn: z.string().trim().min(2).max(80), domaener: z.array(z.string().trim().min(1).max(100)).min(1).max(20), aktiv: z.boolean() }).parse(i))
   .handler(async ({ data, context }) => {
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
-    const { error } = await sb.from(data.slags === "omraade" ? "salesbot_soegeomraade" : "salesbot_soegeemne").delete().eq("id", data.id);
+    const d = reneDomaener(data.domaener);
+    if (d.ugyldige.length) throw new Error(`Ikke et domæne: ${d.ugyldige.join(", ")}. Skriv fx avisen.dk`);
+    if (!d.ok.length) throw new Error("Skriv mindst ét domæne");
+    const raekke = { navn: data.navn, domaener: d.ok, aktiv: data.aktiv, updated_by: context.userId, updated_at: new Date().toISOString() };
+    const q = data.id ? sb.from("salesbot_kildegruppe").update(raekke).eq("id", data.id) : sb.from("salesbot_kildegruppe").insert({ ...raekke, sort: 99 });
+    const { data: r, error } = await q.select("id");
+    if (error?.code === "23505") throw new Error("Der findes allerede en kildegruppe med det navn");
+    fejl(error);
+    if (!r?.length) throw new Error("Kildegruppen blev ikke gemt");
+    return { ok: true };
+  });
+
+export const sletSoegning = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ slags: z.enum(["omraade", "emne", "kildegruppe"]), id: z.string().uuid() }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const { error } = await sb.from(data.slags === "omraade" ? "salesbot_soegeomraade" : data.slags === "emne" ? "salesbot_soegeemne" : "salesbot_kildegruppe").delete().eq("id", data.id);
     fejl(error);
     return { ok: true };
   });

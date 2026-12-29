@@ -3,7 +3,7 @@ import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
 import { godkendResultat, kraevEmneAdgang, type GodkendRaekke } from "@/lib/salesbot/emner";
 import { modtagerFor, type OplagtEmne } from "@/lib/salesbot/oplagte";
-import { hentListe, opdaterCvrSignaler } from "@/lib/salesbot/oplagte-db";
+import { hentKunderPaaVej, hentListe, opdaterCvrSignaler } from "@/lib/salesbot/oplagte-db";
 import { STOEJ_AARSAGER } from "@/lib/salesbot/soegning";
 
 /**
@@ -44,13 +44,14 @@ async function aktiveModtagere(sb: any): Promise<{ id: string; navn: string }[]>
 }
 
 export type { OplagtEmne };
+export type { KundePaaVej } from "@/lib/salesbot/kunder";
 
 export const hentOplagteEmner = createServerFn({ method: "GET" })
   .middleware([kraevIntern])
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
-    const [liste, ind, regler, felter, modtagere, overskredne] = await Promise.all([
+    const [liste, ind, regler, felter, modtagere, overskredne, kunder] = await Promise.all([
       hentListe(sb, new Date()),
       sb.from("salesbot_indstillinger").select("aktiv, liste_id, emne_sync_fra").maybeSingle(),
       sb.from("salesbot_brancheregel").select("id, type, vaerdi, handling, maerke, note, aktiv").order("handling").order("type").order("vaerdi"),
@@ -58,6 +59,7 @@ export const hentOplagteEmner = createServerFn({ method: "GET" })
       aktiveModtagere(sb),
       sb.from("salesbot_emne").select("id, navn, company_id, modtager_id, behandlet_at, varslet_at, overskredet_at").eq("status", "godkendt").is("lukket_at", null)
         .or("varslet_at.not.is.null,overskredet_at.not.is.null").order("behandlet_at").limit(200),
+      hentKunderPaaVej(sb, new Date()),
     ]);
     for (const r of [ind, regler, overskredne]) fejl(r.error);
     const listeId = (ind.data?.liste_id ?? null) as string | null;
@@ -70,6 +72,8 @@ export const hentOplagteEmner = createServerFn({ method: "GET" })
     return {
       a: liste.a,
       b: liste.b,
+      senere: liste.senere,
+      kunder,
       frafald: liste.frafald,
       hoved_aktiv: !!ind.data?.aktiv,
       liste: listeId ? { id: listeId, navn: listeNavn ?? "Oplagte emner" } : null,
@@ -79,7 +83,7 @@ export const hentOplagteEmner = createServerFn({ method: "GET" })
         modtager: navn.get(e.modtager_id) ?? null, godkendt_at: e.behandlet_at as string, overskredet: !!e.overskredet_at,
       })),
       regler: ((regler.data ?? []) as any[]).map((r) => ({
-        id: r.id as string, type: r.type as "kode" | "ord", vaerdi: r.vaerdi as string, handling: r.handling as "fravaelg" | "marker",
+        id: r.id as string, type: r.type as "kode" | "ord", vaerdi: r.vaerdi as string, handling: r.handling as "fravaelg" | "marker" | "uden_vaekst",
         maerke: (r.maerke ?? null) as string | null, note: (r.note ?? null) as string | null, aktiv: !!r.aktiv,
       })),
       emne_sync_fra: (ind.data?.emne_sync_fra ?? null) as string | null,
@@ -120,6 +124,7 @@ export const godkendOplagte = createServerFn({ method: "POST" })
       if (!e) { sprunget.push({ navn: `P-nummer ${v.p}`, grund: "står ikke længere på listen" }); continue; }
       const m = modtagerFor(e, v.modtager, aktive);
       if ("fejl" in m) { sprunget.push({ navn: e.navn, grund: m.fejl }); continue; }
+      if (e.klasse === "senere") { sprunget.push({ navn: e.navn, grund: "kommer senere og kan ikke godkendes endnu" }); continue; }
       klar.push({ p: e.p, modtager: m.id, klasse: e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, distrikt_id: e.distrikt_id, distrikt_navn: e.distrikt_navn,
         // Kun sat, når listen selv har ladet en tidligere kunde komme med (stærkt signal); databasen tjekker det igen.
         tidligere_kunde: e.tidligere_kunde });
@@ -148,12 +153,13 @@ export const fjernOplagte = createServerFn({ method: "POST" })
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
     const liste = await hentListe(sb, new Date());
-    const prP = new Map([...liste.a, ...liste.b].map((e) => [e.p, e]));
+    const prP = new Map([...liste.a, ...liste.b, ...liste.senere].map((e) => [e.p, e]));
     const valgte = data.p.map((p) => prP.get(p)).filter((e): e is OplagtEmne => !!e);
     if (!valgte.length) throw new Error("Emnerne står ikke længere på listen");
     const { data: r, error } = await sb.from("salesbot_emne").insert(valgte.map((e) => ({
       p_nummer: e.p, cvr: e.cvr, navn: e.navn, adresse: e.adresse, postnr: e.postnr, bynavn: e.by, distrikt_id: e.distrikt_id || null, distrikt_navn: e.distrikt_navn,
-      klasse: e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, status: "afvist", aarsag: data.aarsag, behandlet_af: context.userId,
+      // Et emne under "Kommer senere" har ingen klasse endnu; det gemmes som B, der er den laveste.
+      klasse: e.klasse === "senere" ? "B" : e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, status: "afvist", aarsag: data.aarsag, behandlet_af: context.userId,
     }))).select("id");
     fejl(error);
     if (!r?.length) throw new Error("Emnerne blev ikke fjernet");
@@ -165,11 +171,51 @@ export const fjernOplagte = createServerFn({ method: "POST" })
     return { fjernet: r.length };
   });
 
+/**
+ * Kunder på vej, "Giv besked til sælger": administratoren vælger kundekortet og bekræfter en aktiv modtager. Beskeden og
+ * opfølgningen på kundekortet oprettes i ét trin i databasen (kunde_paa_vej_besked), som også tjekker det hele igen.
+ * Intet sendes automatisk, kunden kontaktes aldrig, og fundet lægges aldrig på en liste.
+ */
+export const givKundeBesked = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({
+    signal_id: z.string().uuid(), company_id: z.string().uuid(), modtager: z.string().uuid(),
+    tekst: z.string().trim().min(10).max(500), dato: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    // Fundet skal stadig stå på listen, og kortet skal være et af dets kundekort – begge dele beregnet på serveren.
+    const [kunder, modtagere] = await Promise.all([hentKunderPaaVej(sb, new Date()), aktiveModtagere(sb)]);
+    const k = kunder.find((x) => x.signal_id === data.signal_id);
+    if (!k) throw new Error("Fundet står ikke længere under Kunder på vej");
+    if (!k.konti.some((x) => x.id === data.company_id)) throw new Error("Kundekortet hører ikke til fundet");
+    if (!modtagere.some((m) => m.id === data.modtager)) throw new Error("Vælg en aktiv modtager");
+    const { data: r, error } = await sb.rpc("kunde_paa_vej_besked", { _signal: data.signal_id, _company: data.company_id, _modtager: data.modtager, _tekst: data.tekst, _dato: data.dato });
+    fejl(error);
+    if (r?.fejl) throw new Error(String(r.fejl));
+    return { ok: true, company_id: data.company_id };
+  });
+
+/** Kunder på vej, "Fjern": fundet forsvinder fra listen og kommer ikke igen på samme hændelse. Ingen får besked. */
+export const fjernKundePaaVej = createServerFn({ method: "POST" })
+  .middleware([kraevIntern])
+  .inputValidator((i: unknown) => z.object({ signal_id: z.string().uuid() }).parse(i))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase as any;
+    await adgang(sb, context.userId);
+    const { data: r, error } = await sb.from("salesbot_signal").update({ behandling: "fjernet", behandlet_at: new Date().toISOString(), behandlet_af: context.userId })
+      .eq("id", data.signal_id).eq("kilde", "nyhed").eq("data->>kunde", "true").is("behandlet_at", null).select("id");
+    fejl(error);
+    if (!r?.length) throw new Error("Der er allerede taget stilling til fundet");
+    return { ok: true };
+  });
+
 const regelSchema = z.object({
   id: z.string().uuid().optional(),
   type: z.enum(["kode", "ord"]),
   vaerdi: z.string().trim().min(2).max(60),
-  handling: z.enum(["fravaelg", "marker"]),
+  handling: z.enum(["fravaelg", "marker", "uden_vaekst"]),
   maerke: z.string().trim().max(120).nullable().optional(),
   note: z.string().trim().max(200).nullable().optional(),
   aktiv: z.boolean(),

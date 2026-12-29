@@ -51,7 +51,7 @@ export type Kandidat = {
 export const fastFrafald = (k: Pick<Kandidat, "frafald" | "tidligere" | "frafald_ellers">): string | null =>
   k.frafald === "tidligere_kunde" && k.tidligere === true ? (k.frafald_ellers ?? null) : (k.frafald ?? null);
 
-export type Brancheregel = { id: string; type: "kode" | "ord"; vaerdi: string; handling: "fravaelg" | "marker"; maerke: string | null; aktiv: boolean };
+export type Brancheregel = { id: string; type: "kode" | "ord"; vaerdi: string; handling: "fravaelg" | "marker" | "uden_vaekst"; maerke: string | null; aktiv: boolean };
 export type AfvisAarsag = "ikke_relevant" | "ikke_nu" | "kunde_konkurrent" | "stoej";
 export type Afvisning = { p: string; cvr: string; aarsag: AfvisAarsag | null; at: string | null };
 export type Reklame = "ja" | "nej" | "ikke_tjekket";
@@ -128,6 +128,14 @@ export function regelTraeffer(k: Pick<Kandidat, "branche" | "vbranche" | "navn" 
     return r.type === "kode" ? koder.some((b) => b.startsWith(v)) : navne.some((n) => n.includes(v));
   });
 }
+
+/**
+ * Vækst fra CVR tæller ikke som grund for de brancher, der er markeret (butikker, byggeri, transport, rengøring, vagt),
+ * og heller ikke for regler med handlingen "Vækst tæller ikke" (fx redning og ambulance). Virksomhederne må stadig
+ * komme med på en nyhed.
+ */
+export const vaekstTaellerIkke = (k: Pick<Kandidat, "branche" | "vbranche" | "navn" | "vnavn">, regler: Brancheregel[]): boolean =>
+  regelTraeffer(k, regler).some((r) => r.handling === "marker" || r.handling === "uden_vaekst");
 
 export function reklame(k: Pick<Kandidat, "reklame_p" | "reklame_v">): Reklame {
   if (k.reklame_p === true || k.reklame_v === true) return "ja";

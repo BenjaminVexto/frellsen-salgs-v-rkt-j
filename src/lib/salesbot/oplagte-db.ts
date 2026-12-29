@@ -1,6 +1,8 @@
 import { hentAlle } from "@/lib/hent-alle";
 import { danskDato, type Brancheregel, type Kandidat } from "./emner";
 import { bygOplagte, nytDistrikt, type Beslutning, type DistriktInfo, type OplagteListe } from "./oplagte";
+import { findKam, type AftaleKam, type KamRaekke } from "@/lib/kam";
+import { bygKunderPaaVej, type KundeKonto, type KundePaaVej } from "./kunder";
 import { cvrSignaler, maanederFoer, samlEmner, type CvrKandidat, type Signal } from "./signaler";
 import { fristBesked, fristPlan, type AabentEmne } from "./arbejdsdage";
 
@@ -19,12 +21,12 @@ const portioner = <T>(liste: T[], n: number): T[][] => {
   return ud;
 };
 
-export const SIGNAL_FELTER = "id, company_id, cvr, p_nummer, navn, type, haendelse_dato, planlagt, kilde, kilde_url, kilde_dato, tekst, data, vurdering, oprettet_at";
+export const SIGNAL_FELTER = "id, company_id, cvr, p_nummer, navn, type, haendelse_dato, planlagt, kilde, kilde_url, kilde_dato, tekst, data, vurdering, oprettet_at, behandling";
 
 export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { regler: Brancheregel[] }> {
   const idag = danskDato(nu);
-  // Ingen kilde må være ældre end 12 måneder, så ældre signaler kan aldrig tælle.
-  const fra = maanederFoer(idag, 13);
+  // Tre år tilbage: et signal under "Kommer senere" kan være fundet længe før, det sker. Ældre signaler kan aldrig tælle.
+  const fra = maanederFoer(idag, 37);
   const signaler = await hentAlle<Signal>((f, t) =>
     sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("vurdering", "god").gte("oprettet_at", fra).order("oprettet_at", { ascending: false }).order("id").range(f, t),
   );
@@ -51,6 +53,37 @@ export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { reg
     }
   }
   return { ...bygOplagte({ signaler, penheder, regler, beslutninger, idag, distrikter }), regler };
+}
+
+/**
+ * Kunder på vej: stærke fund om nuværende kunder, som ingen har taget stilling til. Kundestatus læses igen her, og
+ * den ansvarlige er KAM (samme regel som på kundekortet), ellers kontoens sælger. Læses med administratorens egen adgang.
+ */
+export async function hentKunderPaaVej(sb: any, nu: Date): Promise<KundePaaVej[]> {
+  const idag = danskDato(nu);
+  const signaler = (tjek<any[]>(await sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("kilde", "nyhed").eq("vurdering", "god").is("behandlet_at", null)
+    .eq("data->>kunde", "true").gte("oprettet_at", maanederFoer(idag, 37)).order("oprettet_at", { ascending: false }).limit(300)) ?? []) as Signal[];
+  if (!signaler.length) return [];
+  const cvr = [...new Set(signaler.map((s) => s.cvr).filter((c): c is string => !!c))];
+  const ids = [...new Set(signaler.map((s) => s.company_id).filter((c): c is string => !!c))];
+  const [konti, rows, aftaler] = await Promise.all([
+    sb.rpc("kunde_paa_vej_konti", { _cvr: cvr, _ids: ids }),
+    hentAlle<KamRaekke>((f, t) => sb.from("kam_tildeling").select("niveau, noegle, kam_user_id").order("niveau").order("noegle").range(f, t)),
+    sb.from("agreements").select("id, kp1_code, kp2_code, ansvarlig_id").not("ansvarlig_id", "is", null),
+  ]);
+  const k = (tjek<any>(konti) ?? []) as KundeKonto[];
+  const a = (tjek<any[]>(aftaler) ?? []) as AftaleKam[];
+  const kamIds = [...new Set([...rows.map((r) => r.kam_user_id), ...a.map((x) => x.ansvarlig_id)].filter((x): x is string => !!x))];
+  const profiler = kamIds.length ? ((tjek<any[]>(await sb.from("profiles").select("id, full_name, is_active").in("id", kamIds)) ?? []) as any[]) : [];
+  const prId = new Map(profiler.map((p) => [p.id as string, p]));
+  return bygKunderPaaVej({
+    signaler, konti: k, idag,
+    kam: (konto) => {
+      const f = findKam({ id: konto.id, cvr: konto.cvr, segment1: konto.segment1, segment2: konto.segment2 }, a, rows);
+      const p = f ? prId.get(f.userId) : undefined;
+      return f ? { id: f.userId, navn: (p?.full_name ?? "Uden navn") as string, aktiv: p?.is_active === true } : null;
+    },
+  });
 }
 
 /** Finder nye signaler i CVR-data og gemmer dem. Samme signal gemmes aldrig to gange (entydig nøgle). */
