@@ -1,5 +1,5 @@
-import { advarsler, ansatteTekst, reklame, relevans, type Afvisning, type AfvisAarsag, type Brancheregel, type Kandidat, type Reklame } from "./emner";
-import { grundTekst, samlEmner, type Klasse, type Signal } from "./signaler";
+import { advarsler, ansatteTekst, fastFrafald, reklame, relevans, type Afvisning, type AfvisAarsag, type Brancheregel, type Kandidat, type Reklame } from "./emner";
+import { aeldreKilde, AELDRE_KILDE_TEKST, danskDag, grundTekst, samlEmner, type Klasse, type Signal } from "./signaler";
 
 /**
  * Den løbende liste "Oplagte emner": signaler (hvem er klar) gennem filteret (hvem er relevant).
@@ -34,7 +34,14 @@ export type OplagtEmne = {
   /** Navnet på bureauets ringeliste, når emnet står dér. */
   ringeliste: string | null;
   signal_ids: string[];
+  /** Tidligere kunde: står kun på listen, fordi grunden er stærk. Vises tydeligt med datoen for seneste køb. */
+  tidligere_kunde: boolean;
+  seneste_koeb: string | null;
 };
+
+/** Mærket på en tidligere kunde, ens på adminsiden og hos sælgeren. */
+export const tidligereKundeTekst = (senesteKoeb: string | null | undefined): string =>
+  senesteKoeb && /^\d{4}-\d{2}-\d{2}/.test(senesteKoeb) ? `Tidligere kunde · seneste køb ${danskDag(senesteKoeb)}` : "Tidligere kunde · seneste køb ukendt";
 
 export type OplagteListe = { a: OplagtEmne[]; b: OplagtEmne[]; frafald: Record<string, number> };
 
@@ -61,7 +68,7 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
     // Kender signalet kun CVR-nummeret, bruges virksomhedens største adresse, der ikke falder fra i databasen.
     const k0 = e.p
       ? prP.get(e.p)
-      : [...(prCvr.get(e.cvr) ?? [])].sort((x, y) => Number(!!x.frafald) - Number(!!y.frafald) || (y.ansatte ?? -1) - (x.ansatte ?? -1) || x.p.localeCompare(y.p))[0];
+      : [...(prCvr.get(e.cvr) ?? [])].sort((x, y) => Number(!!fastFrafald(x)) - Number(!!fastFrafald(y)) || (y.ansatte ?? -1) - (x.ansatte ?? -1) || x.p.localeCompare(y.p))[0];
     if (!k0) { tael("ikke_fundet"); continue; }
     const nyt = nytDistrikt(e.signaler);
     const d = nyt && nyt !== k0.distrikt_id ? i.distrikter?.[nyt] : undefined;
@@ -70,19 +77,21 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
     // Allerede godkendt eller fjernet som støj: vises først igen, når der er kommet et nyt signal siden.
     const seneste = i.beslutninger.filter((b) => b.p === k.p && (b.status === "godkendt" || b.aarsag === "stoej")).map((b) => b.at).sort().at(-1);
     if (seneste && !(e.nyeste > seneste)) continue;
-    const r = relevans(k, i.regler, afvisninger, { idag: i.idag, harSignal: true });
+    const r = relevans(k, i.regler, afvisninger, { idag: i.idag, harSignal: true, staerkt: e.staerk });
     if (!r.relevant) { tael(r.aarsag); continue; }
     brugt.add(k.p);
+    const aeldre = e.signaler.length > 0 && e.signaler.every((s) => aeldreKilde(s, i.idag));
     const foerste = e.signaler[0];
     const aktiv = !!k.saelger && k.saelger_aktiv === true;
     const emne: OplagtEmne = {
       p: k.p, cvr: k.cvr, navn: k.navn, adresse: k.adresse, postnr: k.postnr, by: k.by,
       distrikt_id: k.distrikt_id ?? "", distrikt_navn: k.distrikt_navn ?? null,
       saelger_id: aktiv ? k.saelger : null, saelger_navn: k.saelger_navn ?? null, saelger_aktiv: aktiv,
-      ansatte_tekst: ansatteTekst(k), klasse: e.klasse, grund: grundTekst(e.signaler),
+      ansatte_tekst: ansatteTekst(k), klasse: e.klasse, grund: `${grundTekst(e.signaler)}${aeldre ? ` ${AELDRE_KILDE_TEKST}.` : ""}`,
       kilde_url: foerste?.kilde_url ?? null, kilde_dato: foerste?.kilde_dato ?? null, nyeste: e.nyeste,
       maerker: [...r.maerker, ...(e.signaler.some((s) => s.type === "vaekst" && s.data?.["cvr_tjekket"] === false) ? ["Vækst ikke tjekket mod virksomhedens øvrige adresser"] : [])],
       advarsler: advarsler(k), reklame: reklame(k), ringeliste: k.ringeliste, signal_ids: e.signaler.map((s) => s.id),
+      tidligere_kunde: k.tidligere === true, seneste_koeb: k.tidligere === true ? (k.seneste_koeb ?? null) : null,
     };
     (e.klasse === "A" ? ud.a : ud.b).push(emne);
   }

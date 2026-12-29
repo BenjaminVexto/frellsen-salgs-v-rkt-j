@@ -56,11 +56,36 @@ export const signalGruppe = (type: string): string => (STED_TYPER.includes(type)
 /** Kilden har ingen dato ("dato ukendt"): signalet kan højst tælle som middel, og emnet kan højst blive B. */
 export const udenKildedato = (s: Pick<Signal, "kilde_dato">): boolean => !s.kilde_dato;
 
+/**
+ * Slutningen af en periode, når kilden ikke nævner en præcis dato: "2027" → 2027-12-31, "2027-03" → 2027-03-31,
+ * "2028-K1" → 2028-03-31. Alt andet er ikke en periode.
+ */
+export function periodeSlut(v: unknown): string | null {
+  const m = typeof v === "string" ? v.trim().match(/^(20\d{2})(?:-(0[1-9]|1[0-2])|-[Kk]([1-4]))?$/) : null;
+  if (!m) return null;
+  const maaned = m[2] ? Number(m[2]) : m[3] ? Number(m[3]) * 3 : 12;
+  return ymd(new Date(Date.UTC(Number(m[1]), maaned, 0)));
+}
+/** Hvornår det sker ifølge kilden: den præcise dato, ellers slutningen af den oplyste periode. */
+const oplystDato = (s: Pick<Signal, "haendelse_dato" | "data">): string | null => s.haendelse_dato ?? periodeSlut(s.data?.["periode"]);
+
+/**
+ * "Ældre kilde, tjek status": kilden er ældre end grænsen, men byggeriet oplyses færdigt i fremtiden (dato eller
+ * periode fra kilden – aldrig blot "planlagt"). Fundet kasseres ikke, men tæller højst som middel og kan aldrig give A.
+ */
+export function aeldreKilde(s: Pick<Signal, "type" | "kilde_dato" | "haendelse_dato" | "data">, idag: string): boolean {
+  const d = oplystDato(s);
+  return BYGGERI.includes(s.type) && !!s.kilde_dato && s.kilde_dato < maanederFoer(idag, 12) && !!d && d > idag;
+}
+export const AELDRE_KILDE_TEKST = "Ældre kilde, tjek status";
+
 export function signalStyrke(s: Signal, idag: string): Styrke {
   if (s.vurdering === "stoej") return "intet";
   const sted = STED_TYPER.includes(s.type);
-  // En dato afgør det altid; uden dato tæller kun det, der tydeligt er planlagt.
-  const kommende = sted && (s.haendelse_dato ? s.haendelse_dato > idag : s.planlagt === true);
+  if (aeldreKilde(s, idag)) return "middel";
+  // En dato (eller en periode fra kilden) afgør det altid; uden den tæller kun det, der tydeligt er planlagt.
+  const d = oplystDato(s);
+  const kommende = sted && (d ? d > idag : s.planlagt === true);
   // Kilden må højst være 6 måneder gammel – 12 ved byggeri, der ikke er færdigt. Uden dato på kilden kan alderen ikke
   // kontrolleres: signalet tæller da højst som middel.
   const maks = kommende && BYGGERI.includes(s.type) ? 12 : 6;
@@ -78,14 +103,15 @@ export function signalStyrke(s: Signal, idag: string): Styrke {
 }
 
 /** Klassen for et emne ud fra dets signaler, og de signaler der tæller (stærkeste og nyeste først). */
-export function emneKlasse(signaler: Signal[], idag: string): { klasse: Klasse | null; taeller: Signal[] } {
+export function emneKlasse(signaler: Signal[], idag: string): { klasse: Klasse | null; taeller: Signal[]; staerk: boolean } {
   const med = signaler.map((s) => ({ s, styrke: signalStyrke(s, idag) })).filter((x) => x.styrke !== "intet");
   med.sort((a, b) => Number(b.styrke === "staerk") - Number(a.styrke === "staerk") || Number(udenKildedato(a.s)) - Number(udenKildedato(b.s)) || b.s.oprettet_at.localeCompare(a.s.oprettet_at));
   const taeller = med.map((x) => x.s);
-  if (med.some((x) => x.styrke === "staerk")) return { klasse: "A", taeller };
-  // To forskellige slags giver kun A, når begge har en dateret kilde: et fund med "dato ukendt" kan højst give B.
-  const daterede = new Set(med.filter((x) => !udenKildedato(x.s)).map((x) => signalGruppe(x.s.type)));
-  return { klasse: daterede.size >= 2 ? "A" : med.length ? "B" : null, taeller };
+  if (med.some((x) => x.styrke === "staerk")) return { klasse: "A", taeller, staerk: true };
+  // To forskellige slags giver kun A, når begge har en dateret kilde: et fund med "dato ukendt" kan højst give B,
+  // og det samme gælder en ældre kilde, hvis status skal tjekkes.
+  const daterede = new Set(med.filter((x) => !udenKildedato(x.s) && !aeldreKilde(x.s, idag)).map((x) => signalGruppe(x.s.type)));
+  return { klasse: daterede.size >= 2 ? "A" : med.length ? "B" : null, taeller, staerk: false };
 }
 
 export type SignalEmne = {
@@ -93,6 +119,8 @@ export type SignalEmne = {
   p: string | null;
   cvr: string;
   klasse: Klasse;
+  /** Mindst ét stærkt signal. Kræves for tidligere kunder: to middelsignaler er ikke nok for dem. */
+  staerk: boolean;
   signaler: Signal[];
   /** Hvornår emnet senest fik et signal, der tæller. */
   nyeste: string;
@@ -122,9 +150,9 @@ export function samlEmner(signaler: Signal[], idag: string): SignalEmne[] {
   for (const [cvr, liste] of prCvr) if (!cvrMedP.has(cvr)) grupper.push({ p: null, cvr, liste });
   const ud: SignalEmne[] = [];
   for (const g of grupper) {
-    const { klasse, taeller } = emneKlasse(g.liste, idag);
+    const { klasse, taeller, staerk } = emneKlasse(g.liste, idag);
     if (!klasse) continue;
-    ud.push({ p: g.p, cvr: g.cvr, klasse, signaler: taeller, nyeste: taeller.map((s) => s.oprettet_at).sort().at(-1) ?? "" });
+    ud.push({ p: g.p, cvr: g.cvr, klasse, staerk, signaler: taeller, nyeste: taeller.map((s) => s.oprettet_at).sort().at(-1) ?? "" });
   }
   return ud.sort((a, b) => b.nyeste.localeCompare(a.nyeste));
 }

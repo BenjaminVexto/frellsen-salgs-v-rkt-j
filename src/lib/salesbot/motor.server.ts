@@ -68,6 +68,12 @@ export class JobFejl extends Error {
     super(message);
   }
 }
+/** Svaret blev afkortet af max_tokens. Bærer det modtagne indhold, så søgeresultaterne kan genbruges uden at søge igen. */
+export class Afkortet extends JobFejl {
+  constructor(readonly indhold: Record<string, unknown>[]) {
+    super("Svaret blev afkortet (max_tokens)", false);
+  }
+}
 export class NoegleAfvist extends Error {}
 export class Stoppet extends Error {}
 
@@ -92,7 +98,13 @@ async function apiFejltekst(res: Response): Promise<string> {
 export const OVER_GRAENSE_TEKST = "Prompten er større end det, modelprisen gælder for";
 export type Vaerktoejer = ReturnType<typeof bygVaerktoejer>;
 export type SpoergSvar = { input: unknown; indhold: Record<string, unknown>[]; overGraense: boolean };
-export type Spoerg = (bruger: string, v: Vaerktoejer, g: { soegninger: number; hentninger: number }, o?: { afleverTrodsGraense?: boolean }) => Promise<SpoergSvar>;
+export type SpoergValg = {
+  afleverTrodsGraense?: boolean;
+  /** Indhold fra et tidligere svar (fx søgeresultater), som lægges ind som assistentens tur, fulgt af opfølgningen. */
+  genbrug?: Record<string, unknown>[];
+  opfoelgning?: string;
+};
+export type Spoerg = (bruger: string, v: Vaerktoejer, g: { soegninger: number; hentninger: number }, o?: SpoergValg) => Promise<SpoergSvar>;
 
 /**
  * Ét selvstændigt forløb mod Messages API (med fortsættelser og ventetid). Loft og kvote tjekkes før hvert kald.
@@ -111,9 +123,15 @@ export function lavSpoerg(a: {
   return async (bruger, v, g, o) => {
       const alt: Record<string, unknown>[] = [];
       const messages: { role: "user" | "assistant"; content: unknown }[] = [{ role: "user", content: bruger }];
+      let ekstraTegn = 0;
+      if (o?.genbrug?.length && o.opfoelgning) {
+        messages.push({ role: "assistant", content: o.genbrug }, { role: "user", content: o.opfoelgning });
+        // Det genbrugte indhold er en del af prompten og tæller med i reservationen.
+        ekstraTegn = JSON.stringify(o.genbrug).length + o.opfoelgning.length;
+      }
       // Ukendt modelpris = intet kald: uden pris reserveres 0, og databasen stopper jobbet i foerKald.
       const reserver = a.pris
-        ? reservation({ promptTegn: system.length + bruger.length, maxTokens: a.agent.max_tokens, maxSoegninger: g.soegninger, maxHentninger: g.hentninger }, a.pris)
+        ? reservation({ promptTegn: system.length + bruger.length + ekstraTegn, maxTokens: a.agent.max_tokens, maxSoegninger: g.soegninger, maxHentninger: g.hentninger }, a.pris)
         : 0;
       let fortsat = 0;
       let ventet = 0;
@@ -187,7 +205,7 @@ export function lavSpoerg(a: {
           messages.push({ role: "assistant", content: indhold });
           continue;
         }
-        if (svar.stop_reason === "max_tokens") throw new JobFejl("Svaret blev afkortet (max_tokens)", false);
+        if (svar.stop_reason === "max_tokens") throw new Afkortet(alt);
         const blok = indhold.find((b) => b["type"] === "tool_use" && b["name"] === v.aflever);
         if (!blok) throw new JobFejl("Ugyldigt svar: agenten afleverede ikke med værktøjet", false);
         return { input: blok["input"], indhold: alt, overGraense: over };

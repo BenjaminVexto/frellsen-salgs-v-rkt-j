@@ -1,10 +1,11 @@
-import { relevans, type Afvisning, type Brancheregel, type Kandidat } from "./emner";
-import { JobFejl, lavSpoerg, NoegleAfvist, Stoppet, type Job, type JobResultat, type MotorDb, type MotorDeps } from "./motor.server";
+import { fastFrafald, relevans, type Afvisning, type Brancheregel, type Kandidat } from "./emner";
+import { Afkortet, JobFejl, lavSpoerg, NoegleAfvist, Stoppet, type Job, type JobResultat, type MotorDb, type MotorDeps } from "./motor.server";
 import { laegSammen, TOMT_FORBRUG, type Modelpris } from "./pris";
 import { bygSystem } from "./prompt";
-import type { Signal } from "./signaler";
+import { signalStyrke, type Signal } from "./signaler";
 import {
-  byNorm, bygSoegeBruger, bygSoegeVaerktoejer, erBedreKilde, findDublet, firmaKerne, fundSvarSchema, fundTilUdkast, soegeLinks, taelFund, vaelgMatch,
+  AFLEVER_FUND, byNorm, bygDatoBruger, bygDatoVaerktoejer, bygSoegeBruger, bygSoegeVaerktoejer, datoKandidater, erBedreKilde, findDublet, firmaKerne, fundSvarSchema, fundTilUdkast,
+  genbrugeligt, kompletteFund, KORT_BESKED, laesDatoer, MAX_FUND_KORT, normLink, soegeLinks, taelFund, vaelgMatch,
   type FundLog, type MatchKandidat, type Plan, type RaaFund, type SignalUdkast,
 } from "./soegning";
 import type { Agent, Profil } from "./typer";
@@ -71,14 +72,16 @@ export async function koblFund(
   }
   if (!adresser.length) return o.gem ? frafald("ikke_fundet") : { udfald: "nyt", aarsag: "Findes ikke i CRM'et endnu", cvr: m.cvr, signal_id: null };
   const by = byNorm(u.data["by"]);
-  const iByen = adresser.filter((k) => !k.frafald && by && byNorm(k.by) === by);
+  const iByen = adresser.filter((k) => !fastFrafald(k) && by && byNorm(k.by) === by);
   const k = (m.p ? adresser.find((x) => x.p === m.p) : undefined)
     ?? (iByen.length === 1 ? iByen[0] : undefined)
-    ?? [...adresser].sort((x, y) => Number(!!x.frafald) - Number(!!y.frafald) || (y.ansatte ?? -1) - (x.ansatte ?? -1) || x.p.localeCompare(y.p))[0];
+    ?? [...adresser].sort((x, y) => Number(!!fastFrafald(x)) - Number(!!fastFrafald(y)) || (y.ansatte ?? -1) - (x.ansatte ?? -1) || x.p.localeCompare(y.p))[0];
   if (!k) return frafald("ikke_fundet");
   // Distriktet følger den nye adresse, hvis den kendes, ellers den nuværende.
   const distrikt = typeof u.data["distrikt_id"] === "string" ? (u.data["distrikt_id"] as string) : k.distrikt_id;
-  const r = relevans({ ...k, distrikt_id: distrikt }, o.regler, await db.afvisninger(m.cvr), { idag: o.idag, harSignal: true });
+  // En tidligere kunde gemmes kun, når netop dette fund er stærkt; styrken beregnes her i koden.
+  const staerkt = signalStyrke({ ...u, id: "", cvr: m.cvr, p_nummer: k.p, vurdering: "god", oprettet_at: `${o.idag}T00:00:00Z` }, o.idag) === "staerk";
+  const r = relevans({ ...k, distrikt_id: distrikt }, o.regler, await db.afvisninger(m.cvr), { idag: o.idag, harSignal: true, staerkt });
   if (!r.relevant) return frafald(r.aarsag);
   const dublet = findDublet({ cvr: m.cvr, type: u.type, navn: u.navn, by: (u.data["by"] as string | null) ?? null }, await db.kendteSignaler({ cvr: m.cvr, navn: u.navn }));
   if (dublet) {
@@ -150,11 +153,60 @@ export async function koerSoegeJob(jobId: string, deps: SoegeDeps): Promise<JobR
       paaForbrug: (f, p) => { forbrug = laegSammen(forbrug, f); prisUsd += p; },
     });
     // Rammes tokengrænsen, afleveres det, der er fundet, og der kaldes ikke igen.
-    const svar = await spoerg(bygSoegeBruger(k.plan, k.idag, k.stoej), { ...bygSoegeVaerktoejer(g) }, g, { afleverTrodsGraense: true });
-    const r = fundSvarSchema.safeParse(svar.input);
+    const bruger = bygSoegeBruger(k.plan, k.idag, k.stoej);
+    const v = bygSoegeVaerktoejer(g);
+    const noter: string[] = [];
+    let overGraense = false;
+    let indhold: Record<string, unknown>[] = [];
+    let raa: unknown;
+    try {
+      const svar = await spoerg(bruger, v, g, { afleverTrodsGraense: true });
+      indhold = svar.indhold; raa = svar.input; overGraense = svar.overGraense;
+    } catch (e) {
+      if (!(e instanceof Afkortet)) throw e;
+      // Afkortet svar: ét nyt forsøg med højst 5 fund. Søgeresultaterne genbruges, så der ikke søges (og betales) igen.
+      indhold = e.indhold;
+      const genbrug = genbrugeligt(e.indhold);
+      const harResultater = genbrug.some((b) => b["type"] === "web_search_tool_result");
+      try {
+        const s2 = harResultater
+          ? await spoerg(bruger, { ...v, tool_choice: { type: "tool", name: AFLEVER_FUND } }, { soegninger: 0, hentninger: 0 }, { afleverTrodsGraense: true, genbrug, opfoelgning: KORT_BESKED })
+          : await spoerg(`${bruger}\n\n${KORT_BESKED}`, v, g, { afleverTrodsGraense: true });
+        indhold = [...e.indhold, ...s2.indhold]; raa = s2.input; overGraense = s2.overGraense;
+        noter.push(`Svaret blev afkortet; andet forsøg med højst ${MAX_FUND_KORT} fund lykkedes`);
+      } catch (e2) {
+        // Budgetvagten, en afvist nøgle og uventede fejl stopper jobbet som altid.
+        if (!(e2 instanceof JobFejl)) throw e2;
+        if (e2 instanceof Afkortet) indhold = [...e.indhold, ...e2.indhold];
+        const andet = e2 instanceof Afkortet ? kompletteFund(e2.indhold) : [];
+        const reddet = andet.length ? andet : kompletteFund(e.indhold);
+        // Intet komplet fund: distriktet fejler, og søgningen markeres ikke som udført.
+        if (!reddet.length) throw e2 instanceof Afkortet ? new JobFejl("Svaret blev afkortet (max_tokens), også i andet forsøg", false) : e2;
+        raa = { fund: reddet };
+        noter.push(`Svaret var ufuldstændigt: det blev afkortet to gange, og kun de ${reddet.length} komplette fund er brugt`);
+      }
+    }
+    const r = fundSvarSchema.safeParse(raa);
     if (!r.success) throw new JobFejl("Ugyldigt svar fra agenten", false);
 
-    const links = soegeLinks(svar.indhold);
+    const links = soegeLinks(indhold);
+    // Manglende kildedato: fund, der ellers ville være stærke, får kildesiden hentet én gang (højst 3 pr. distrikt).
+    // Datoen bruges kun, når den faktisk står på siden; ellers er den fortsat ukendt.
+    const hent = datoKandidater(r.data.fund, links, k.idag);
+    if (hent.length) {
+      try {
+        const d = await spoerg(bygDatoBruger(hent), bygDatoVaerktoejer(hent.length), { soegninger: 0, hentninger: hent.length }, { afleverTrodsGraense: true });
+        const datoer = laesDatoer(d.input, d.indhold, hent, k.idag);
+        for (const f of r.data.fund) {
+          const dato = f.kilde_dato && f.kilde_dato <= k.idag ? undefined : datoer.get(normLink(f.kilde_url) ?? "");
+          if (dato) f.kilde_dato = dato;
+        }
+        noter.push(`Kildedato hentet fra siden for ${datoer.size} af ${hent.length} fund`);
+      } catch (e) {
+        if (!(e instanceof JobFejl)) throw e;
+        noter.push("Kildedatoerne kunne ikke hentes; de står fortsat som ukendt");
+      }
+    }
     const fund: FundLog[] = [];
     for (const f of r.data.fund) fund.push(await behandlFund(f, links, db, { idag: k.idag, regler: k.regler, gem: !proeve }));
     const nye = fund.filter((f) => f.udfald === "nyt" && f.signal_id).map((f) => f.signal_id as string);
@@ -163,7 +215,8 @@ export async function koerSoegeJob(jobId: string, deps: SoegeDeps): Promise<JobR
       for (const f of fund) if (f.udfald === "nyt" && f.signal_id) f.klasse = klasser[f.signal_id] ?? null;
     }
     const bemaerkning = [
-      svar.overGraense ? "Tokengrænsen blev ramt: det fundne er afleveret, og prisen kan være højere end vist" : null,
+      ...noter,
+      overGraense ? "Tokengrænsen blev ramt: det fundne er afleveret, og prisen kan være højere end vist" : null,
       forbrug.soegninger === 0 ? "Modellen lavede ingen søgning" : null,
       proeve ? "Prøvekørsel: intet er gemt som signal" : null,
     ].filter(Boolean).join(". ") || null;

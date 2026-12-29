@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { fjernOplagte, gemBrancheregel, godkendOplagte, hentCvrSignalerNu, hentOplagteEmner, saetEmneGenopfriskning, sletBrancheregel, type OplagtEmne } from "@/lib/oplagte-emner.functions";
 import { Nyhedssoegning, SkalAfklares, useNyhedssoegning } from "@/components/salesbot/nyheds-soegning";
 import { STOEJ_AARSAGER, type StoejAarsag } from "@/lib/salesbot/soegning";
+import { tidligereKundeTekst } from "@/lib/salesbot/oplagte";
 import { AARSAG_FORKLARING, AARSAG_TEKST, REKLAME_TEKST, frafaldTekst, type AfvisAarsag } from "@/lib/salesbot/emner";
 
 type Fane = "oplagte" | "naesten";
@@ -283,6 +284,7 @@ function Emnelinje({ e }: { e: OplagtEmne }) {
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
         <span className="font-medium text-foreground">{e.navn}</span>
         <span className="text-muted-foreground">{[e.by, e.distrikt_navn].filter(Boolean).join(" · ")}</span>
+        {e.tidligere_kunde && <Badge className="bg-warning text-warning-foreground hover:bg-warning">{tidligereKundeTekst(e.seneste_koeb)}</Badge>}
       </div>
       <p>{e.grund}</p>
       <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">

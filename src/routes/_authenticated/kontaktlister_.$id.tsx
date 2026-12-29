@@ -46,6 +46,7 @@ import { LISTE_STATUSSER, STATUS_LABEL, statusTekst, type ListeStatus } from "@/
 import { UdfaldDialog } from "@/components/kontaktliste/udfald-dialog";
 import { Download, Globe } from "lucide-react";
 import { hentAlle } from "@/lib/hent-alle";
+import { tidligereKundeTekst } from "@/lib/salesbot/oplagte";
 import { formatTelefon, telHref, webHref, telefonNumre } from "@/lib/telefon";
 import { Ringevisning } from "@/components/telemarketing/ringevisning";
 import { BureauPanel } from "@/components/telemarketing/bureau-panel";
@@ -138,6 +139,8 @@ type Row = {
     website: string | null;
     address: string | null;
     zip: string | null;
+    last_purchase_date?: string | null;
+    last_sales_date?: string | null;
   };
   seller_name: string;
   last_activity_at: string | null;
@@ -194,7 +197,7 @@ function KontaktlisteDetalje() {
         supabase
           .from("contact_list_assignments")
           .select(
-            "id, company_id, status, status_aarsag, antal_forsoeg, priority, next_followup_date, next_action_note, assigned_to, location_id, tilfoejet_af_ringer, tilfoejet_agent_code, anledning, anledning_url, anledning_dato, oplaeg, overtaget_at, overtaget_af_liste_id, companies(name, city, employees, customer_type, phone, email, website, address, zip)",
+            "id, company_id, status, status_aarsag, antal_forsoeg, priority, next_followup_date, next_action_note, assigned_to, location_id, tilfoejet_af_ringer, tilfoejet_agent_code, anledning, anledning_url, anledning_dato, oplaeg, overtaget_at, overtaget_af_liste_id, companies(name, city, employees, customer_type, phone, email, website, address, zip, last_purchase_date, last_sales_date)",
           )
           .eq("contact_list_id", id)
           .order("id")
@@ -823,6 +826,13 @@ function KontaktlisteDetalje() {
                                 className="text-[10px] px-1.5 py-0 whitespace-nowrap shrink-0"
                               />
                             </div>
+                            {erIntern && r.company.customer_type === "tidligere_kunde" && (
+                              <div className="mt-0.5">
+                                <Badge className="bg-warning px-1.5 py-0 text-[10px] font-medium text-warning-foreground hover:bg-warning">
+                                  {tidligereKundeTekst([r.company.last_purchase_date, r.company.last_sales_date].filter(Boolean).sort().at(-1) ?? null)}
+                                </Badge>
+                              </div>
+                            )}
                             {erIntern && overlap.has(r.company_id) && (
                               <div className="mt-0.5 text-xs font-normal text-muted-foreground truncate" title={overlap.get(r.company_id)!.navn}>
                                 {overlap.get(r.company_id)!.pause ? "Overtaget fra ringeliste" : "Også på ringeliste"}: {overlap.get(r.company_id)!.navn}

@@ -36,7 +36,20 @@ export type Kandidat = {
   parent_kunde: string | null;
   /** Databasens årsag til, at adressen ikke er relevant – eller null. */
   frafald?: string | null;
+  /** Virksomheden er tidligere kunde (og ikke kunde på nogen konto med samme CVR-nummer). */
+  tidligere?: boolean;
+  /** Seneste køb på den tidligere kundes konti, ÅÅÅÅ-MM-DD. */
+  seneste_koeb?: string | null;
+  /** Den årsag, der gælder uanset signal, når virksomheden er tidligere kunde (ønsker ikke kontakt, sagt nej, i dialog …). */
+  frafald_ellers?: string | null;
 };
+
+/**
+ * Årsagen, der gælder uanset hvor stærk grunden er. En tidligere kunde falder ikke fra alene af den grund: det afgøres
+ * af signalet (relevans). Kender databasen ikke feltet 'tidligere', gælder dens årsag uændret.
+ */
+export const fastFrafald = (k: Pick<Kandidat, "frafald" | "tidligere" | "frafald_ellers">): string | null =>
+  k.frafald === "tidligere_kunde" && k.tidligere === true ? (k.frafald_ellers ?? null) : (k.frafald ?? null);
 
 export type Brancheregel = { id: string; type: "kode" | "ord"; vaerdi: string; handling: "fravaelg" | "marker"; maerke: string | null; aktiv: boolean };
 export type AfvisAarsag = "ikke_relevant" | "ikke_nu" | "kunde_konkurrent" | "stoej";
@@ -141,9 +154,14 @@ export type Relevans = { relevant: true; maerker: string[] } | { relevant: false
 /**
  * FILTERET: er adressen relevant – ellers hvorfor ikke? Bruges af alt, der vil foreslå en adresse (signaler fra CVR og nyheder).
  * Et ukendt antal ansatte (fx en ny afdeling) afvises ikke, når der er et signal.
+ * En tidligere kunde er kun relevant med et stærkt signal (o.staerkt); nuværende kunder, "ønsker ikke kontakt" og
+ * spærrede er altid ude.
  */
-export function relevans(k: Kandidat, regler: Brancheregel[], afvisninger: Afvisning[], o: { idag: string; harSignal: boolean }): Relevans {
-  if (k.frafald) return { relevant: false, aarsag: k.frafald };
+export function relevans(k: Kandidat, regler: Brancheregel[], afvisninger: Afvisning[], o: { idag: string; harSignal: boolean; staerkt?: boolean }): Relevans {
+  const fast = fastFrafald(k);
+  if (fast) return { relevant: false, aarsag: fast };
+  // Tidligere kunde: kun med et stærkt signal. Middelsignaler – også to – og vækst fra CVR er aldrig nok.
+  if (k.frafald === "tidligere_kunde" && o.staerkt !== true) return { relevant: false, aarsag: "tidligere_kunde" };
   if (erAfvist(k, afvisninger, o.idag)) return { relevant: false, aarsag: "afvist" };
   const traef = regelTraeffer(k, regler);
   if (traef.some((r) => r.handling === "fravaelg")) return { relevant: false, aarsag: "branche" };

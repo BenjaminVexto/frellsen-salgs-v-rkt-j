@@ -120,7 +120,9 @@ export const godkendOplagte = createServerFn({ method: "POST" })
       if (!e) { sprunget.push({ navn: `P-nummer ${v.p}`, grund: "står ikke længere på listen" }); continue; }
       const m = modtagerFor(e, v.modtager, aktive);
       if ("fejl" in m) { sprunget.push({ navn: e.navn, grund: m.fejl }); continue; }
-      klar.push({ p: e.p, modtager: m.id, klasse: e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, distrikt_id: e.distrikt_id, distrikt_navn: e.distrikt_navn });
+      klar.push({ p: e.p, modtager: m.id, klasse: e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, distrikt_id: e.distrikt_id, distrikt_navn: e.distrikt_navn,
+        // Kun sat, når listen selv har ladet en tidligere kunde komme med (stærkt signal); databasen tjekker det igen.
+        tidligere_kunde: e.tidligere_kunde });
     }
     let rows: GodkendRaekke[] = [];
     if (klar.length) {
