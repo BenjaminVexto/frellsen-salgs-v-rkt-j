@@ -33,6 +33,26 @@ export async function koerAflevering(i: { type: "nat" | "manuel" }): Promise<{ k
   };
 }
 
+/**
+ * Kontaktperson og derefter oplæg for ét afleveret emne, i ét trin. Køres trinnet igen efter en midlertidig fejl, er det
+ * første job allerede færdigt; så findes oplægsjobbet, der venter i køen for samme emne, og køres.
+ */
+export async function koerAfleveretEmne(jobId: string): Promise<{ status: string; oplaeg: string | null }> {
+  const { koerSalesbotJob } = await import("./db.server");
+  const sb = supabaseAdmin as any;
+  const r = await koerSalesbotJob(jobId);
+  let naeste = r.naesteJobId ?? null;
+  if (!naeste) {
+    const { data: j } = await sb.from("salesbot_job").select("assignment_id, agent_kode").eq("id", jobId).maybeSingle();
+    if (j?.assignment_id && j.agent_kode === "2") {
+      const { data: k } = await sb.from("salesbot_job").select("id").eq("assignment_id", j.assignment_id).eq("agent_kode", "3").eq("status", "koe").order("oprettet_at").limit(1).maybeSingle();
+      naeste = (k?.id ?? null) as string | null;
+    }
+  }
+  const o = naeste ? await koerSalesbotJob(naeste) : null;
+  return { status: r.status, oplaeg: o?.status ?? null };
+}
+
 /** Knappen "Behandl kendte fund igen": samme behandling som om natten, men uden nye nyhedssøgninger og uden aflevering. */
 export async function startBehandling(bestiltAf: string, noegle: string): Promise<void> {
   try {

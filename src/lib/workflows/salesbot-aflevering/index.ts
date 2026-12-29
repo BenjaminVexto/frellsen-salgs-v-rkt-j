@@ -75,41 +75,24 @@ export const salesbotAflevering = createWorkflow({
     },
   );
   for (const job of aflevering.job) {
-    const foerste = await ctx.step(
-      `kontakt-${job.id}`,
+    await ctx.step(
+      `emne-${job.id}`,
       async () => {
-        const { koerSalesbotJob } = await import("@/lib/salesbot/db.server");
-        return koerSalesbotJob(job.id);
+        const { koerAfleveretEmne } = await import("@/lib/salesbot/aflevering.server");
+        return koerAfleveretEmne(job.id);
       },
       {
         timeout: 600000,
         retry: { maxAttempts: 2, backoff: "fixed", baseMs: 30000 },
         meta: {
-          title: "Find kontaktperson",
-          description: "Finder en kontaktperson til det afleverede emne. Findes ingen, bliver emnet alligevel på sælgerens liste. Månedsloft og døgnkvote gælder som altid.",
+          title: "Find kontaktperson og skriv oplæg",
+          description: `Finder en kontaktperson til det afleverede emne og skriver derefter et oplæg.
+- Findes ingen kontaktperson, bliver emnet alligevel på sælgerens liste.
+- Oplægget skrives kun, når emnet mangler et, og oplægs-agenten er tændt.
+- Månedsloft, døgnkvote og slukkede agenter gælder som altid. Ingen bliver kontaktet.`,
           group: { id: "emner", label: "Afleverede emner" },
         },
       },
     );
-    const naeste = foerste.naesteJobId;
-    if (naeste) {
-      await ctx.step(
-        `oplaeg-${job.id}`,
-        async () => {
-          const { koerSalesbotJob } = await import("@/lib/salesbot/db.server");
-          return koerSalesbotJob(naeste);
-        },
-        {
-          timeout: 600000,
-          retry: { maxAttempts: 2, backoff: "fixed", baseMs: 30000 },
-          meta: {
-            title: "Skriv oplæg",
-            description: "Skriver et oplæg til emnet, lige efter at kontaktpersonen er fundet. De samme grænser for loft, kvote og slukkede agenter gælder.",
-            group: { id: "emner", label: "Afleverede emner" },
-            branches: [{ id: "oplaeg-mangler", description: "Emnet mangler et oplæg, og oplægs-agenten er tændt" }],
-          },
-        },
-      );
-    }
   }
 });
