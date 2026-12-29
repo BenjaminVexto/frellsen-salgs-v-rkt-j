@@ -1,0 +1,56 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "1.4.1",
+  "workflowId": "kam-tildeling",
+  "description": "Sætter hver morgen KAM på nye KAM-kunder og fjerner den fra kunder, der er blevet offentlige eller ikke længere er kunder.",
+  "workflowVersion": "v1",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {},
+    "type": "object"
+  },
+  "triggers": [
+    {
+      "id": "kam-tildeling-dagligt",
+      "schedule": {
+        "cadence": {
+          "daily": {
+            "hours": [
+              6
+            ]
+          }
+        },
+        "timeZone": "Europe/Copenhagen",
+        "enabled": true,
+        "overlapPolicy": "skip",
+        "input": {}
+      }
+    }
+  ],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "Tildel KAM automatisk",
+        "step": {
+          "stepId": "tildel",
+          "description": "Gennemgår kunderne i afdeling 11 (aktive, sovende og servicekunder), samlet pr. CVR-nummer.\n- KAM-kunde: kæde/koncern, kantine eller indkøbsforening; mindst 3 adresser med mindst 2 sælgere; eller mindst 500.000 kr. på 12 måneder.\n- Offentlige kunder får aldrig KAM.\n- KAM vælges efter hovedkontorets postnummer: under 5000 øst, ellers vest.\n- Rækker sat af et menneske røres aldrig. En automatisk KAM fjernes kun, når kunden er blevet offentlig eller ikke længere er kunde.\n- Ingen beskeder, aktiviteter eller opgaver; tildelt sælger ændres ikke.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 60000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 120000
+          }
+        }
+      }
+    ],
+    "edges": [],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}
