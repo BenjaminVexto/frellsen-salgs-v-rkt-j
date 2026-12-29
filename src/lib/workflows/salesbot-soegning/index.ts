@@ -1,5 +1,6 @@
 import { createWorkflow } from "@lovable.dev/workflows-sdk";
 import { z } from "zod";
+import { salesbotSoegningV1 } from "./v1";
 
 /**
  * Tynd udløser for SalesBot agent 1B (nyheder og signaler). Al logik ligger i src/lib/salesbot (soegning.ts,
@@ -7,11 +8,11 @@ import { z } from "zod";
  */
 export const salesbotSoegning = createWorkflow({
   id: "salesbot-soegning",
-  version: "v1",
-  description: "Søger efter nyheder om virksomheder, der snart skal flytte, bygge om eller har fået ny ansvarlig, ét distrikt ad gangen.",
+  version: "v2",
+  description: "Søger først i landsdækkende kilder, dernæst i distrikterne, efter virksomheder og kunder på vej til nye lokaler.",
   input: z.object({ type: z.enum(["nat", "manuel", "sammenlign"]), distriktId: z.string().optional(), bestiltAf: z.string().optional() }),
-}).handler(async (ctx) => {
-  const koerselId = await ctx.uuid({ id: "koersel-id", meta: { description: "Giver kørslen et nummer, så dens søgninger samles på én linje i loggen." } });
+}).previousVersions([salesbotSoegningV1]).handler(async (ctx) => {
+  const koerselId = await ctx.uuid({ id: "koersel-id", meta: { title: "Nummerér nattens søgning", description: "Giver kørslen et nummer, så dens søgninger samles på én linje i loggen." } });
   const plan = await ctx.step(
     "planlaeg",
     async () => {
@@ -23,12 +24,13 @@ export const salesbotSoegning = createWorkflow({
       retry: { maxAttempts: 2, backoff: "fixed", baseMs: 15000 },
       meta: {
         title: "Læg nattens søgeplan",
-        description: `Vælger, hvad der skal søges efter i hvert aktivt distrikt.
-- Natkørslen gør intet, når SalesBot eller agent 1B er slukket, og heller ikke i weekender og på danske helligdage.
-- Hvert distrikt får højst det antal søgninger, agenten må lave pr. kald, og alle distrikter tilsammen højst nattens loft.
-- De byer og emner, det er længst tid siden der er søgt på, kommer først. Måned og år sættes ind i søgeteksten.
-- Distrikter, der ikke når med inden for loftet, står i loggen som "Ikke søgt".
-- En sammenligning af modeller kører det samme ene distrikt på to modeller.`,
+        description: `Vælger nattens søgninger: først de landsdækkende kilder, derefter byerne.
+- Gør intet, når SalesBot eller 1B er slukket, og heller ikke i weekender og på danske helligdage.
+- Én kørsel pr. kildegruppe med højst to søgninger, kun på gruppens domæner; derefter én søgning pr. distrikt.
+- Højst to byer pr. søgning, uden OR og uden månedsnavn; årstallet er det år, indflytningen ventes.
+- De emner og områder, det er længst tid siden der er søgt på, kommer først.
+- Højst tolv søgninger i alt; den beregnede højeste natpris på Haiku skal være under 0,40 USD.
+- En sammenligning bruger de samme bysøgninger på to modeller og gemmer kun loggen.`,
       },
     },
   );
@@ -40,18 +42,18 @@ export const salesbotSoegning = createWorkflow({
         return koerSalesbotSoegning(job.id);
       },
       {
-        timeout: 900000,
+        timeout: 600000,
         retry: { maxAttempts: 1 },
         meta: {
-          title: "Søg i ét distrikt",
-          description: `Lader agent 1B lave distriktets søgninger på nettet og aflevere de fund, der tyder på en kommende flytning, et nyt domicil, en ombygning, en ny afdeling, en ny ansvarlig eller et opkøb.
-- Gør intet, når SalesBot er slukket eller månedsloftet er nået; distriktet står så som "Ikke søgt".
-- Et fund kasseres, når dets link ikke var blandt søgeresultaterne, eller når hændelsen er sket for mere end 2 måneder siden.
-- Fundet kobles kun til en virksomhed, når navn og by passer på præcis én; ellers lægges det under "Skal afklares".
-- Nuværende kunder og virksomheder, filteret afviser, gemmes ikke; de tælles pr. årsag i loggen.
-- Samme hændelse fra flere kilder eller nætter bliver til ét signal.
-- En sammenligning af modeller gemmer kun i loggen og opretter ingen signaler.
-- En fejl i ét distrikt stopper ikke de andre. Ingen bliver kontaktet, og intet lægges på en liste.`,
+          title: "Søg i kilder eller byer",
+          description: `Søger i én kildegruppe eller ét distrikt og gemmer de fundne hændelser.
+- Hvert kald, også genforsøg og kildesider, går gennem budgetvagten; en afvist kilde logges, og de øvrige fortsætter.
+- Kildens dato bekræftes af søgeresultatet eller den hentede side, aldrig af modellen alene.
+- Ændringer af stedet er stærke inden for tolv måneder; længere ude gemmes de under Kommer senere.
+- Stærke fund om nuværende kunder gemmes kun under Kunder på vej, aldrig som emner eller på kontaktlister.
+- Samme hændelse fra flere kilder er ét fund; forskellige nye adresser er forskellige hændelser.
+- Et afkortet svar prøves én gang igen med genbrugte resultater; et fejlet job ændrer ikke rotationen.
+- Intet sendes automatisk, og ingen kunde kontaktes. En fejl stopper ikke de andre søgninger.`,
           group: { id: "distrikter", label: "Distrikter" },
         },
       },

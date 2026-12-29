@@ -9,7 +9,7 @@
         "@fontsource/bricolage-grotesque": "^6.0.1",
         "@hookform/resolvers": "^5.2.2",
         "@lovable.dev/mcp-js": "^0.20.0",
-        "@lovable.dev/workflows-sdk": "1.4.0",
+        "@lovable.dev/workflows-sdk": "1.4.1",
         "@radix-ui/react-accordion": "^1.2.12",
         "@radix-ui/react-alert-dialog": "^1.1.15",
         "@radix-ui/react-aspect-ratio": "^1.1.8",
@@ -356,7 +356,7 @@
 
     "@lovable.dev/vite-tanstack-config": ["@lovable.dev/vite-tanstack-config@2.28.0", "", { "dependencies": { "@tanstack/devtools-vite": "^0.8.1", "lightningcss": "^1.30.0" }, "peerDependencies": { "@tailwindcss/vite": ">=4.0.0", "@tanstack/react-start": ">=1.100.0", "@vitejs/plugin-react": ">=4.0.0", "nitro": ">=3.0.260603-beta", "vite": ">=5.0.0 <9.0.0", "vite-tsconfig-paths": ">=6.0.0" }, "optionalPeers": ["nitro"] }, "sha512-giWBrcfqkFOjBssoHlY+htbmRxrBFtl2dGYhIg+hTASrfahqAESkkVCoSWn02YmmTSofAGLeVG/51DrPUa11dg=="],
 
-    "@lovable.dev/workflows-sdk": ["@lovable.dev/workflows-sdk@1.4.0", "", { "dependencies": { "@lovable.dev/ai-gateway": ">=0.1.11 <1.0.0", "@standard-schema/spec": "^1.1.0", "@tanstack/workflow-core": "0.0.5" }, "peerDependencies": { "typescript": ">=5.4", "vite": ">=7.3.1 <9" }, "optionalPeers": ["typescript", "vite"], "bin": { "lovable-workflows-generate-manifests": "./dist/cli/generate-manifests.js" } }, "sha512-b+cfxj9obtty+Xs0Z1ziEWGA9yHXUnOv3ErTUuzNBtA4yXdmH1HCoKXPwfFd4bZ1VT6YMJtrH1eI4PG9eO+wnA=="],
+    "@lovable.dev/workflows-sdk": ["@lovable.dev/workflows-sdk@1.4.1", "", { "dependencies": { "@lovable.dev/ai-gateway": ">=0.1.11 <1.0.0", "@standard-schema/spec": "^1.1.0", "@tanstack/workflow-core": "0.0.5" }, "peerDependencies": { "typescript": ">=5.4", "vite": ">=7.3.1 <9" }, "optionalPeers": ["typescript", "vite"], "bin": { "lovable-workflows-generate-manifests": "./dist/cli/generate-manifests.js" } }, "sha512-22ad1a2UrWDcGr05v5PziUXTcysVJncYqp+UeaO0m27gRsfrpx9JeB6P5AFmetqj9ak2bkAuSt1V/0Fj6oH54A=="],
 
     "@mapbox/geojson-rewind": ["@mapbox/geojson-rewind@0.5.2", "https://europe-west1-npm.pkg.dev/lovable-core-prod/sandbox-npm-cache/@mapbox/geojson-rewind/-/geojson-rewind-0.5.2.tgz", { "dependencies": { "get-stream": "^6.0.1", "minimist": "^1.2.6" }, "bin": { "geojson-rewind": "geojson-rewind" } }, "sha512-tJaT+RbYGJYStt7wI3cq4Nl4SXxG8W7JDG5DMJu97V25RnbNg3QtQtf+KD+VLjNpWKYsRvXDNmNrBgEETr1ifA=="],
 

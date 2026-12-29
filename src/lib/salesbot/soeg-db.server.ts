@@ -7,7 +7,7 @@ import type { Modelpris } from "./pris";
 import { maanederFoer, signalGruppe, type Signal } from "./signaler";
 import { byNorm } from "./soegning";
 import { koerSoegeJobHelt, type KoblingDb, type SoegeDb } from "./soeg-motor.server";
-import { firmaKerne, lavPlan, stoejRegler, type Kildegruppe, type KoerselType, type Landsrotation, type MatchKandidat, type Omraade, type Plan, type Rotation, type Soegeemne } from "./soegning";
+import { firmaKerne, hoejstPris, lavPlan, stoejRegler, type Kildegruppe, type KoerselType, type Landsrotation, type MatchKandidat, type Omraade, type Plan, type Rotation, type Soegeemne } from "./soegning";
 import { SAMMENLIGN_MODELLER } from "./typer";
 
 /** Databasen og CVR-opslaget for agent 1B. Alle regler ligger i soegning.ts, signaler.ts, emner.ts og SQL-funktionerne. */
@@ -22,6 +22,9 @@ const tal = (v: unknown): number => Number(v ?? 0);
 export function koblingDb(sb: any, jobId: string | null, nu: Date): KoblingDb {
   const idag = danskDato(nu);
   return {
+    async kundekonti(cvr) {
+      return (tjek<any>(await sb.rpc("kunde_paa_vej_konti", { _cvr: [cvr], _ids: [] })) ?? []) as import("./kunder").KundeKonto[];
+    },
     async distrikt(postnr, by) {
       return (tjek<any>(await sb.rpc("signal_distrikt", { _postnr: postnr ?? "", _by: by ?? "" })) ?? null) as { distrikt_id: string; distrikt_navn: string } | null;
     },
@@ -45,7 +48,8 @@ export function koblingDb(sb: any, jobId: string | null, nu: Date): KoblingDb {
     async gemSignal(s) {
       const hvem = s.cvr ?? `${firmaKerne(s.navn)}|${String(s.data["by"] ?? "").toLowerCase()}`;
       // To hændelser i samme virksomhed med forskellig ny adresse er to signaler.
-      const nyt = String(s.data["ny_postnr"] ?? "") || byNorm(s.data["ny_by"]);
+      const gade = String(s.data["ny_adresse"] ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+      const nyt = /\d/.test(gade) ? gade : String(s.data["ny_postnr"] ?? "") || byNorm(s.data["ny_by"]);
       const r = await sb.from("salesbot_signal").insert({
         cvr: s.cvr, p_nummer: s.p_nummer, company_id: s.company_id ?? null, navn: s.navn, type: s.type, haendelse_dato: s.haendelse_dato, planlagt: s.planlagt, kilde: "nyhed",
         kilde_url: s.kilde_url, kilde_dato: s.kilde_dato, tekst: s.tekst, data: s.data, job_id: jobId,
@@ -208,11 +212,16 @@ export async function hentSoegeGrundlag(sb: any): Promise<SoegeGrundlag> {
 }
 
 export function planFraGrundlag(g: SoegeGrundlag, type: KoerselType, idag: string, distriktId?: string | null) {
-  return lavPlan({
-    type, hovedAktiv: g.hovedAktiv, agentAktiv: !!g.agent?.aktiv, prKald: g.agent?.max_soegninger ?? 0, prNat: g.agent?.max_soegninger_nat ?? 0, idag,
+  const plan = lavPlan({
+    type, hovedAktiv: g.hovedAktiv, agentAktiv: !!g.agent?.aktiv, prKald: Math.min(2, g.agent?.max_soegninger ?? 0), prNat: Math.min(12, g.agent?.max_soegninger_nat ?? 0), idag,
     distrikter: g.distrikter, omraader: g.omraader, emner: g.emner, rotation: g.rotation, kildegrupper: g.kildegrupper, landsrotation: g.landsrotation, distriktId: distriktId ?? null,
     modeller: SAMMENLIGN_MODELLER.filter((m) => !!g.priser[m]),
   });
+  const pris = g.agent ? g.priser[g.agent.model] : null;
+  if (!plan.grund && type !== "sammenlign" && g.agent && pris && g.agent.model.startsWith("claude-haiku-") && hoejstPris(plan.job, g.agent, pris) >= 0.4) {
+    return { grund: "Den højeste natpris overstiger 0,40 USD. Slå en kildegruppe fra eller sænk grænserne på agent 1B.", job: [] };
+  }
+  return plan;
 }
 
 /**

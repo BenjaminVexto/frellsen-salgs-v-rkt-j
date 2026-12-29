@@ -135,6 +135,13 @@ export const AELDRE_KILDE_TEKST = "Ældre kilde, tjek status";
 export function forskelligNyAdresse(a: Record<string, unknown> | null | undefined, b: Record<string, unknown> | null | undefined): boolean {
   const pz = (d: Record<string, unknown> | null | undefined) => (typeof d?.["ny_postnr"] === "string" && /^\d{4}$/.test(d["ny_postnr"] as string) ? (d["ny_postnr"] as string) : null);
   const by = (d: Record<string, unknown> | null | undefined) => String(d?.["ny_by"] ?? "").toLowerCase().replace(/\./g, "").replace(/aa/g, "å").replace(/\s+(k|v|ø|n|s|c|m|nv|sv|sø|nø|j)$/i, "").replace(/\s+/g, " ").trim() || null;
+  // To fulde nye gadeadresser i samme by er også forskellige hændelser. Et rent bynavn er ikke en gadeadresse.
+  const gade = (d: Record<string, unknown> | null | undefined) => {
+    const t = String(d?.["ny_adresse"] ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+    return /\d/.test(t) && !/^\d{4}\s+[^\d]+$/.test(t) ? t.replace(/[,.]/g, "").trim() : null;
+  };
+  const [ga, gb] = [gade(a), gade(b)];
+  if (ga && gb && ga !== gb) return true;
   const [pa, pb, ba, bb] = [pz(a), pz(b), by(a), by(b)];
   if (pa && pb) return pa !== pb;
   return !!ba && !!bb && ba !== bb;

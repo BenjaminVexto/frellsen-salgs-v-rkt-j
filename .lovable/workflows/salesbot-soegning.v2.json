@@ -1,0 +1,120 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "1.4.1",
+  "workflowId": "salesbot-soegning",
+  "description": "Søger først i landsdækkende kilder, dernæst i distrikterne, efter virksomheder og kunder på vej til nye lokaler.",
+  "workflowVersion": "v2",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "bestiltAf": {
+        "type": "string"
+      },
+      "distriktId": {
+        "type": "string"
+      },
+      "type": {
+        "enum": [
+          "nat",
+          "manuel",
+          "sammenlign"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "type"
+    ],
+    "type": "object"
+  },
+  "triggers": [
+    {
+      "id": "salesbot-soegning-nat",
+      "schedule": {
+        "cadence": {
+          "weekly": {
+            "days": [
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_MONDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_TUESDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_WEDNESDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_THURSDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_FRIDAY"
+            ],
+            "hours": [
+              5
+            ]
+          }
+        },
+        "timeZone": "Europe/Copenhagen",
+        "enabled": true,
+        "overlapPolicy": "skip",
+        "input": {
+          "type": "nat"
+        }
+      }
+    }
+  ],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "koersel-id",
+        "uuid": {
+          "stepId": "koersel-id",
+          "description": "Giver kørslen et nummer, så dens søgninger samles på én linje i loggen."
+        }
+      },
+      {
+        "id": "node-1",
+        "label": "Læg nattens søgeplan",
+        "step": {
+          "stepId": "planlaeg",
+          "description": "Vælger nattens søgninger: først de landsdækkende kilder, derefter byerne.\n- Gør intet, når SalesBot eller 1B er slukket, og heller ikke i weekender og på danske helligdage.\n- Én kørsel pr. kildegruppe med højst to søgninger, kun på gruppens domæner; derefter én søgning pr. distrikt.\n- Højst to byer pr. søgning, uden OR og uden månedsnavn; årstallet er det år, indflytningen ventes.\n- De emner og områder, det er længst tid siden der er søgt på, kommer først.\n- Højst tolv søgninger i alt; den beregnede højeste natpris på Haiku skal være under 0,40 USD.\n- En sammenligning bruger de samme bysøgninger på to modeller og gemmer kun loggen.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 15000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 60000
+          }
+        }
+      },
+      {
+        "id": "node-2",
+        "label": "Distrikter",
+        "loop": {
+          "groupId": "distrikter",
+          "step": {
+            "stepIdTemplate": "soeg-{job.id}",
+            "description": "Søger i én kildegruppe eller ét distrikt og gemmer de fundne hændelser.\n- Hvert kald, også genforsøg og kildesider, går gennem budgetvagten; en afvist kilde logges, og de øvrige fortsætter.\n- Kildens dato bekræftes af søgeresultatet eller den hentede side, aldrig af modellen alene.\n- Ændringer af stedet er stærke inden for tolv måneder; længere ude gemmes de under Kommer senere.\n- Stærke fund om nuværende kunder gemmes kun under Kunder på vej, aldrig som emner eller på kontaktlister.\n- Samme hændelse fra flere kilder er ét fund; forskellige nye adresser er forskellige hændelser.\n- Et afkortet svar prøves én gang igen med genbrugte resultater; et fejlet job ændrer ikke rotationen.\n- Intet sendes automatisk, og ingen kunde kontaktes. En fejl stopper ikke de andre søgninger.",
+            "executionPolicy": {
+              "maxAttempts": 1,
+              "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_EXPONENTIAL",
+              "retryBaseMs": 500,
+              "hasCustomShouldRetry": false,
+              "timeoutMs": 600000
+            }
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "node-0",
+        "target": "node-1",
+        "order": {}
+      },
+      {
+        "source": "node-1",
+        "target": "node-2",
+        "order": {}
+      }
+    ],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}

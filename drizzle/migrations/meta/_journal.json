@@ -1457,6 +1457,13 @@
       "when": 1798552137365,
       "tag": "0207_kunde_paa_vej_besked_kort_tjek",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1798569116437,
+      "tag": "0208_salesbot_1b_natpris_vagt",
+      "breakpoints": true
     }
   ]
 }

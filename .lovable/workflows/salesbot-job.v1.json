@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1,
-  "sdkVersion": "1.4.0",
+  "sdkVersion": "1.4.1",
   "workflowId": "salesbot-job",
   "description": "Kører ét bestilt SalesBot-job for ét emne på en egen liste.",
   "workflowVersion": "v1",

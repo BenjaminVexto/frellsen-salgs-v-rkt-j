@@ -9,6 +9,7 @@ import {
   type FundLog, type MatchKandidat, type Plan, type RaaFund, type SignalUdkast,
 } from "./soegning";
 import type { Agent, Profil } from "./typer";
+import { vaelgKonto, type KundeKonto } from "./kunder";
 
 /**
  * SalesBot agent 1B – kørslen af ét søgejob (ét distrikt). Genbruger motorens kald (lavSpoerg) med samme budgetvagt,
@@ -21,6 +22,8 @@ type Emnedata = Record<string, unknown>;
 
 /** Det, koblingen af ét fund har brug for. Bruges også, når en administrator afklarer et uklart fund. */
 export type KoblingDb = {
+  /** Nuværende kundekonti, også når CVR ikke har en P-enhed. Kun administrator/serverens læsning. */
+  kundekonti?(cvr: string): Promise<KundeKonto[]>;
   /** Distriktet for den nye adresse (postnummer, ellers by). */
   distrikt(postnr: string | null, by: string | null): Promise<{ distrikt_id: string; distrikt_navn: string } | null>;
   /** Filteret fra 1A for virksomhedens adresser. */
@@ -66,6 +69,18 @@ export async function koblFund(
   u: SignalUdkast, m: { cvr: string; p: string | null }, db: KoblingDb, o: { idag: string; regler: Brancheregel[]; gem: boolean },
 ): Promise<Udfald> {
   const frafald = (aarsag: string): Udfald => ({ udfald: "frafald", aarsag, cvr: m.cvr, signal_id: null });
+  const konti = db.kundekonti ? await db.kundekonti(m.cvr) : [];
+  if (konti.length) {
+    // En kunde behøver ikke en P-enhed for at blive vist som kunde på vej: den eksisterende konto er nok.
+    const styrke = signalStyrke({ ...u, id: "", cvr: m.cvr, p_nummer: null, vurdering: "god", oprettet_at: `${o.idag}T00:00:00Z` }, o.idag);
+    if (!STED_TYPER.includes(u.type) || (styrke !== "staerk" && styrke !== "senere")) return frafald("kunde_uden_grund");
+    const konto = vaelgKonto(konti, u.data["by"]);
+    if (!konto || konti.some((x) => x.ikke_kontakt)) return frafald("ikke_kontakt");
+    const kendt = findDublet({ cvr: m.cvr, type: u.type, navn: u.navn, by: (u.data["by"] as string | null) ?? null, data: u.data }, await db.kendteSignaler({ cvr: m.cvr, navn: u.navn }));
+    if (kendt) return { udfald: "dublet", aarsag: kendt.vurdering === "stoej" || kendt.behandling === "fjernet" ? "fjernet_foer" : "dublet", cvr: m.cvr, signal_id: kendt.id };
+    const id = o.gem ? await db.gemSignal({ ...u, company_id: konto.id, data: { ...u.data, kunde: true }, cvr: m.cvr, p_nummer: null }) : null;
+    return { udfald: !o.gem || id ? "kunde" : "dublet", aarsag: null, cvr: m.cvr, signal_id: id, ...(styrke === "senere" ? { klasse: "senere" as const } : {}) };
+  }
   let adresser = await db.filter(m.cvr);
   if (!adresser.length && o.gem) {
     // Virksomheden findes ikke i CRM'et endnu: hent dens adresser fra CVR. Kortet oprettes først ved godkendelse.

@@ -115,9 +115,11 @@ export const afklarFund = createServerFn({ method: "POST" })
     const udkast: SignalUdkast = { company_id: null, navn: s.navn ?? "", type: s.type, haendelse_dato: s.haendelse_dato, planlagt: s.planlagt, kilde: "nyhed", kilde_url: s.kilde_url, kilde_dato: s.kilde_dato, tekst: s.tekst, data: rest };
     // Det uafklarede fund bliver selv til signalet: koblingen kontrollerer filter og dubletter, og rækken opdateres her.
     let nyP: string | null = null;
-    const r = await koblFund(udkast, { cvr: data.cvr, p: null }, { ...db, gemSignal: async (x) => { nyP = x.p_nummer; return s.id as string; } }, { idag: danskDato(nu), regler: (regler ?? []) as Brancheregel[], gem: true });
-    if (r.udfald === "nyt") {
-      const { error: e } = await sb.from("salesbot_signal").update({ cvr: data.cvr, p_nummer: nyP, data: rest }).eq("id", s.id);
+    let nyKonto: string | null = null;
+    let nyData: Record<string, unknown> = rest;
+    const r = await koblFund(udkast, { cvr: data.cvr, p: null }, { ...db, gemSignal: async (x) => { nyP = x.p_nummer; nyKonto = x.company_id ?? null; nyData = x.data; return s.id as string; } }, { idag: danskDato(nu), regler: (regler ?? []) as Brancheregel[], gem: true });
+    if (r.udfald === "nyt" || r.udfald === "kunde") {
+      const { error: e } = await sb.from("salesbot_signal").update({ cvr: data.cvr, company_id: nyKonto, p_nummer: nyP, data: nyData }).eq("id", s.id);
       fejl(e);
       return { udfald: "koblet" as const, grund: null };
     }

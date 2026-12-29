@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1,
-  "sdkVersion": "1.4.0",
+  "sdkVersion": "1.4.1",
   "workflowId": "oplagte-emner",
   "description": "Finder hver morgen nye grunde til at ringe i CVR-data og følger op på godkendte emner, der ikke er kontaktet.",
   "workflowVersion": "v1",

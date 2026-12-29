@@ -235,6 +235,7 @@ export function Nyhedssoegning({ d }: { d: Data }) {
   const [distrikt, setDistrikt] = useState(d.distrikter[0]?.id ?? "");
   const [ny, setNy] = useState({ distrikt: d.distrikter[0]?.id ?? "", byer: "", emne: "", omfang: "land" as "by" | "land", gruppe: "", domaener: "" });
   const [ret, setRet] = useState<Record<string, string>>({});
+  const [retNavn, setRetNavn] = useState<Record<string, string>>({});
   const iGang = d.log.some((k) => k.distrikter.some((x) => x.tilstand === "i_gang"));
   const a = d.agent;
   const navn = new Map(d.distrikter.map((x) => [x.id, x.navn]));
@@ -272,16 +273,17 @@ export function Nyhedssoegning({ d }: { d: Data }) {
 
           <div>
             <h3 className="font-medium">Kildegrupper (hele landet)</h3>
-            <p className="text-muted-foreground">Hver nat laves én søgning pr. kildegruppe, og den holdes til gruppens domæner. Ret domænerne, og tryk Gem.</p>
+            <p className="text-muted-foreground">Hver nat laves op til to søgninger pr. kildegruppe, og den holdes til gruppens domæner. Ret domænerne, og tryk Gem.</p>
             <ul className="mt-1 divide-y">
               {d.kildegrupper.map((g) => {
                 const tekst = ret[g.id] ?? g.domaener.join(", ");
-                const aendret = tekst.trim() !== g.domaener.join(", ");
+                const gruppenavn = retNavn[g.id] ?? g.navn;
+                const aendret = tekst.trim() !== g.domaener.join(", ") || gruppenavn !== g.navn;
                 const dele = (t: string) => t.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
                 return (
                   <li key={g.id} className="space-y-1 py-2">
                     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-                      <span className="min-w-0 font-medium">{g.navn}</span>
+                      <Input aria-label={`Navn på kildegruppe ${g.navn}`} className="min-w-0 font-medium" value={gruppenavn} onChange={(e) => setRetNavn((r) => ({ ...r, [g.id]: e.target.value }))} />
                       <span className="flex shrink-0 items-center gap-2">
                         <Switch aria-label={`Kildegruppe ${g.navn} ${g.aktiv ? "til" : "fra"}`} checked={g.aktiv} disabled={travl}
                           onCheckedChange={(v) => void koer(async () => { await gemGruppe({ data: { id: g.id, navn: g.navn, domaener: g.domaener, aktiv: v } }); return v ? "Kildegruppen er slået til" : "Kildegruppen er slået fra"; })} />
@@ -290,8 +292,8 @@ export function Nyhedssoegning({ d }: { d: Data }) {
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Input aria-label={`Domæner for ${g.navn}`} className="min-w-0 grow basis-[240px]" value={tekst} onChange={(e) => setRet((r) => ({ ...r, [g.id]: e.target.value }))} />
-                      <Button size="sm" variant="outline" disabled={travl || !aendret || dele(tekst).length === 0}
-                        onClick={() => void koer(async () => { await gemGruppe({ data: { id: g.id, navn: g.navn, domaener: dele(tekst), aktiv: g.aktiv } }); setRet((r) => { const n = { ...r }; delete n[g.id]; return n; }); return "Domænerne er gemt"; })}>Gem</Button>
+                      <Button size="sm" variant="outline" disabled={travl || !aendret || dele(tekst).length === 0 || gruppenavn.trim().length < 2}
+                        onClick={() => void koer(async () => { await gemGruppe({ data: { id: g.id, navn: gruppenavn.trim(), domaener: dele(tekst), aktiv: g.aktiv } }); setRet((r) => { const n = { ...r }; delete n[g.id]; return n; }); return "Domænerne er gemt"; })}>Gem</Button>
                     </div>
                   </li>
                 );

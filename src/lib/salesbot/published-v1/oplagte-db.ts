@@ -1,0 +1,100 @@
+import { hentAlle } from "@/lib/hent-alle";
+import { danskDato, type Brancheregel, type Kandidat } from "./emner";
+import { bygOplagte, nytDistrikt, type Beslutning, type DistriktInfo, type OplagteListe } from "./oplagte";
+import { cvrSignaler, maanederFoer, samlEmner, type CvrKandidat, type Signal } from "./signaler";
+import { fristBesked, fristPlan, type AabentEmne } from "../arbejdsdage";
+
+/**
+ * Databaseadgangen for Oplagte emner oven på en Supabase-klient: administratorens egen (RLS) eller serverens
+ * (den daglige kørsel). Alle regler ligger i de rene filer (signaler.ts, emner.ts, oplagte.ts, arbejdsdage.ts).
+ */
+
+const tjek = <T>(r: { data: T; error: { message: string } | null }): T => {
+  if (r.error) throw new Error(r.error.message);
+  return r.data;
+};
+const portioner = <T>(liste: T[], n: number): T[][] => {
+  const ud: T[][] = [];
+  for (let i = 0; i < liste.length; i += n) ud.push(liste.slice(i, i + n));
+  return ud;
+};
+
+export const SIGNAL_FELTER = "id, company_id, cvr, p_nummer, navn, type, haendelse_dato, planlagt, kilde, kilde_url, kilde_dato, tekst, data, vurdering, oprettet_at";
+
+export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { regler: Brancheregel[] }> {
+  const idag = danskDato(nu);
+  // Ingen kilde må være ældre end 12 måneder, så ældre signaler kan aldrig tælle.
+  const fra = maanederFoer(idag, 13);
+  const signaler = await hentAlle<Signal>((f, t) =>
+    sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("vurdering", "god").gte("oprettet_at", fra).order("oprettet_at", { ascending: false }).order("id").range(f, t),
+  );
+  const regler = (tjek<any[]>(await sb.from("salesbot_brancheregel").select("id, type, vaerdi, handling, maerke, aktiv")) ?? []) as Brancheregel[];
+  const cvr = [...new Set(samlEmner(signaler, idag).map((e) => e.cvr))];
+  const penheder: Kandidat[] = [];
+  const beslutninger: Beslutning[] = [];
+  for (const del of portioner(cvr, 200)) {
+    penheder.push(...((tjek<any>(await sb.rpc("emne_filter", { _cvr: del })) ?? []) as Kandidat[]));
+    const b = await hentAlle<any>((f, t) => sb.from("salesbot_emne").select("id, p_nummer, cvr, status, aarsag, behandlet_at").in("cvr", del).order("id").range(f, t));
+    beslutninger.push(...b.map((x) => ({ p: x.p_nummer, cvr: x.cvr, status: x.status, aarsag: x.aarsag, at: x.behandlet_at })));
+  }
+  // Signaler, der kender den nye adresse, flytter emnet til det distrikt: hent de distrikters sælgere.
+  const distrikter: Record<string, DistriktInfo> = {};
+  const nye = [...new Set(signaler.map((s) => nytDistrikt([s])).filter((d): d is string => !!d))];
+  if (nye.length) {
+    const d = (tjek<any[]>(await sb.from("distrikter").select("id, navn, saelger_user_id, daekkes_af_user_id").in("id", nye)) ?? []) as any[];
+    const ids = [...new Set(d.map((x) => x.saelger_user_id ?? x.daekkes_af_user_id).filter(Boolean))];
+    const p = ids.length ? ((tjek<any[]>(await sb.from("profiles").select("id, full_name, is_active").in("id", ids)) ?? []) as any[]) : [];
+    for (const x of d) {
+      const saelger = (x.saelger_user_id ?? x.daekkes_af_user_id ?? null) as string | null;
+      const pr = p.find((y) => y.id === saelger);
+      distrikter[x.id] = { navn: x.navn ?? null, saelger, saelger_navn: pr?.full_name ?? null, saelger_aktiv: pr?.is_active === true };
+    }
+  }
+  return { ...bygOplagte({ signaler, penheder, regler, beslutninger, idag, distrikter }), regler };
+}
+
+/** Finder nye signaler i CVR-data og gemmer dem. Samme signal gemmes aldrig to gange (entydig nøgle). */
+export async function opdaterCvrSignaler(sb: any, nu: Date): Promise<{ fundet: number; nye: number }> {
+  const idag = danskDato(nu);
+  const kandidater = (tjek<any>(await sb.rpc("cvr_signal_kandidater")) ?? []) as CvrKandidat[];
+  const raekker = kandidater.flatMap((k) => cvrSignaler(k, idag));
+  let nye = 0;
+  for (const del of portioner(raekker, 200)) {
+    const r = tjek<any[]>(await sb.from("salesbot_signal").upsert(del, { onConflict: "noegle", ignoreDuplicates: true }).select("id"));
+    nye += r?.length ?? 0;
+  }
+  return { fundet: raekker.length, nye };
+}
+
+/**
+ * Dagens frister: besked efter 5 arbejdsdage uden kontakt; efter 10 går emner fra bureauets ringeliste tilbage dertil,
+ * og de øvrige markeres som overskredet. Kun med serverens adgang. Én besked pr. administrator pr. dag.
+ */
+export async function koerFrister(sb: any, nu: Date): Promise<{ varslet: number; retur: number; overskredet: number; beskeder: number }> {
+  const idag = danskDato(nu);
+  const raa = (tjek<any>(await sb.rpc("oplagte_emner_aabne")) ?? []) as any[];
+  const emner: AabentEmne[] = raa.map((e) => ({
+    id: e.id, navn: e.navn, company_id: e.company_id ?? null, godkendt: danskDato(new Date(e.behandlet_at)), fra_ringeliste: !!e.fra_ringeliste,
+    varslet: !!e.varslet_at, overskredet: !!e.overskredet_at, modtager: e.modtager ?? null, tilstand: e.tilstand,
+  }));
+  const plan = fristPlan(emner, idag);
+  const r = tjek<any>(await sb.rpc("oplagte_emner_frist_gem", { _varsl: plan.varsl, _udloebet: plan.udloebet })) ?? {};
+  const find = (ids: string[] | undefined) => (ids ?? []).map((id) => emner.find((e) => e.id === id)).filter((e): e is AabentEmne => !!e);
+  const res = { varslet: find(r.varslet), retur: find(r.retur), overskredet: find(r.overskredet) };
+  const tekst = fristBesked(res);
+  let beskeder = 0;
+  // Notifikationer hænger altid på en virksomhed; beskeden lægges på det første emne, den nævner.
+  const virksomhed = [...res.varslet, ...res.retur, ...res.overskredet].find((e) => e.company_id)?.company_id;
+  if (tekst && virksomhed) {
+    const admins = (tjek<any[]>(await sb.from("user_roles").select("user_id").eq("role", "admin")) ?? []).map((x) => x.user_id as string);
+    const aktive = admins.length ? (tjek<any[]>(await sb.from("profiles").select("id").in("id", admins).eq("is_active", true)) ?? []).map((x) => x.id as string) : [];
+    const midnat = new Date(`${idag}T00:00:00Z`).toISOString();
+    for (const id of [...new Set(aktive)]) {
+      const { count } = await sb.from("notifications").select("id", { count: "exact", head: true }).eq("recipient_id", id).eq("notification_type", "oplagte_frist").gte("created_at", midnat);
+      if ((count ?? 0) > 0) continue;
+      tjek(await sb.from("notifications").insert({ recipient_id: id, sender_id: id, company_id: virksomhed, message: tekst, notification_type: "oplagte_frist" }));
+      beskeder++;
+    }
+  }
+  return { varslet: res.varslet.length, retur: res.retur.length, overskredet: res.overskredet.length, beskeder };
+}

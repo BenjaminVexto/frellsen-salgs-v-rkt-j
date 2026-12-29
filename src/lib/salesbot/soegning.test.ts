@@ -347,7 +347,7 @@ describe("agent 1B: plan, rotation og log", () => {
     const foerste = vaelgSoegninger(d1, emner, [], 2, IDAG);
     // Aldrig søgt: to forskellige områder og to forskellige emner samme nat.
     expect(foerste.map((s) => `${s.omraade_id}/${s.emne_id}`)).toEqual(["o1/e1", "o2/e2"]);
-    const rot = foerste.map((s) => ({ omraade_id: s.omraade_id, emne_id: s.emne_id, sidst_soegt_at: "2026-12-28T04:00:00Z" }));
+    const rot = foerste.map((s) => ({ omraade_id: s.omraade_id as string, emne_id: s.emne_id, sidst_soegt_at: "2026-12-28T04:00:00Z" }));
     expect(vaelgSoegninger(d1, emner, rot, 2, IDAG).map((s) => `${s.omraade_id}/${s.emne_id}`)).toEqual(["o2/e1", "o1/e2"]);
     expect(vaelgSoegninger(d1, emner, [], 9, IDAG)).toHaveLength(4); // slåede-fra emner søges aldrig
   });
@@ -1037,4 +1037,19 @@ describe("Vækst fra CVR", () => {
     // En database uden de nye tal opfører sig som før.
     expect(cvrSignaler(kand({ par_nu: null, par_foer: null }), IDAG)).toHaveLength(1);
   });
+});
+
+it("en nuværende kunde uden P-enhed bliver kunde på vej på eksisterende kort, uden CVR-hentning eller ny kunde", async () => {
+  const m = mockDb({ plan: LANDSPLAN, kandidater: FIRE_CRM, adresser: {} });
+  m.db.kundekonti = vi.fn(async (cvr) => cvr === "20000001" ? [{ id: "eg-konto", cvr, navn: "EG A/S", by: "Ballerup", postnr: "2750", kundetype: "aktiv_kunde", segment1: null, segment2: null, segment3: null, seneste_koeb: "2026-12-01", saelger_id: "s1", saelger_navn: "Sælger", saelger_aktiv: true, ikke_kontakt: false }] : []);
+  await koer(m.db, [svar([EG], FIRE_URLS)]).resultat;
+  expect(m.t.gemt[0]).toMatchObject({ company_id: "eg-konto", cvr: "20000001", p_nummer: null, data: { kunde: true } });
+  expect(m.t.resultat?.fund[0]).toMatchObject({ udfald: "kunde" });
+  expect(m.db.filter).not.toHaveBeenCalled();
+  expect(m.db.hentAdresser).not.toHaveBeenCalled();
+});
+
+it("to flytninger til forskellige gadeadresser i samme by er to hændelser", () => {
+  const gammel: Signal = { id: "1", cvr: "1", p_nummer: null, navn: "Firma", type: "flytning", haendelse_dato: "2027-03-01", planlagt: true, kilde: "nyhed", kilde_url: RITZAU("1"), kilde_dato: "2026-12-01", tekst: "Flytter", data: { ny_adresse: "Vej 1, 8000 Aarhus", ny_by: "Aarhus", ny_postnr: "8000" }, vurdering: "god", oprettet_at: "2026-12-01T00:00:00Z" };
+  expect(findDublet({ cvr: "1", type: "flytning", navn: "Firma", by: "Aarhus", data: { ny_adresse: "Andenvej 5, 8000 Aarhus", ny_by: "Aarhus", ny_postnr: "8000" } }, [gammel])).toBeNull();
 });

@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1,
-  "sdkVersion": "1.4.0",
+  "sdkVersion": "1.4.1",
   "workflowId": "salesbot-soegning",
   "description": "Søger efter nyheder om virksomheder, der snart skal flytte, bygge om eller har fået ny ansvarlig, ét distrikt ad gangen.",
   "workflowVersion": "v1",
@@ -27,33 +27,7 @@
     ],
     "type": "object"
   },
-  "triggers": [
-    {
-      "id": "salesbot-soegning-nat",
-      "schedule": {
-        "cadence": {
-          "weekly": {
-            "days": [
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_MONDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_TUESDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_WEDNESDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_THURSDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_FRIDAY"
-            ],
-            "hours": [
-              5
-            ]
-          }
-        },
-        "timeZone": "Europe/Copenhagen",
-        "enabled": true,
-        "overlapPolicy": "skip",
-        "input": {
-          "type": "nat"
-        }
-      }
-    }
-  ],
+  "triggers": [],
   "graph": {
     "source": "inferred",
     "scope": "handler",
@@ -115,6 +89,6 @@
     ],
     "diagnostics": []
   },
-  "current": true,
+  "current": false,
   "routePath": "/api/workflows"
 }

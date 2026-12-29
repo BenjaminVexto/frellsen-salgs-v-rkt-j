@@ -1,3 +1,9 @@
+## Aktuelt: SalesBot 1B – søg de rigtige steder
+- [x] Landsdækkende kildegrupper, årstal, page_age og de to nye faner; kun additive databaseændringer.
+- [x] Skrivende funktioner afprøvet med rollback; besked/aktivitet, dobbeltklik, forkert kort og adgang afprøvet; rækketal uændrede.
+- [x] Natprisvagt tilføjet; admin-browser 1280/390 px uden vandret scroll; ingen publicering eller Claude-kald.
+- [ ] Rollback-afprøvning af sidste natprisvagt, positiv browserprøve med mocked Kunder på vej samt sælger-/bureau-browser. Afventer flere kreditter.
+
 # Roadmap — Tilbud del 1: modtagerlinks, offentlig side, åbningssporing
 
 ## Aktuelt: Sælgernes hovedmenu i syv punkter
