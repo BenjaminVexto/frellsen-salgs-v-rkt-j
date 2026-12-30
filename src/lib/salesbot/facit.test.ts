@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { afleverTekst, arbejdsdagFrem, lavAfleverPlan } from "./aflevering";
+import { afleverStatus, arbejdsdagFrem, erLagtTilSide, lavAfleverPlan, lokalBesked } from "./aflevering";
 import type { Kandidat } from "./emner";
-import { bygKunderPaaVej, type KundeKonto } from "./kunder";
+import { anvendKontrol, erKontrolleret, htmlTilTekst, kontrolRaekkefoelge, kontrolSvarSchema, kontrolTilstand, REKLAME_SAELGER_TEKST, type KontrolSvar } from "./kontrol";
+import { kontrollerSignal } from "./kontrol.server";
+import { bygKunderPaaVej, type KundeKonto, type LokalSaelger } from "./kunder";
 import { findSamlinger, kanIdentificeres, loesSignal, skalBekraeftes, type LoesDb, type SignalRettelse } from "./loes.server";
 import { bygOplagte } from "./oplagte";
-import { forskelligNyAdresse, periodeGraenser, signalStyrke, tidspunktTekst, type Signal } from "./signaler";
-import { cvrITekst, gyldigtCvr, kildeNiveau, kunneIkkeLoeses, laesBekraeftSvar, laesCvrSvar, loesStatus, navnPasser, samlKilder, type MatchKandidat } from "./soegning";
+import { forskelligNyAdresse, periodeGraenser, signalStyrke, tidspunktTekst, tolkTidspunkt, type Signal } from "./signaler";
+import { findMatch } from "./soeg-motor.server";
+import { cvrITekst, erDelAfNavn, gyldigtCvr, kildeNiveau, kunneIkkeLoeses, laesBekraeftSvar, laesCvrSvar, loesStatus, navnPasser, navneStamme, samlKilder, type MatchKandidat } from "./soegning";
 
 /**
  * Facit for de gemte svar fra søgningen 29/12-2026 kl. 19.58 (dags dato 29/12-2026). Fundene er dem, der ligger i
@@ -49,6 +52,12 @@ const KANDIDATER: Record<string, MatchKandidat[]> = {
     { cvr: "35209352", navn: "DLA Piper Denmark Advokatpartnerselskab", by: "Aarhus C", postnr: "8000", p: "1018466496", kilde: "cvr" },
     { cvr: "35209352", navn: "DLA Piper Denmark Advokatpartnerselskab", by: "København Ø", postnr: "2100", p: "1018382543", kilde: "cvr" },
   ],
+  // Søgningen 30/12 afleverede det afkortede navn "Brand Group"; kunden hedder Alm. Brand Forsikring A/S.
+  "Brand Group": [{ cvr: "45028275", navn: "Brand Institute Group A/S", by: "Aarhus C", postnr: "8000", kilde: "cvr" }],
+  "Alm Brand": [
+    { cvr: "77333517", navn: "ALM. BRAND A/S", by: "København Ø", postnr: "2100", kilde: "crm", kunde: false, id: "emne-ab" },
+    { cvr: "10526949", navn: "Alm. Brand Forsikring A/S", by: "København Ø", postnr: "2100", kilde: "crm", kunde: true, id: "konto-ab" },
+  ],
   // To uafhængige firmaer med samme navn i hver sin landsdel: uklart, uanset ansattetal.
   "Nova Byg": [{ cvr: "11111111", navn: "Nova Byg A/S", by: "Aalborg", postnr: "9000", kilde: "cvr" }, { cvr: "22222222", navn: "Nova Byg ApS", by: "Odense C", postnr: "5000", kilde: "cvr" }],
 };
@@ -66,8 +75,10 @@ const ADRESSER: Record<string, Kandidat[]> = {
   "26820146": [adr({ p: "1009376042", cvr: "26820146", navn: "Det Faglige Hus - A-kasse", by: "Esbjerg Ø", postnr: "6705", distrikt_id: "d-sv", distrikt_navn: "Sydvestjylland" })],
   "13538530": [adr({ p: "1002939465", cvr: "13538530", navn: "LÅN & SPAR BANK A/S", postnr: "1200" })],
   "79162728": [adr({ p: "1003199456", cvr: "79162728", navn: "Team Danmark", by: "Brøndby", distrikt_id: "d-sj", distrikt_navn: "Syd- og Midtsjælland" })],
+  "12655681": [adr({ p: "1002928671", cvr: "12655681", navn: "BEUMER Group A/S", by: "Aarhus N", postnr: "8200", ansatte: 400, distrikt_id: "d-mj", distrikt_navn: "Midtjylland", saelger: "s-mj", saelger_navn: "Sælger Aarhus" })],
   "41989912": [adr({ p: "1003067348", cvr: "41989912", navn: "NRGi", by: "Aarhus", distrikt_id: "d-mj", distrikt_navn: "Midtjylland" })],
 };
+const KONTO_AB: KundeKonto = { id: "konto-ab", cvr: "10526949", navn: "Alm. Brand Forsikring A/S", by: "København Ø", postnr: "2100", kundetype: "aktiv_kunde", segment1: null, segment2: null, segment3: "30 [Koncern og Kædeaftaler]", seneste_koeb: "2026-12-10", saelger_id: "mads", saelger_navn: "Mads Lund", saelger_aktiv: true, ikke_kontakt: false };
 const KONTO_EG: KundeKonto = { id: "konto-eg", cvr: "84667811", navn: "EG Danmark A/S", by: "Ballerup", postnr: "2750", kundetype: "aktiv_kunde", segment1: null, segment2: null, segment3: null, seneste_koeb: "2026-12-01", saelger_id: "ole", saelger_navn: "Ole Reher", saelger_aktiv: true, ikke_kontakt: false };
 
 function mock(signaler: Signal[]) {
@@ -76,9 +87,9 @@ function mock(signaler: Signal[]) {
     kandidater: async (kerne: string) => Object.entries(KANDIDATER).find(([n]) => n.toLowerCase().replace(/[^a-zæøå]+/g, " ").trim() === kerne)?.[1] ?? [],
     cvrOpslag: async () => [],
     cvrAnsatte: async (cvr: string[]) => new Map(cvr.filter((c) => ANSATTE[c] != null).map((c) => [c, ANSATTE[c] as number])),
-    kundeCvr: async (cvr: string[]) => new Set(cvr.filter((c) => c === "84667811")),
-    kundekonti: async (cvr: string) => (cvr === "84667811" ? [KONTO_EG] : []),
-    distrikt: async () => null,
+    kundeCvr: async (cvr: string[]) => new Set(cvr.filter((c) => c === "84667811" || c === "10526949")),
+    kundekonti: async (cvr: string) => (cvr === "84667811" ? [KONTO_EG] : cvr === "10526949" ? [KONTO_AB] : []),
+    distrikt: async (_postnr: string | null, by: string | null) => (by === "Aarhus" ? { distrikt_id: "d-mj", distrikt_navn: "Midtjylland" } : by === "København" ? { distrikt_id: "d-kbh", distrikt_navn: "Storkøbenhavn" } : null),
     filter: async (cvr: string) => ADRESSER[cvr] ?? [],
     hentAdresser: async () => {},
     afvisninger: async () => [],
@@ -92,6 +103,8 @@ function mock(signaler: Signal[]) {
   } as unknown as LoesDb;
   return { db, lager };
 }
+/** Fundet er kontrolleret mod kilden (ellers må det ikke afleveres). */
+const tjekket = (s: Signal): Signal => ({ ...s, data: { ...s.data, kontrol: { at: IDAG, sikker: true, begrundelse: null } } });
 const loesAlle = async (m: ReturnType<typeof mock>, identificer: ((s: Signal) => Promise<string | null>) | null = null, idag = IDAG) => {
   const ud: Record<string, string> = {};
   for (const s of [...m.lager.values()].filter((x) => !x.cvr && !x.company_id)) ud[s.navn ?? ""] = (await loesSignal(s, m.db, { idag, regler: [], identificer })).udfald;
@@ -106,7 +119,11 @@ describe("Facit: de gemte fund fra 29/12 kl. 19.58", () => {
     const eg = m.lager.get("eg") as Signal;
     expect(eg).toMatchObject({ cvr: "84667811", company_id: "konto-eg", data: { kunde: true } });
     expect(signalStyrke(eg, IDAG)).toBe("staerk");
-    const kunder = bygKunderPaaVej({ signaler: [...m.lager.values()], konti: [KONTO_EG], idag: IDAG, kam: () => null });
+    // Et fund, der ikke er kontrolleret, afleveres aldrig.
+    const ukontrolleret = bygKunderPaaVej({ signaler: [...m.lager.values()], konti: [KONTO_EG], idag: IDAG, kam: () => null });
+    expect(ukontrolleret[0]?.kontrol).toBe("mangler");
+    expect(lavAfleverPlan({ a: [], kunder: ukontrolleret, idag: IDAG })).toEqual([]);
+    const kunder = bygKunderPaaVej({ signaler: [...m.lager.values()].map(tjekket), konti: [KONTO_EG], idag: IDAG, kam: () => null });
     expect(kunder.map((k) => [k.navn, k.tidspunkt, k.konti[0]?.ansvarlig?.navn])).toEqual([["EG", "februar 2027", "Ole Reher"]]);
     const liste = bygOplagte({ signaler: [...m.lager.values()], penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: IDAG });
     expect([...liste.a, ...liste.b, ...liste.senere].some((e) => e.cvr === "84667811")).toBe(false);
@@ -114,7 +131,8 @@ describe("Facit: de gemte fund fra 29/12 kl. 19.58", () => {
     const post = plan.find((p) => p.slags === "kunde");
     expect(post).toMatchObject({ navn: "EG", modtager: "ole", modtager_navn: "Ole Reher", company_id: "konto-eg", venter: null, dato: "2027-01-04" });
     expect(post?.emne).toBeUndefined();
-    expect(afleverTekst({ tilstand: "ville", navn: "EG", modtager_navn: "Ole Reher", grund: eg.tekst, forklaring: null })).toMatch(/^Ville have sendt: EG til Ole Reher, fordi: Flytter hovedkontor/);
+    expect(afleverStatus({ tilstand: "ville", modtager_navn: "Ole Reher", forklaring: null, opdateret_at: "2026-12-29T06:00:00Z" })).toBe("Ville være sendt til Ole Reher");
+    expect(afleverStatus({ tilstand: "afleveret", modtager_navn: "Ole Reher", forklaring: null, opdateret_at: "2027-01-04T06:00:00Z" })).toBe("Afleveret til Ole Reher 4. januar");
   });
 
   it("Bruun & Hjejle er ét emne, handl nu, i Storkøbenhavn – under 25 ansatte i CVR kasserer ikke et stærkt signal", async () => {
@@ -123,7 +141,8 @@ describe("Facit: de gemte fund fra 29/12 kl. 19.58", () => {
     // Selskabet med medarbejderne: Advokatpartnerselskabet (331 ansatte), ikke I/S'et (0) eller Komplementar-selskabet.
     expect(m.lager.get("bh")).toMatchObject({ cvr: "37975192", p_nummer: "1014000001" });
     expect(m.lager.get("bh")?.data?.["valgt"]).toBe("flest ansatte ifølge CVR (331 mod 0) blandt 2 selskaber med navnet");
-    const liste = bygOplagte({ signaler: [...m.lager.values()].filter((s) => s.id === "bh"), penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: IDAG });
+    expect(lavAfleverPlan({ a: bygOplagte({ signaler: [...m.lager.values()].filter((s) => s.id === "bh"), penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: IDAG }).a, kunder: [], idag: IDAG })).toEqual([]);
+    const liste = bygOplagte({ signaler: [...m.lager.values()].filter((s) => s.id === "bh").map(tjekket), penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: IDAG });
     expect(liste.a.map((e) => [e.navn, e.distrikt_navn, e.forventet])).toEqual([["Bruun & Hjejle Advokatpartnerselskab", "Storkøbenhavn", "1. halvår 2027"]]);
     const plan = lavAfleverPlan({ a: liste.a, kunder: [], idag: IDAG });
     expect(plan).toHaveLength(1);
@@ -132,10 +151,16 @@ describe("Facit: de gemte fund fra 29/12 kl. 19.58", () => {
     const lille = mock([{ ...(GEMTE()[3] as Signal), data: { ...(GEMTE()[3] as Signal).data, medarbejdere: 12 } }]);
     expect((await loesAlle(lille))["Bruun & Hjejle"]).toBe("frafald");
     expect(lille.lager.get("bh")).toMatchObject({ behandling: "fjernet", data: { frafald: "under_25" } });
-    // Uden aktiv sælger i distriktet venter emnet og vises for administrator; reklamebeskyttede ligeså.
+    // Uden aktiv sælger i distriktet lægges emnet til side med en kort årsag og prøves igen hver nat.
     const uden = lavAfleverPlan({ a: liste.a.map((e) => ({ ...e, saelger_aktiv: false })), kunder: [], idag: IDAG });
     expect(uden[0]).toMatchObject({ modtager: null, venter: "Distriktet Storkøbenhavn har ingen aktiv sælger" });
-    expect(lavAfleverPlan({ a: liste.a.map((e) => ({ ...e, reklame: "ja" as const })), kunder: [], idag: IDAG })[0]?.venter).toMatch(/reklamebeskyttet/);
+    expect(erLagtTilSide({ tilstand: "ville", forklaring: uden[0]?.venter ?? null })).toBe(true);
+    expect(afleverStatus({ tilstand: "venter", modtager_navn: null, forklaring: uden[0]?.venter ?? null, opdateret_at: "2026-12-29T06:00:00Z" })).toBe("Lagt til side: Distriktet Storkøbenhavn har ingen aktiv sælger. Prøves igen hver nat.");
+    // Reklamebeskyttede emner afleveres også til sælgeren – med teksten på emnet (og dermed i oplægget).
+    const rek = lavAfleverPlan({ a: liste.a.map((e) => ({ ...e, reklame: "ja" as const })), kunder: [], idag: IDAG })[0];
+    expect(rek).toMatchObject({ modtager: "s-kbh", venter: null });
+    expect(rek?.grund).toBe("Får nyt kontordomicil i Københavns Nordhavn; indflytning forventes i første halvår af 2027. Reklamebeskyttet: brug netværket, ikke kold opringning.");
+    expect((rek?.emne as { grund: string }).grund).toContain(REKLAME_SAELGER_TEKST);
   });
 
   it("DLA Piper, NRGi, Det Faglige Hus og Lån & Spar holdes der øje med, og Team Danmark er én række", async () => {
@@ -241,5 +266,144 @@ describe("Facit: de gemte fund fra 29/12 kl. 19.58", () => {
     expect(laesBekraeftSvar({ status: "holder", kilde_url: "https://nrgi.dk/nyt" }, resultat, "2027-02-01")).toMatchObject({ status: "holder", kilde_dato: "2027-01-20" });
     expect(laesBekraeftSvar({ status: "holder", kilde_url: "https://opdigtet.dk/x" }, resultat, "2027-02-01").status).toBe("ukendt");
     expect(arbejdsdagFrem("2026-12-29", 3)).toBe("2027-01-04"); // hen over nytårsdag og weekend
+  });
+});
+
+/**
+ * Facit for fundene fra 29.-30. december med kunstige svar fra kontrollanten (dags dato 30/12-2026). Fundene er dem, der
+ * ligger i databasen; svarene er det, kontrollanten ville læse i kilderne. Ingen kald til Claude.
+ */
+describe("Facit: fundene fra 29.-30. december med kontrollantens svar", () => {
+  const I2 = "2026-12-30";
+  const svar = (o: Record<string, unknown>): KontrolSvar => kontrolSvarSchema.parse({ sikker: true, allerede_sket: "nej", arbejdsplads: "ja", ...o });
+  const side = (dato: string) => `Udgivet: ${dato}\n${"Artiklens tekst om virksomhedens nye lokaler. ".repeat(20)}`;
+  /** Kører kontrollen af ét fund med et kunstigt svar: serveren "henter" siden, og modellen svarer med skemaet. */
+  const kontroller = async (m: ReturnType<typeof mock>, id: string, k: Record<string, unknown>, tekst: string | null) =>
+    kontrollerSignal(m.lager.get(id) as Signal, m.db, {
+      idag: I2, soegninger: 1, hentSide: async () => tekst,
+      spoerg: async () => ({ input: { sikker: true, allerede_sket: "nej", arbejdsplads: "ja", ...k }, indhold: [], overGraense: false }),
+    });
+  const BRAND = (): Signal => sig({ id: "brand", navn: "Brand Group", type: "sammenlaegning", kilde_dato: "2026-12-19", oprettet_at: "2026-12-30T04:20:00Z", tekst: "Samler op mod 300 medarbejdere fra flere adresser i nyt kontorhus i Aarhus; byggeriet ventes færdigt omkring jul 2027", data: { by: "Aarhus", ny_by: "Byporten ved Viborgvej, Aarhus", medarbejdere: 300, forslag: [{ cvr: "45028275", navn: "Brand Institute Group A/S", by: "Aarhus C" }] } });
+  const BEUMER = (): Signal => sig({ id: "beumer", navn: "BEUMER Group A/S", cvr: "12655681", p_nummer: "1002928671", type: "ombygning", kilde_dato: null, oprettet_at: "2026-12-30T04:21:00Z", tekst: "Ny kontorbygning med op til 265 pladser i Skejby, koblet til det eksisterende domicil; aflevering planlagt tidlig sommer 2027", data: { by: "Aarhus", ny_by: "Skejby, Aarhus" } });
+  const GF = (): Signal => sig({ id: "gf", navn: "GF Forsikring", cvr: "26231418", p_nummer: "1003020230", planlagt: null, kilde_dato: "2024-06-14", oprettet_at: "2026-12-30T04:22:00Z", tekst: "Har indgået lejekontrakt på nyt kontor i Cortex Park i Odense, med indflytning forventet i 2026", data: { by: "Odense", periode: "2026" } });
+  const EG = (): Signal => sig({ id: "eg", navn: "EG", cvr: "84667811", company_id: "konto-eg", type: "flytning", kilde_dato: "2026-12-18", tekst: "Flytter hovedkontor fra Ballerup til Marmorvej 1 i Nordhavn i februar 2027, med cirka 250 medarbejdere", data: { by: "Ballerup", kunde: true, periode: "2027-02", ny_adresse: "Marmorvej 1 (Marmormolen), Nordhavn, København", medarbejdere: 250 } });
+  const NORCONSULT = (): Signal => sig({ id: "nor", navn: "Norconsult", cvr: "77355413", company_id: "konto-nor", type: "flytning", kilde_dato: "2026-12-23", oprettet_at: "2026-12-30T04:23:00Z", tekst: "Har lejet sjette etage i nyt kontorhus i Esbjerg og forventer at flytte ind i januar 2028", data: { kunde: true, periode: "2028-01", ny_by: "Esbjerg" } });
+  const kam = (navn: string) => () => ({ id: navn.toLowerCase().split(" ")[0] ?? "", navn, aktiv: true });
+  const lokal = (id: string, navn: string, distrikt: string): LokalSaelger => ({ id, navn, aktiv: true, distrikt_navn: distrikt });
+
+  it("tidspunkter oversættes i koden: årstider, højtider og løse udtryk – regnet fra artiklens dato", () => {
+    const p = (t: string, basis = "2026-12-19") => { const r = tolkTidspunkt(t, basis); return r && ("periode" in r ? r.periode : r.dato); };
+    expect([p("tidlig sommer 2027"), p("begyndelsen af sommeren 2027"), p("sommeren 2027"), p("omkring jul 2027"), p("ultimo 2027")]).toEqual(["2027-06", "2027-06", "2027-SOMMER", "2027-12", "2027-K4"]);
+    expect([p("til jul næste år"), p("sidst på året", "2026-06-01"), p("årsskiftet 2027/28"), p("primo 2027"), p("medio 2027")]).toEqual(["2027-12", "2026-K4", "2027-12", "2027-K1", "2027-MEDIO"]);
+    expect([p("foråret 2027"), p("efteråret 2027"), p("tidligt forår 2027"), p("vinteren 2027/28"), p("ultimo marts 2027"), p("primo maj 2027")]).toEqual(["2027-K2", "2027-K4", "2027-03", "2027-VINTER", "2027-03", "2027-05"]);
+    expect([p("januar 2028"), p("første halvår af 2027"), p("3. kvartal 2027"), p("i løbet af 2027"), p("1. marts 2027"), p("til maj", "2026-12-19"), p("snart")]).toEqual(["2028-01", "2027-H1", "2027-K3", "2027", "2027-03-01", "2027-05", null]);
+    expect([periodeGraenser("2027-SOMMER"), periodeGraenser("2027-VINTER")]).toEqual([{ start: "2027-06-01", slut: "2027-08-31" }, { start: "2027-12-01", slut: "2028-02-29" }]);
+    expect(tidspunktTekst({ haendelse_dato: null, data: { periode: "2027-SOMMER" } })).toBe("sommeren 2027");
+  });
+
+  it("'Brand Group' er Alm. Brand Forsikring A/S: 300 medarbejdere, december 2027, KAM Claus Wolsing og besked til sælgeren i Aarhus – tidligst marts 2027", async () => {
+    const m = mock([BRAND()]);
+    // Det afkortede navn holdes op mod navnene, men en delvis kobling må ikke bruges, før kontrollanten har bekræftet navnet.
+    expect([erDelAfNavn("brand group", "alm brand group"), navneStamme("alm brand group"), navneStamme("novo group")]).toEqual([true, "alm brand", null]);
+    expect((await findMatch({ virksomhed: "Brand Group", by: "Aarhus" }, m.db)).slags).toBe("uklar");
+    expect((await findMatch({ virksomhed: "Alm. Brand Group", by: "Aarhus" }, m.db)).slags).toBe("uklar");
+    expect((await loesAlle(m, null, I2))["Brand Group"]).toBe("venter");
+    const log = await kontroller(m, "brand", { navn: "Alm. Brand Group", haendelse: "Samler op mod 300 medarbejdere fra flere adresser i et nyt kontorhus i Aarhus", til_by: "Aarhus", til_adresse: "Byporten ved Viborgvej", medarbejdere: 300, tidspunkt_tekst: "omkring jul 2027", tidspunkt_gaelder: "faerdigt_byggeri", bruger_selv: "ja", artikel_dato: "2026-12-19" }, side("2026-12-19"));
+    expect(log).toMatchObject({ udfald: "kontrolleret", note: "fuldt navn: Alm. Brand Group" });
+    expect(m.lager.get("brand")).toMatchObject({ navn: "Alm. Brand Group", data: { periode: "2027-12", medarbejdere: 300, ny_by: "Aarhus", distrikt_navn: "Midtjylland", kontrol: { sikker: true, navn_foer: "Brand Group" } } });
+    // Nu er navnet bekræftet: den eneste nuværende kunde i koncernen vælges, ikke emnet ALM. BRAND A/S.
+    expect((await loesAlle(m, null, I2))["Alm. Brand Group"]).toBe("loest");
+    const s = m.lager.get("brand") as Signal;
+    expect(s).toMatchObject({ cvr: "10526949", company_id: "konto-ab", data: { kunde: true, valgt: "eneste nuværende kunde i koncernen – det fulde navn er bekræftet i kilden" } });
+    expect(tidspunktTekst(s)).toBe("december 2027");
+    // Mere end 9 måneder til: fundet ligger i hukommelsen og giver hverken opgave eller besked.
+    const byg = (idag: string) => bygKunderPaaVej({ signaler: [s], konti: [KONTO_AB], idag, kam: kam("Claus Wolsing"), lokal: () => lokal("s-mj", "Sælger Aarhus", "Midtjylland") });
+    expect([signalStyrke(s, I2), signalStyrke(s, "2027-02-28"), signalStyrke(s, "2027-03-01")]).toEqual(["senere", "senere", "staerk"]);
+    expect(lavAfleverPlan({ a: [], kunder: byg("2027-02-28"), idag: "2027-02-28" })).toEqual([]);
+    const plan = lavAfleverPlan({ a: [], kunder: byg("2027-03-01"), idag: "2027-03-01" });
+    expect(plan.map((x) => [x.slags, x.modtager_navn, x.company_id])).toEqual([["kunde", "Claus Wolsing", "konto-ab"], ["besked", "Sælger Aarhus", "konto-ab"]]);
+    expect(plan[1]?.tekst).toBe("Alm. Brand Group: samler op mod 300 medarbejdere fra flere adresser i et nyt kontorhus i Aarhus (december 2027). Claus Wolsing har opgaven. Tal sammen.");
+    expect(plan[1]).toMatchObject({ noegle: "besked|brand|s-mj", note: "Claus Wolsing har opgaven. Tal sammen.", distrikt_navn: "Midtjylland", venter: null });
+    // Samme hændelse giver aldrig to beskeder til samme person: nøglen er den samme næste nat.
+    expect(lavAfleverPlan({ a: [], kunder: byg("2027-03-02"), idag: "2027-03-02" }).map((x) => x.noegle)).toEqual(plan.map((x) => x.noegle));
+    // Er KAM og den lokale sælger samme person, sendes kun opgaven; uden en aktiv lokal sælger ligeså.
+    const samme = bygKunderPaaVej({ signaler: [s], konti: [KONTO_AB], idag: "2027-03-01", kam: kam("Claus Wolsing"), lokal: () => lokal("claus", "Claus Wolsing", "Syd- og Midtsjælland") });
+    expect(lavAfleverPlan({ a: [], kunder: samme, idag: "2027-03-01" }).map((x) => x.slags)).toEqual(["kunde"]);
+    const ingen = bygKunderPaaVej({ signaler: [s], konti: [KONTO_AB], idag: "2027-03-01", kam: kam("Claus Wolsing"), lokal: () => ({ ...lokal("s-mj", "Sælger Aarhus", "Midtjylland"), aktiv: false }) });
+    expect(lavAfleverPlan({ a: [], kunder: ingen, idag: "2027-03-01" }).map((x) => x.slags)).toEqual(["kunde"]);
+    // Kunde uden KAM: kontoens sælger får opgaven, og ingen får en besked ved siden af.
+    const udenKam = bygKunderPaaVej({ signaler: [s], konti: [KONTO_AB], idag: "2027-03-01", kam: () => null, lokal: () => lokal("s-mj", "Sælger Aarhus", "Midtjylland") });
+    expect(lavAfleverPlan({ a: [], kunder: udenKam, idag: "2027-03-01" }).map((x) => [x.slags, x.modtager_navn])).toEqual([["kunde", "Mads Lund"]]);
+  });
+
+  it("BEUMER Group er et oplagt emne nu i distriktet for Aarhus: 'tidlig sommer 2027' er juni 2027, og færdigt byggeri tæller, når virksomheden selv bruger bygningen", async () => {
+    const m = mock([BEUMER()]);
+    const foer = bygOplagte({ signaler: [...m.lager.values()], penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: I2 });
+    expect([...foer.a, ...foer.senere].map((e) => e.navn)).toEqual([]); // uden dato på kilden og uden tidspunkt: ikke oplagt
+    await kontroller(m, "beumer", { navn: "BEUMER Group A/S", haendelse: "Bygger ny kontorbygning med op til 265 pladser i Skejby ved det nuværende domicil", til_by: "Aarhus", til_adresse: "Skejby", tidspunkt_tekst: "tidlig sommer 2027", tidspunkt_gaelder: "faerdigt_byggeri", bruger_selv: "ja", artikel_dato: "2026-11-12" }, side("2026-11-12"));
+    const s = m.lager.get("beumer") as Signal;
+    expect(s).toMatchObject({ kilde_dato: "2026-11-12", planlagt: true, data: { periode: "2027-06" } });
+    expect([tidspunktTekst(s), signalStyrke(s, I2)]).toEqual(["juni 2027", "staerk"]);
+    const liste = bygOplagte({ signaler: [s], penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: I2 });
+    expect(liste.a.map((e) => [e.navn, e.distrikt_navn, e.forventet, e.kontrol])).toEqual([["BEUMER Group A/S", "Midtjylland", "juni 2027", "ok"]]);
+    expect(lavAfleverPlan({ a: liste.a, kunder: [], idag: I2 })[0]).toMatchObject({ slags: "emne", modtager: "s-mj", modtager_navn: "Sælger Aarhus", venter: null });
+    // Artiklens dato bruges kun, når den står i den hentede tekst – og byggestart er aldrig indflytning.
+    const u = anvendKontrol(BEUMER(), svar({ tidspunkt_tekst: "tidlig sommer 2027", tidspunkt_gaelder: "faerdigt_byggeri", bruger_selv: "ja", artikel_dato: "2026-11-12" }), { idag: I2, kildetekst: "Ingen dato her" });
+    expect(u.rettelse).toMatchObject({ kilde_dato: null, data: { dato_ubekraeftet: "2026-11-12" } });
+    const start = anvendKontrol(BEUMER(), svar({ tidspunkt_tekst: "foråret 2027", tidspunkt_gaelder: "byggestart" }), { idag: I2, kildetekst: null });
+    expect(start.rettelse.data).toMatchObject({ byggestart: "2027-K2" });
+    expect(start.rettelse.data["periode"]).toBeUndefined();
+    const udlejes = anvendKontrol(BEUMER(), svar({ tidspunkt_tekst: "juni 2027", tidspunkt_gaelder: "faerdigt_byggeri", bruger_selv: "nej" }), { idag: I2, kildetekst: null });
+    expect(udlejes.rettelse.data["periode"]).toBeUndefined();
+  });
+
+  it("GF Forsikring frafalder som allerede sket (oktober 2026) – også når kun perioden viser det", async () => {
+    const m = mock([GF()]);
+    expect(await kontroller(m, "gf", { navn: "GF Forsikring", tidspunkt_tekst: "oktober 2026", tidspunkt_gaelder: "indflytning", allerede_sket: "ja" }, side("2024-06-14"))).toMatchObject({ udfald: "allerede_sket" });
+    expect(m.lager.get("gf")).toMatchObject({ behandling: "fjernet", planlagt: false, data: { frafald: "allerede_sket", periode: "2026-10" } });
+    expect(anvendKontrol(GF(), svar({ tidspunkt_tekst: "oktober 2026", allerede_sket: "ukendt" }), { idag: I2, kildetekst: null }).frafald).toBe("allerede_sket");
+    expect(anvendKontrol(GF(), svar({ arbejdsplads: "nej" }), { idag: I2, kildetekst: null }).frafald).toBe("ikke_arbejdsplads");
+  });
+
+  it("EG: februar 2027, opgave til KAM Anders Mohr og besked til sælgeren i Nordhavns distrikt", async () => {
+    const m = mock([EG()]);
+    await kontroller(m, "eg", { navn: "EG", fra_by: "Ballerup", til_by: "København", til_adresse: "Marmorvej 1", medarbejdere: 250, tidspunkt_tekst: "februar 2027", tidspunkt_gaelder: "indflytning", artikel_dato: "2026-12-18" }, side("2026-12-18"));
+    const s = m.lager.get("eg") as Signal;
+    expect(s).toMatchObject({ data: { periode: "2027-02", ny_by: "København", distrikt_navn: "Storkøbenhavn", kunde: true } });
+    const kunder = bygKunderPaaVej({ signaler: [s], konti: [KONTO_EG], idag: I2, kam: kam("Anders Mohr"), lokal: () => lokal("mads", "Mads Lund", "Storkøbenhavn") });
+    const plan = lavAfleverPlan({ a: [], kunder, idag: I2 });
+    expect(plan.map((x) => [x.slags, x.modtager_navn, x.tidspunkt])).toEqual([["kunde", "Anders Mohr", "februar 2027"], ["besked", "Mads Lund", "februar 2027"]]);
+    expect(plan[0]).toMatchObject({ company_id: "konto-eg", dato: "2027-01-05" });
+    expect(plan[1]?.tekst).toBe("EG: flytter hovedkontor fra Ballerup til Marmorvej 1 i Nordhavn i februar 2027, med cirka 250 medarbejdere. Anders Mohr har opgaven. Tal sammen.");
+    expect(lokalBesked("EG Danmark A/S", { tekst: "Åbner nyt kontor i Aalborg.", tidspunkt: "maj 2027" }, "Anders Mohr").tekst).toBe("EG Danmark: åbner nyt kontor i Aalborg (maj 2027). Anders Mohr har opgaven. Tal sammen.");
+  });
+
+  it("Norconsult (januar 2028) og DLA Piper (november 2027) kommer senere, og et usikkert eller ukontrolleret fund afleveres aldrig", async () => {
+    const m = mock([NORCONSULT()]);
+    await kontroller(m, "nor", { navn: "Norconsult", til_by: "Esbjerg", tidspunkt_tekst: "januar 2028", tidspunkt_gaelder: "indflytning", artikel_dato: "2026-12-23" }, side("2026-12-23"));
+    const nor = m.lager.get("nor") as Signal;
+    expect([tidspunktTekst(nor), signalStyrke(nor, I2)]).toEqual(["januar 2028", "senere"]);
+    expect(bygKunderPaaVej({ signaler: [nor], konti: [{ ...KONTO_EG, id: "konto-nor", cvr: "77355413" }], idag: I2, kam: () => null })).toEqual([]);
+    const dla = tjekket(sig({ id: "dla", navn: "DLA Piper", cvr: "35209352", p_nummer: "1018466496", kilde_dato: "2026-04-24", tekst: "Flytter til nyt domicil i Aarhus i november 2027 med ca. 150 medarbejdere", data: { by: "Aarhus", periode: "2027-11" } }));
+    const liste = bygOplagte({ signaler: [dla], penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: I2 });
+    expect([liste.a.length, liste.senere.map((e) => [e.navn, e.forventet])]).toEqual([0, [["DLA Piper Denmark Advokatpartnerselskab", "november 2027"]]]);
+    // Kontrollens tilstand: mangler, usikker og ok – kun "ok" kan afleveres. Signaler beregnet af CVR har ingen kilde at kontrollere.
+    const usikker: Signal = { ...BEUMER(), data: { kontrol: { at: I2, sikker: false, begrundelse: "Artiklen handler om en anden virksomhed" } } };
+    expect([kontrolTilstand([BEUMER()]), kontrolTilstand([usikker]), kontrolTilstand([tjekket(BEUMER())]), kontrolTilstand([{ kilde: "cvr", data: {} }])]).toEqual(["mangler", "usikker", "ok", "ok"]);
+    expect([erKontrolleret(BEUMER()), erKontrolleret(usikker)]).toEqual([false, true]);
+    // Nattens rækkefølge: de mest lovende først, højst 12, og hverken kontrollerede, frafaldne eller støj.
+    const koe = kontrolRaekkefoelge([NORCONSULT(), EG(), usikker, { ...GF(), behandling: "fjernet" }, { ...BRAND(), vurdering: "stoej" }, BEUMER()], I2);
+    expect(koe.map((x) => x.id)).toEqual(["eg", "nor", "beumer"]);
+    expect(kontrolRaekkefoelge(Array.from({ length: 20 }, (_, n) => ({ ...EG(), id: `eg${n}` })), I2)).toHaveLength(12);
+  });
+
+  it("kildens side bliver til læsbar tekst med udgivelsesdatoen, og en side uden tekst kan ikke kontrolleres", () => {
+    const html = `<html><head><title>Forsikringsselskab samler 300 medarbejdere</title><meta property="article:published_time" content="2026-12-19T07:00:00+01:00"><script>var x = "skjult";</script></head><body><nav>Menu</nav><article><h1>Nyt h&oslash;jhus i Aarhus</h1><p>${"Selskabet samler medarbejderne &amp; flytter ind omkring jul 2027. ".repeat(30)}</p></article><footer>Bund</footer></body></html>`;
+    const tekst = htmlTilTekst(html) ?? "";
+    expect(tekst.split("\n").slice(0, 3)).toEqual(["Forsikringsselskab samler 300 medarbejdere", "Udgivet: 2026-12-19", "Nyt højhus i Aarhus"]);
+    expect(tekst).toContain("medarbejderne & flytter ind omkring jul 2027");
+    expect(tekst).not.toMatch(/skjult|Menu|Bund|<p>/);
+    expect(tekst.length).toBeLessThanOrEqual(8000);
+    expect(htmlTilTekst("<html><body><p>Log ind for at læse artiklen.</p></body></html>")).toBeNull();
   });
 });

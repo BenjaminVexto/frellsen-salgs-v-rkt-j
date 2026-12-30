@@ -1,4 +1,5 @@
 import { erUdbudskunde } from "@/lib/kam";
+import { kontrolTilstand, type KontrolTilstand } from "./kontrol";
 import { signalStyrke, STED_TYPER, tidspunktTekst, tjekPlan, TJEK_PLAN_TEKST, type Signal } from "./signaler";
 
 /**
@@ -26,7 +27,12 @@ export type KundePaaVej = {
   /** Forslag til beskeden, på almindeligt dansk uden interne ord. Administratoren kan rette den. */
   besked: string;
   fundet_at: string;
+  /** Er fundet kontrolleret mod kilden? Ellers må det ikke afleveres. */
+  kontrol: KontrolTilstand;
+  /** Sælgeren i det distrikt, hvor det sker (det nye sted, ellers kundens adresse). Får en besked, når KAM har opgaven. */
+  lokal: LokalSaelger | null;
 };
+export type LokalSaelger = { id: string; navn: string; aktiv: boolean; distrikt_navn: string | null };
 
 export const KUNDETYPE_TEKST: Record<string, string> = { aktiv_kunde: "Aktiv kunde", sovende_kunde: "Sovende kunde", servicekunde: "Servicekunde" };
 const norm = (v: unknown): string => String(v ?? "").toLowerCase().replace(/\./g, "").replace(/aa/g, "å").replace(/\s+(k|v|ø|n|s|c|m|nv|sv|sø|nø|j)$/i, "").replace(/\s+/g, " ").trim();
@@ -47,8 +53,9 @@ const AFSLUTNING: Record<string, string> = {
  * Beskeden til sælgeren: "EG flytter hovedkontor til Nordhavn i februar 2027. Kontakt kunden om kaffe på den nye adresse."
  * Bygget af fundets egen sætning; ingen interne ord.
  */
+export const kortNavn = (navn: string): string => navn.replace(/\s+(a\/s|aps|i\/s|k\/s|p\/s|amba|a\.m\.b\.a\.?)$/i, "").trim() || navn.trim();
 export function kundeBesked(navn: string, s: Pick<Signal, "type" | "tekst">): string {
-  const kort = navn.replace(/\s+(a\/s|aps|i\/s|k\/s|p\/s|amba|a\.m\.b\.a\.?)$/i, "").trim() || navn.trim();
+  const kort = kortNavn(navn);
   const t = s.tekst.trim().replace(/[.\s]+$/, "");
   const medNavn = t.toLowerCase().startsWith(kort.toLowerCase()) ? t : `${kort} ${t.replace(/^./, (c) => c.toLowerCase())}`;
   return `${medNavn}. ${AFSLUTNING[s.type] ?? "Kontakt kunden om kaffe på den nye adresse."}`;
@@ -64,6 +71,8 @@ export function bygKunderPaaVej(i: {
   /** KAM for en konto (samme regel som på kundekortet), eller null. */
   kam: (k: KundeKonto) => { id: string; navn: string; aktiv: boolean } | null;
   handlMaaneder?: number;
+  /** Sælgeren i distriktet, hvor det sker – eller null. */
+  lokal?: (s: Signal) => LokalSaelger | null;
 }): KundePaaVej[] {
   const ud: KundePaaVej[] = [];
   for (const s of i.signaler) {
@@ -82,6 +91,7 @@ export function bygKunderPaaVej(i: {
       signal_id: s.id, navn, tekst: s.tekst, tidspunkt: tidspunktTekst(s), kilde_url: s.kilde_url, kilde_dato: s.kilde_dato,
       maerker: [...(vist.some((k) => k.udbud) ? ["Udbud"] : []), ...(tjekPlan(s, i.idag, i.handlMaaneder) ? [TJEK_PLAN_TEKST] : [])],
       konti: vist, foreslaaet: valgt.id, besked: kundeBesked(navn, s), fundet_at: s.oprettet_at,
+      kontrol: kontrolTilstand([s]), lokal: i.lokal?.(s) ?? null,
     });
   }
   return ud.sort((a, b) => b.fundet_at.localeCompare(a.fundet_at));

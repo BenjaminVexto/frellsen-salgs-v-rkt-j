@@ -1,4 +1,5 @@
 import { advarsler, ansatteTekst, fastFrafald, reklame, relevans, vaekstTaellerIkke, type Afvisning, type AfvisAarsag, type Brancheregel, type Kandidat, type Reklame } from "./emner";
+import { kontrolTilstand, type KontrolTilstand } from "./kontrol";
 import { aeldreKilde, AELDRE_KILDE_TEKST, danskDag, grundTekst, HANDL_MAANEDER, samlEmner, tidspunktTekst, tjekPlan, TJEK_PLAN_TEKST, type EmneKlasse, type Signal } from "./signaler";
 
 /**
@@ -41,6 +42,8 @@ export type OplagtEmne = {
   /** Tidligere kunde: står kun på listen, fordi grunden er stærk. Vises tydeligt med datoen for seneste køb. */
   tidligere_kunde: boolean;
   seneste_koeb: string | null;
+  /** Er emnets nyhedsfund kontrolleret mod kilden? Et fund, der ikke er kontrolleret, må aldrig afleveres. */
+  kontrol: KontrolTilstand;
 };
 
 /** Mærket på en tidligere kunde, ens på adminsiden og hos sælgeren. */
@@ -118,6 +121,7 @@ export function bygOplagte(i: { signaler: Signal[]; penheder: Kandidat[]; regler
       maerker: [...(e.signaler.some((s) => tjekPlan(s, i.idag, mdr)) ? [TJEK_PLAN_TEKST] : []), ...r.maerker, ...(e.signaler.some((s) => s.type === "vaekst" && s.data?.["cvr_tjekket"] === false) ? ["Vækst ikke tjekket mod virksomhedens øvrige adresser"] : [])],
       advarsler: advarsler(k), reklame: reklame(k), ringeliste: k.ringeliste, signal_ids: e.signaler.map((s) => s.id),
       tidligere_kunde: k.tidligere === true, seneste_koeb: k.tidligere === true ? (k.seneste_koeb ?? null) : null,
+      kontrol: kontrolTilstand(e.signaler),
     };
     (klasse === "A" ? ud.a : klasse === "B" ? ud.b : ud.senere).push(emne);
   }

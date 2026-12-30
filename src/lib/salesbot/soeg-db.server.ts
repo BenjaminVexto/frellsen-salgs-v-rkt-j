@@ -4,6 +4,8 @@ import { danskDato, type Afvisning, type Brancheregel, type Kandidat } from "./e
 import { motorDb } from "./db.server";
 import { erArbejdsdag } from "./arbejdsdage";
 import { findSamlinger, kanIdentificeres, koerLoesJob, loesHoejstPris, skalBekraeftes, type LoesDb } from "./loes.server";
+import { htmlTilTekst, kontrolRaekkefoelge, MAX_KONTROL } from "./kontrol";
+import { koerKontrolJob, kontrolHoejstPris, type KontrolDb } from "./kontrol.server";
 import { hentHandlMaaneder, hentListe, SIGNAL_FELTER } from "./oplagte-db";
 import type { Modelpris } from "./pris";
 import { maanederFoer, signalGruppe, type Signal } from "./signaler";
@@ -365,6 +367,108 @@ export async function planlaegLoes(i: { type: "nat" | "manuel"; bestiltAf?: stri
     return { grund: "Ingen uløste fund", jobId: null };
   }
   const r = tjek<any>(await sb.rpc("salesbot_loes_opret", { _type: i.type, _bestilt_af: i.bestiltAf ?? null, _plan: { uloeste: o.uloeste, bekraeft: o.bekraeft } })) ?? {};
+  if (r.fejl) return { grund: String(r.fejl), jobId: null };
+  return { grund: null, jobId: (r.id ?? null) as string | null };
+}
+
+/* ---------- Kontrollanten (agent 1C, kontrol.server.ts) ---------- */
+
+const ukontrolleredeSignaler = (sb: any, idag: string) =>
+  sb.from("salesbot_signal").select(SIGNAL_FELTER).eq("kilde", "nyhed").eq("vurdering", "god").is("behandlet_at", null).is("data->kontrol", null)
+    .not("kilde_url", "is", null).gte("oprettet_at", maanederFoer(idag, 37)).order("oprettet_at", { ascending: false }).order("id").limit(300);
+
+/**
+ * Henter kildens side med serveren og giver den læsbare tekst, afkortet. Kun almindelige http(s)-adresser på et
+ * domænenavn; kan siden ikke hentes eller læses, er svaret null, og modellen må selv hente netop den adresse.
+ */
+export async function hentKildeside(url: string): Promise<string | null> {
+  try {
+    const u = new URL(url);
+    if ((u.protocol !== "http:" && u.protocol !== "https:") || !/^[a-z0-9æøå.-]+\.[a-zæøå]{2,}$/i.test(u.hostname)) return null;
+    const res = await fetch(u.toString(), {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; FrellsenCRM/1.0)", Accept: "text/html,application/xhtml+xml" }, redirect: "follow", signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok || !/html|text/i.test(res.headers.get("content-type") ?? "")) return null;
+    return htmlTilTekst((await res.text()).slice(0, 800_000));
+  } catch {
+    return null;
+  }
+}
+
+export function kontrolDb(nu: Date = new Date()): KontrolDb {
+  const sb = supabaseAdmin as any;
+  const idag = danskDato(nu);
+  return {
+    claim: motorDb.claim, foerKald: motorDb.foerKald, efterKald: motorDb.efterKald, fejl: motorDb.fejl, noegleAfvist: motorDb.noegleAfvist,
+    async hentKontrolKontekst(job) {
+      const [j, agent, profil] = await Promise.all([
+        sb.from("salesbot_job").select("model_valg").eq("id", job.id).maybeSingle(),
+        sb.from("salesbot_agenter").select(AGENT_FELTER).eq("kode", "1C").maybeSingle(),
+        sb.from("salesbot_profil").select("firma, maalgruppe, roller, budskaber, maa_ikke_loves, tone, naeste_skridt, afsender").eq("aktiv", true).maybeSingle(),
+      ]);
+      for (const r of [j, agent, profil]) tjek(r);
+      const model = (j.data?.model_valg ?? agent.data?.model ?? "") as string;
+      const pris = model ? tjek<any>(await sb.from("salesbot_modelpriser").select("*").eq("model", model).maybeSingle()) : null;
+      return { agent: agent.data ?? null, profil: profil.data ?? null, pris: modelpris(pris), model, idag };
+    },
+    async ukontrollerede() {
+      const [raekker, mdr, agent] = await Promise.all([ukontrolleredeSignaler(sb, idag), hentHandlMaaneder(sb), sb.from("salesbot_agenter").select("max_soegninger_nat").eq("kode", "1C").maybeSingle()]);
+      const max = Math.min(MAX_KONTROL, Math.max(0, tal(agent.data?.max_soegninger_nat ?? MAX_KONTROL)));
+      return kontrolRaekkefoelge((tjek<any[]>(raekker) ?? []) as Signal[], idag, mdr, max);
+    },
+    async opdaterSignal(id, r) { tjek(await sb.from("salesbot_signal").update(r).eq("id", id)); },
+    async distrikt(postnr, by) {
+      return (tjek<any>(await sb.rpc("signal_distrikt", { _postnr: postnr ?? "", _by: by ?? "" })) ?? null) as { distrikt_id: string; distrikt_navn: string } | null;
+    },
+    async gemSoegning(jobId, resultat) { tjek(await sb.rpc("salesbot_gem_soegning", { _job: jobId, _r: resultat, _rotation: [] })); },
+  };
+}
+
+/** Kører nattens kontrol. Kaster aldrig. */
+export async function koerSalesbotKontrol(jobId: string): Promise<{ status: string; besked: string | null }> {
+  try {
+    const r = await koerKontrolJob(jobId, { db: kontrolDb(), hentSide: hentKildeside, fetch: (input, init) => fetch(input, init), apiKey: process.env["ANTHROPIC_API_KEY"], vent: (ms) => new Promise((ok) => setTimeout(ok, ms)) });
+    return { status: r.status, besked: r.besked ?? null };
+  } catch (e) {
+    console.error("[salesbot] kontrol af fund fejlede", e instanceof Error ? e.name : "fejl");
+    return { status: "fejl", besked: "Uventet fejl under kontrollen af fundene" };
+  }
+}
+
+/** Hvor mange fund der venter på kontrol, hvor mange der tages i næste kørsel, og hvad det højst kan koste. */
+export async function kontrolOverblik(sb: any, nu: Date): Promise<{ venter: number; naeste: number; hoejst_usd: number | null }> {
+  const idag = danskDato(nu);
+  const [raekker, mdr, agent, priser] = await Promise.all([
+    ukontrolleredeSignaler(sb, idag), hentHandlMaaneder(sb),
+    sb.from("salesbot_agenter").select(AGENT_FELTER).eq("kode", "1C").maybeSingle(), sb.from("salesbot_modelpriser").select("*"),
+  ]);
+  const alle = kontrolRaekkefoelge((tjek<any[]>(raekker) ?? []) as Signal[], idag, mdr, 300);
+  const a = agent.data;
+  const naeste = Math.min(alle.length, MAX_KONTROL, Math.max(0, tal(a?.max_soegninger_nat ?? MAX_KONTROL)));
+  const pris = a ? modelpris(((priser.data ?? []) as any[]).find((p) => p.model === a.model)) : null;
+  return { venter: alle.length, naeste, hoejst_usd: a && pris ? kontrolHoejstPris(naeste, { max_tokens: tal(a.max_tokens), max_soegninger: tal(a.max_soegninger) }, pris) : null };
+}
+
+/**
+ * Første trin efter nattens søgning: opretter ét kontroljob, når der er nye fund at kontrollere. Natkørslen kræver
+ * hovedafbryder og tændt agent 1C og kører kun natten før en dansk arbejdsdag; knappen kræver kun hovedafbryderen.
+ * Dubletter samles først, så samme hændelse ikke kontrolleres to gange.
+ */
+export async function planlaegKontrol(i: { type: "nat" | "manuel"; bestiltAf?: string | null }): Promise<{ grund: string | null; jobId: string | null }> {
+  const sb = supabaseAdmin as any;
+  const nu = new Date();
+  const [ind, agent] = await Promise.all([sb.from("salesbot_indstillinger").select("aktiv").maybeSingle(), sb.from("salesbot_agenter").select("aktiv").eq("kode", "1C").maybeSingle()]);
+  if (!tjek<any>(ind)?.aktiv) return { grund: "SalesBot er slukket", jobId: null };
+  if (i.type === "nat" && !tjek<any>(agent)?.aktiv) return { grund: "Agent 1C er slukket", jobId: null };
+  if (i.type === "nat" && !erArbejdsdag(danskDato(nu))) return { grund: "Der kontrolleres kun natten før en arbejdsdag", jobId: null };
+  const db = loesDb(nu);
+  for (const p of findSamlinger(await db.aktive())) {
+    await db.opdaterKilde(p.behold.id, samlKilder(p.behold, p.slet));
+    if (db.sletSignal) await db.sletSignal(p.slet.id);
+  }
+  const o = await kontrolOverblik(sb, nu);
+  if (!o.naeste) return { grund: "Ingen nye fund at kontrollere", jobId: null };
+  const r = tjek<any>(await sb.rpc("salesbot_kontrol_opret", { _type: i.type, _bestilt_af: i.bestiltAf ?? null, _plan: { fund: o.naeste } })) ?? {};
   if (r.fejl) return { grund: String(r.fejl), jobId: null };
   return { grund: null, jobId: (r.id ?? null) as string | null };
 }

@@ -33,8 +33,8 @@ describe("agenternes afbryder: kode og database skal være enige", () => {
     expect(iDatabasen.filter((k) => !kanTaendes(k))).toEqual([]);
   });
 
-  it("1B, 2 og 3 kan tændes; 4 og 1A kan ikke", () => {
-    expect([...iDatabasen].sort()).toEqual(["1B", "2", "3"]);
+  it("1B, 1C, 2 og 3 kan tændes; 4 og 1A kan ikke", () => {
+    expect([...iDatabasen].sort()).toEqual(["1B", "1C", "2", "3"]);
   });
 });
 

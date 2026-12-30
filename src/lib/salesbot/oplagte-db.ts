@@ -2,7 +2,7 @@ import { hentAlle } from "@/lib/hent-alle";
 import { danskDato, type Brancheregel, type Kandidat } from "./emner";
 import { bygOplagte, nytDistrikt, type Beslutning, type DistriktInfo, type OplagteListe } from "./oplagte";
 import { erOffentligSegment, findKam, type AftaleKam, type KamRaekke } from "@/lib/kam";
-import { bygKunderPaaVej, type KundeKonto, type KundePaaVej } from "./kunder";
+import { bygKunderPaaVej, erKundePaaVej, vaelgKonto, type KundeKonto, type KundePaaVej } from "./kunder";
 import { cvrSignaler, HANDL_MAANEDER, maanederFoer, samlEmner, type CvrKandidat, type Signal } from "./signaler";
 import { fristBesked, fristPlan, type AabentEmne } from "./arbejdsdage";
 
@@ -30,6 +30,21 @@ export async function hentHandlMaaneder(sb: any): Promise<number> {
   return Number.isInteger(n) && n >= 1 && n <= 24 ? n : HANDL_MAANEDER;
 }
 
+/** Distrikternes sælgere (sælgeren, ellers den der dækker distriktet) og om de er aktive brugere. */
+export async function hentDistrikter(sb: any, ids: string[]): Promise<Record<string, DistriktInfo>> {
+  const ud: Record<string, DistriktInfo> = {};
+  if (!ids.length) return ud;
+  const d = (tjek<any[]>(await sb.from("distrikter").select("id, navn, saelger_user_id, daekkes_af_user_id").in("id", ids)) ?? []) as any[];
+  const saelgere = [...new Set(d.map((x) => x.saelger_user_id ?? x.daekkes_af_user_id).filter(Boolean))];
+  const p = saelgere.length ? ((tjek<any[]>(await sb.from("profiles").select("id, full_name, is_active").in("id", saelgere)) ?? []) as any[]) : [];
+  for (const x of d) {
+    const saelger = (x.saelger_user_id ?? x.daekkes_af_user_id ?? null) as string | null;
+    const pr = p.find((y) => y.id === saelger);
+    ud[x.id] = { navn: x.navn ?? null, saelger, saelger_navn: pr?.full_name ?? null, saelger_aktiv: pr?.is_active === true };
+  }
+  return ud;
+}
+
 export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { regler: Brancheregel[] }> {
   const idag = danskDato(nu);
   const handlMaaneder = await hentHandlMaaneder(sb);
@@ -48,18 +63,7 @@ export async function hentListe(sb: any, nu: Date): Promise<OplagteListe & { reg
     beslutninger.push(...b.map((x) => ({ p: x.p_nummer, cvr: x.cvr, status: x.status, aarsag: x.aarsag, at: x.behandlet_at })));
   }
   // Signaler, der kender den nye adresse, flytter emnet til det distrikt: hent de distrikters sælgere.
-  const distrikter: Record<string, DistriktInfo> = {};
-  const nye = [...new Set(signaler.map((s) => nytDistrikt([s])).filter((d): d is string => !!d))];
-  if (nye.length) {
-    const d = (tjek<any[]>(await sb.from("distrikter").select("id, navn, saelger_user_id, daekkes_af_user_id").in("id", nye)) ?? []) as any[];
-    const ids = [...new Set(d.map((x) => x.saelger_user_id ?? x.daekkes_af_user_id).filter(Boolean))];
-    const p = ids.length ? ((tjek<any[]>(await sb.from("profiles").select("id, full_name, is_active").in("id", ids)) ?? []) as any[]) : [];
-    for (const x of d) {
-      const saelger = (x.saelger_user_id ?? x.daekkes_af_user_id ?? null) as string | null;
-      const pr = p.find((y) => y.id === saelger);
-      distrikter[x.id] = { navn: x.navn ?? null, saelger, saelger_navn: pr?.full_name ?? null, saelger_aktiv: pr?.is_active === true };
-    }
-  }
+  const distrikter = await hentDistrikter(sb, [...new Set(signaler.map((s) => nytDistrikt([s])).filter((d): d is string => !!d))]);
   return { ...bygOplagte({ signaler, penheder, regler, beslutninger, idag, distrikter, handlMaaneder }), regler };
 }
 
@@ -84,8 +88,30 @@ export async function hentKunderPaaVej(sb: any, nu: Date): Promise<KundePaaVej[]
   const kamIds = [...new Set([...rows.map((r) => r.kam_user_id), ...a.map((x) => x.ansvarlig_id)].filter((x): x is string => !!x))];
   const profiler = kamIds.length ? ((tjek<any[]>(await sb.from("profiles").select("id, full_name, is_active").in("id", kamIds)) ?? []) as any[]) : [];
   const prId = new Map(profiler.map((p) => [p.id as string, p]));
+  const handlMaaneder = await hentHandlMaaneder(sb);
+  // Distriktet, hvor det sker: det nye sted, hvis fundet kender det – ellers kundekortets egen adresse.
+  const sted = new Map<string, string>();
+  for (const s of signaler) {
+    if (!erKundePaaVej(s, idag, handlMaaneder)) continue;
+    let id = typeof s.data?.["distrikt_id"] === "string" ? (s.data["distrikt_id"] as string) : null;
+    if (!id) {
+      const konto = vaelgKonto(k.filter((x) => !x.ikke_kontakt && ((s.cvr && x.cvr === s.cvr) || (!!s.company_id && x.id === s.company_id))), s.data?.["by"]);
+      const proev = async (postnr: unknown, by: unknown) => {
+        if (!postnr && !by) return null;
+        const r = await sb.rpc("signal_distrikt", { _postnr: String(postnr ?? ""), _by: String(by ?? "") });
+        return ((r.error ? null : r.data)?.distrikt_id ?? null) as string | null;
+      };
+      id = (await proev(s.data?.["ny_postnr"], s.data?.["ny_by"])) ?? (konto ? await proev(konto.postnr, konto.by) : null);
+    }
+    if (id) sted.set(s.id, id);
+  }
+  const distrikter = await hentDistrikter(sb, [...new Set(sted.values())]);
   return bygKunderPaaVej({
-    signaler, konti: k, idag, handlMaaneder: await hentHandlMaaneder(sb),
+    signaler, konti: k, idag, handlMaaneder,
+    lokal: (s) => {
+      const d = distrikter[sted.get(s.id) ?? ""];
+      return d?.saelger ? { id: d.saelger, navn: d.saelger_navn ?? "Uden navn", aktiv: d.saelger_aktiv, distrikt_navn: d.navn } : null;
+    },
     kam: (konto) => {
       // Offentlige kunder får aldrig KAM: modtageren er kontoens sælger. Låst uden KAM håndteres af findKam.
       if (erOffentligSegment(konto.segment3)) return null;

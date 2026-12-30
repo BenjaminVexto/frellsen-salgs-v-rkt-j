@@ -100,6 +100,7 @@ import { CompanySalesTab } from "@/components/sales/company-sales-tab";
 import { CompanyUdviklingTab } from "@/components/sales/company-udvikling-tab";
 import { DokumenterSektion } from "@/components/dokumenter-sektion";
 import { KonkurrentaftaleSektion } from "@/components/konkurrentaftale-sektion";
+import { DetVedVi } from "@/components/det-ved-vi";
 import { BesoegtKnap } from "@/components/besoegt-knap";
 import { KundeStop } from "@/components/kunde-stop";
 import { KatalogKnap } from "@/components/katalog-knap";
@@ -1033,6 +1034,7 @@ function VirksomhedsKort() {
                   egneLokIds={locations.filter((l: any) => visUserId && l.saelger_user_id === visUserId).map((l) => l.id)}
                 />
               )}
+              <DetVedVi companyId={company.id} />
               <div className="hidden md:block"><HeleCvrLinje cvr={company.cvr} /></div>
               <div className="hidden md:block"><KonkurrentaftaleSektion companyId={company.id} /></div>
 

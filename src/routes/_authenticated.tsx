@@ -56,8 +56,8 @@ import { AfdelingProvider, useAfdeling } from "@/contexts/afdeling-context";
 import { AfdelingVaelger } from "@/components/afdeling-vaelger";
 import { ViewAsBanner } from "@/components/view-as-banner";
 import { ViewAsPickerDialog } from "@/components/view-as-picker-dialog";
-import { AdminSideMenu, useGodkendEmnerAntal } from "@/components/admin-side-menu";
-import { adminActive, adminGroups, GODKEND_EMNER_STI, showAdminMenu } from "@/lib/admin-menu";
+import { AdminSideMenu } from "@/components/admin-side-menu";
+import { adminActive, adminGroups, showAdminMenu } from "@/lib/admin-menu";
 import { hovedmenu, menuAktiv, type MenuPunkt } from "@/lib/hovedmenu";
 
 const MENU_IKONER: Record<MenuPunkt["to"], typeof LayoutDashboard> = {
@@ -349,7 +349,6 @@ function MobileBottomNav({
   adminId: string | null;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
-  const emneAntal = useGodkendEmnerAntal(adminId, !!adminId);
   // SalesBot på mobil: samme tre punkter som i sidemenuen, kun for administrator.
   const salesbot = adminGroups.find((g) => g.id === "salesbot")?.items ?? [];
   // Mark-prioritet: virksomhedssøgning er primær, dernæst overblik og aftaler.
@@ -430,11 +429,6 @@ function MobileBottomNav({
                     >
                       <Icon className="h-5 w-5" />
                       <span className="max-w-full text-center leading-tight">{item.label}</span>
-                      {item.to === GODKEND_EMNER_STI && emneAntal > 0 && (
-                        <span className="absolute right-1.5 top-1.5 rounded-full bg-primary px-1.5 text-[10px] font-medium tabular-nums text-primary-foreground" aria-label={`${emneAntal} emner at tage stilling til`}>
-                          {emneAntal.toLocaleString("da-DK")}
-                        </span>
-                      )}
                     </Link>
                   );
                 })}

@@ -8,7 +8,7 @@ import { hentOplagteEmner } from "@/lib/oplagte-emner.functions";
 import { useNyhedssoegning } from "@/components/salesbot/nyheds-soegning";
 import { CvrFane, KilderFane, OPLAGTE_KEY, ReglerFane, SoegningFane } from "@/components/salesbot/soegning-opsaetning";
 
-/** "Søgning og regler": opsætningen bag Godkend emner – søgning, kilder og byer, brancheregler og CVR. Kun administrator. */
+/** "Søgning og regler": opsætningen bag Overblik – søgning, kilder og byer, brancheregler og CVR. Kun administrator. */
 
 const FANER = ["soegning", "kilder", "regler", "cvr"] as const;
 type Fane = (typeof FANER)[number];

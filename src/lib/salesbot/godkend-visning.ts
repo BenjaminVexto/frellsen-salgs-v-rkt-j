@@ -38,6 +38,12 @@ export function tidspunktStart(tekst: string | null | undefined): string | null 
   if (m) return `${m[2]}-${to(Number(m[1]) * 3 - 2)}-01`;
   m = t.match(/^([12])\. halvår (20\d{2})$/);
   if (m) return `${m[2]}-${to(Number(m[1]) * 6 - 5)}-01`;
+  m = t.match(/^sommeren (20\d{2})$/);
+  if (m) return `${m[1]}-06-01`;
+  m = t.match(/^vinteren (20\d{2})\/\d{2}$/);
+  if (m) return `${m[1]}-12-01`;
+  m = t.match(/^midt i (20\d{2})$/);
+  if (m) return `${m[1]}-04-01`;
   m = t.match(/^(20\d{2})$/);
   return m ? `${m[1]}-01-01` : null;
 }

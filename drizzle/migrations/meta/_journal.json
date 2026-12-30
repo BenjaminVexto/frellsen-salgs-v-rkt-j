@@ -1492,6 +1492,13 @@
       "when": 1798583657266,
       "tag": "0212_kam_kunder_visning",
       "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1798624502366,
+      "tag": "0213_salesbot_kontrollant_modtagere_nyt_til_dig",
+      "breakpoints": true
     }
   ]
 }

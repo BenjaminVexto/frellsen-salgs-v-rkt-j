@@ -208,6 +208,20 @@ export type Match =
   | { slags: "kunde"; navn: string; company_id: string | null }
   | { slags: "uklar"; forslag: Forslag[] };
 
+/** Ord, der kun siger, at navnet er hele koncernens. Uden dem står navnestammen tilbage ("Alm. Brand Group" → "alm brand"). */
+const KONCERNORD = new Set(["group", "gruppen", "gruppe", "koncern", "koncernen", "holding"]);
+/** Navnestammen, når navnet slutter på et koncernord – ellers null. En stamme på ét kort ord er for løs til at bruges. */
+export function navneStamme(kerne: string): string | null {
+  const ord = kerne.split(" ").filter(Boolean);
+  let n = ord.length;
+  while (n > 0 && KONCERNORD.has(ord[n - 1] ?? "")) n--;
+  const stamme = ord.slice(0, n).join(" ");
+  return n < ord.length && (n >= 2 || stamme.length >= 8) ? stamme : null;
+}
+/** Er det korte navn det fulde navn, hvor starten eller slutningen mangler ("Brand Group" og "Alm. Brand Group")? Begge er navnekerner. */
+export function erDelAfNavn(kort: string, fuldt: string): boolean {
+  return kort.length >= 4 && kort !== fuldt && (fuldt.endsWith(` ${kort}`) || fuldt.startsWith(`${kort} `) || fuldt.includes(` ${kort} `));
+}
 /** Samme eller næsten samme navn: det ene er det andet med flere ord bagefter ("EG" og "EG Danmark"). */
 export const naerNavn = (a: string, b: string): boolean => !!a && !!b && (a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `));
 /**
@@ -262,9 +276,13 @@ export function vejNr(v: unknown): string | null {
  *  4) selskabet med medarbejderne: blandt selskaber, hvis navn er fundets navn plus kun almindelige tilføjelser
  *     (Holding, Komplementar, Fond o.l. springes over), er der ét tilbage i fundets by/landsdel – eller flere i samme
  *     egn, hvor ét har mindst 25 ansatte ifølge CVR og mindst 3 gange så mange som det næste.
+ * Er det fulde navn bekræftet af kontrollanten (f.bekraeftet), og slutter det på et koncernord ("Alm. Brand Group"),
+ * vælges den eneste nuværende kunde, hvis navn begynder med navnestammen – også når et andet selskab hedder præcis
+ * sådan. Et navn, hvor starten eller slutningen mangler ("Brand Group"), giver kun et forslag: en delvis kobling må
+ * først bruges, når kontrollanten har bekræftet det fulde navn.
  * Alt andet er uløst og får op til 3 forslag; botten prøver da selv at finde CVR-nummeret på virksomhedens hjemmeside.
  */
-export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null; ny_postnr?: string | null }, kandidater: MatchKandidat[]): Match {
+export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null; ny_postnr?: string | null; bekraeftet?: boolean }, kandidater: MatchKandidat[]): Match {
   const kerne = firmaKerne(f.virksomhed);
   if (kerne.length < 2) return { slags: "uklar", forslag: [] };
   const byer = new Set([byNorm(f.by), byNorm(f.ny_by)].filter(Boolean));
@@ -282,6 +300,11 @@ export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny
   if (adr) {
     const hit = unikke(naere.filter((k) => vejNr(k.adresse) === adr && (!byer.size || !k.by || iBy(k))));
     if (hit.length === 1) return sikker(hit[0] as string);
+  }
+  const stamme = f.bekraeftet ? navneStamme(kerne) : null;
+  if (stamme) {
+    const iKoncernen = unikke(kandidater.filter((k) => k.cvr && k.kunde && (firmaKerne(k.navn) === stamme || firmaKerne(k.navn).startsWith(`${stamme} `))));
+    if (iKoncernen.length === 1) return sikker(iKoncernen[0] as string, "eneste nuværende kunde i koncernen – det fulde navn er bekræftet i kilden");
   }
   // Et kort navn på ét ord skal også ligge i den rigtige by; et længere navn er entydigt nok i sig selv.
   if (alle.length === 1 && lige.length && (naere.some(iBy) || ((!byer.size || kerne.includes(" ") || kerne.length >= 8) && kerne.length >= 4))) return sikker(alle[0] as string);
@@ -312,7 +335,7 @@ export function vaelgMatch(f: { virksomhed: string | null; by: string | null; ny
   // En kunde uden CVR-nummer med præcis samme navn og by: fundet handler om en nuværende kunde.
   const udenCvr = kandidater.filter((k) => !k.cvr && k.kunde && firmaKerne(k.navn) === kerne && iBy(k));
   if (alle.length === 0 && udenCvr.length) return { slags: "kunde", navn: udenCvr[0]?.navn ?? f.virksomhed ?? "", company_id: udenCvr.length === 1 ? (udenCvr[0]?.id ?? null) : null };
-  const rang = (k: MatchKandidat) => (firmaKerne(k.navn) === kerne ? (iBy(k) ? 0 : 1) : naerNavn(firmaKerne(k.navn), kerne) ? (iBy(k) ? 2 : 4) : iBy(k) ? 3 : 5);
+  const rang = (k: MatchKandidat) => (firmaKerne(k.navn) === kerne ? (iBy(k) ? 0 : 1) : naerNavn(firmaKerne(k.navn), kerne) ? (iBy(k) ? 2 : 4) : iBy(k) ? 3 : erDelAfNavn(kerne, firmaKerne(k.navn)) ? 4 : 5);
   const forslag: Forslag[] = [];
   for (const k of [...kandidater].filter((x) => x.cvr && x.navn && rang(x) <= 4).sort((a, b) => rang(a) - rang(b) || (a.navn ?? "").length - (b.navn ?? "").length)) {
     if (forslag.some((x) => x.cvr === k.cvr)) continue;

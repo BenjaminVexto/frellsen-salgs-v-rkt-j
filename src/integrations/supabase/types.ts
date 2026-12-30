@@ -5458,6 +5458,7 @@ export type Database = {
           opdateret_at: string
           oprettet_at: string
           p_nummer: string | null
+          set_at: string | null
           signal_ids: string[]
           slags: string
           tidspunkt: string | null
@@ -5480,6 +5481,7 @@ export type Database = {
           opdateret_at?: string
           oprettet_at?: string
           p_nummer?: string | null
+          set_at?: string | null
           signal_ids?: string[]
           slags: string
           tidspunkt?: string | null
@@ -5501,6 +5503,7 @@ export type Database = {
           opdateret_at?: string
           oprettet_at?: string
           p_nummer?: string | null
+          set_at?: string | null
           signal_ids?: string[]
           slags?: string
           tidspunkt?: string | null
@@ -7944,6 +7947,7 @@ export type Database = {
         Returns: Database["public"]["Enums"]["agreement_type"]
       }
       derive_te_type: { Args: { _beskrivelse: string }; Returns: string }
+      det_ved_vi: { Args: { _company: string }; Returns: Json }
       distrikt_oversigt: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -8709,6 +8713,8 @@ export type Database = {
           saelger: string
         }[]
       }
+      nyt_til_dig: { Args: { _bruger?: string }; Returns: Json }
+      nyt_til_dig_set: { Args: { _id: string }; Returns: boolean }
       oplagte_emner_aabne: { Args: Record<PropertyKey, never>; Returns: Json }
       oplagte_emner_frist_gem: {
         Args: { _udloebet: string[]; _varsl: string[] }
@@ -9134,6 +9140,10 @@ export type Database = {
       salesbot_gem_soegning: {
         Args: { _job: string; _r: Json; _rotation: Json }
         Returns: boolean
+      }
+      salesbot_kontrol_opret: {
+        Args: { _bestilt_af: string; _plan: Json; _type: string }
+        Returns: Json
       }
       salesbot_kort: { Args: { _cvr: string }; Returns: string }
       salesbot_laer_afvisninger: {

@@ -3,6 +3,7 @@ import { JobFejl, lavSpoerg, NoegleAfvist, Stoppet, type Job, type JobResultat, 
 import { laegSammen, reservation, TOMT_FORBRUG, type Modelpris } from "./pris";
 import { bygSystem } from "./prompt";
 import { maanederFoer, tidspunktTekst, tjekPlan, type Signal } from "./signaler";
+import { erKontrolleret } from "./kontrol";
 import { findMatch, koblFund, type KoblingDb, type SoegeDb } from "./soeg-motor.server";
 import {
   bygBekraeftBruger, bygBekraeftVaerktoejer, bygIdBruger, bygIdVaerktoejer, findDublet, ID_GRAENSE, laesBekraeftSvar, laesCvrSvar, loesStatus, MAX_BEKRAEFT, MAX_ID_FUND, MAX_ID_NAETTER,
@@ -19,7 +20,7 @@ import {
 export type LoesUdfald = "loest" | "kunde" | "venter" | "kunne_ikke" | "frafald" | "samlet" | "bekraeftet" | "aendret" | "ubekraeftet";
 export type LoesLog = { signal_id: string; navn: string; udfald: LoesUdfald; note: string; cvr: string | null };
 
-export type SignalRettelse = Partial<Pick<Signal, "cvr" | "p_nummer" | "company_id" | "haendelse_dato">> & { data?: Record<string, unknown>; behandling?: "fjernet"; behandlet_at?: string };
+export type SignalRettelse = Partial<Pick<Signal, "cvr" | "p_nummer" | "company_id" | "haendelse_dato" | "navn" | "tekst" | "planlagt" | "kilde_dato">> & { data?: Record<string, unknown>; behandling?: "fjernet"; behandlet_at?: string };
 export type LoesDb = SoegeDb & {
   /** Nyhedsfund uden virksomhed, som ingen har taget stilling til – ældste først. */
   uloeste(): Promise<Signal[]>;
@@ -47,7 +48,7 @@ export async function loesSignal(
   const navn = s.navn ?? "";
   const log = (udfald: LoesUdfald, note: string, cvr: string | null = null): LoesLog => ({ signal_id: s.id, navn, udfald, note, cvr });
   const d = s.data ?? {};
-  let m = await findMatch({ virksomhed: navn, by: (d["by"] as string | null) ?? null, ny_by: (d["ny_by"] as string | null) ?? null, adresse: (d["adresse"] as string | null) ?? null, ny_postnr: (d["ny_postnr"] as string | null) ?? null }, db);
+  let m = await findMatch({ virksomhed: navn, by: (d["by"] as string | null) ?? null, ny_by: (d["ny_by"] as string | null) ?? null, adresse: (d["adresse"] as string | null) ?? null, ny_postnr: (d["ny_postnr"] as string | null) ?? null, bekraeftet: erKontrolleret(s) }, db);
   let note = "navnet er ikke entydigt, og hjemmesiden er ikke søgt endnu";
   if (m.slags === "uklar" && o.identificer) {
     const cvr = await o.identificer(s);

@@ -6,7 +6,7 @@ import { kildeAnsatte } from "./oplagte";
 import { signalStyrke, STED_TYPER, type Signal } from "./signaler";
 import {
   AFLEVER_FUND, afvisteDomaener, BY_SPAERREDE, byNorm, bygDatoBruger, bygDatoVaerktoejer, bygSoegeBruger, bygSoegeVaerktoejer, datoKandidater, erBedreKilde, findDublet, firmaKerne, fundSvarSchema,
-  fundTidspunkt, fundTilUdkast, genbrugeligt, kildeDatoer, kompletteFund, KORT_BESKED, kunTilfoejelser, laesDatoer, laesStatus, MAX_FUND_KORT, normLink, samlKilder, soegeLinks, taelFund, vaelgMatch,
+  fundTidspunkt, fundTilUdkast, genbrugeligt, kildeDatoer, kompletteFund, KORT_BESKED, kunTilfoejelser, laesDatoer, laesStatus, MAX_FUND_KORT, navneStamme, normLink, samlKilder, soegeLinks, taelFund, vaelgMatch,
   type FundLog, type MatchKandidat, type Plan, type RaaFund, type SignalUdkast,
 } from "./soegning";
 import type { Agent, Profil } from "./typer";
@@ -150,10 +150,14 @@ export async function koblFund(
  * nuværende kunde, så kunden kan vælges, når flere er mulige.
  */
 export async function findMatch(
-  f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null; ny_postnr?: string | null },
+  /** bekraeftet = kontrollanten har læst det fulde navn i kilden; først da må en kobling på navnestammen bruges. */
+  f: { virksomhed: string | null; by: string | null; ny_by?: string | null; adresse?: string | null; ny_postnr?: string | null; bekraeftet?: boolean },
   db: Pick<SoegeDb, "kandidater" | "cvrOpslag"> & Pick<KoblingDb, "kundeCvr" | "cvrAnsatte">,
 ): Promise<ReturnType<typeof vaelgMatch>> {
   let kandidater = await db.kandidater(firmaKerne(f.virksomhed));
+  // "Alm. Brand Group": hold også navnestammen op mod kundelisten, så koncernens kunde kan findes.
+  const stamme = f.bekraeftet ? navneStamme(firmaKerne(f.virksomhed)) : null;
+  if (stamme) kandidater = [...kandidater, ...(await db.kandidater(stamme))];
   let m = vaelgMatch(f, kandidater);
   if (m.slags !== "uklar") return m;
   kandidater = [...kandidater, ...(await db.cvrOpslag(f.virksomhed ?? "", f.by))];

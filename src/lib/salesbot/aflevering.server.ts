@@ -3,6 +3,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { salesbotAflevering } from "@/lib/workflows/salesbot-aflevering";
 import { lavAfleverPlan } from "./aflevering";
 import { danskDato } from "./emner";
+import { REKLAME_SAELGER_TEKST } from "./kontrol";
 import { hentKunderPaaVej, hentListe } from "./oplagte-db";
 
 /**
@@ -50,6 +51,14 @@ export async function koerAfleveretEmne(jobId: string): Promise<{ status: string
     }
   }
   const o = naeste ? await koerSalesbotJob(naeste) : null;
+  // Reklamebeskyttet: teksten står på emnet og skal også stå øverst i oplægget.
+  const { data: j0 } = await sb.from("salesbot_job").select("assignment_id").eq("id", jobId).maybeSingle();
+  if (j0?.assignment_id) {
+    const { data: a } = await sb.from("contact_list_assignments").select("id, anledning, oplaeg").eq("id", j0.assignment_id).maybeSingle();
+    if (a?.oplaeg && String(a.anledning ?? "").includes(REKLAME_SAELGER_TEKST) && !String(a.oplaeg).includes(REKLAME_SAELGER_TEKST)) {
+      await sb.from("contact_list_assignments").update({ oplaeg: `${REKLAME_SAELGER_TEKST}.\n\n${a.oplaeg}` }).eq("id", a.id);
+    }
+  }
   return { status: r.status, oplaeg: o?.status ?? null };
 }
 

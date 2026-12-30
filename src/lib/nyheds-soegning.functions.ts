@@ -33,14 +33,15 @@ export const hentNyhedssoegning = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const sb = context.supabase as any;
     await adgang(sb, context.userId);
-    const { hentSoegeGrundlag, planFraGrundlag, loesOverblik } = await import("@/lib/salesbot/soeg-db.server");
-    const [g, job, uklare, loes] = await Promise.all([
+    const { hentSoegeGrundlag, planFraGrundlag, loesOverblik, kontrolOverblik } = await import("@/lib/salesbot/soeg-db.server");
+    const [g, job, uklare, loes, kontrol] = await Promise.all([
       hentSoegeGrundlag(sb),
       sb.from("salesbot_job").select("id, koersel_id, koersel_type, status, fejltekst, model, oprettet_at, pris_usd, soegninger, kald, resultat")
-        .eq("agent_kode", "1B").not("koersel_id", "is", null).order("oprettet_at", { ascending: false }).limit(240),
+        .in("agent_kode", ["1B", "1C"]).not("koersel_id", "is", null).order("oprettet_at", { ascending: false }).limit(240),
       sb.from("salesbot_signal").select("id, navn, type, tekst, kilde_url, kilde_dato, haendelse_dato, data, oprettet_at")
         .eq("kilde", "nyhed").eq("vurdering", "god").is("cvr", null).is("company_id", null).is("behandlet_at", null).order("oprettet_at", { ascending: false }).limit(100),
       loesOverblik(sb, new Date(), true),
+      kontrolOverblik(sb, new Date()),
     ]);
     fejl(job.error); fejl(uklare.error);
     const idag = danskDato(new Date());
@@ -65,6 +66,8 @@ export const hentNyhedssoegning = createServerFn({ method: "GET" })
       }))).slice(0, 30),
       // Uløste fund, botten selv arbejder på, og det, en ny behandling højst kan koste.
       loes,
+      // Nye fund, der venter på kontrollanten, og hvad næste kontrol højst kan koste.
+      kontrol,
       // "Skal afklares" er kun de fund, botten ikke kunne løse efter 3 nætter – med det, den har prøvet.
       uklare: ((uklare.data ?? []) as any[]).filter((s) => kunneIkkeLoeses(s.data)).map((s) => ({
         proevet: loesStatus(s.data).proevet,
@@ -103,7 +106,7 @@ export const behandlKendteFund = createServerFn({ method: "POST" })
     await adgang(sb, context.userId);
     const { data: ind } = await sb.from("salesbot_indstillinger").select("aktiv").maybeSingle();
     if (!ind?.aktiv) throw new Error("SalesBot er slukket");
-    const { data: aaben } = await sb.from("salesbot_job").select("id").eq("agent_kode", "1B").in("status", ["koe", "koerer"]).gte("oprettet_at", new Date(Date.now() - 30 * 60000).toISOString()).limit(1);
+    const { data: aaben } = await sb.from("salesbot_job").select("id").in("agent_kode", ["1B", "1C"]).in("status", ["koe", "koerer"]).gte("oprettet_at", new Date(Date.now() - 30 * 60000).toISOString()).limit(1);
     if (aaben?.length) throw new Error("Der kører allerede en søgning eller behandling");
     const { startBehandling } = await import("@/lib/salesbot/aflevering.server");
     await startBehandling(context.userId, `behandl:${data.noegle}`);

@@ -2,10 +2,10 @@ import { z } from "zod";
 
 /** SalesBot – fælles typer og validering. Ren kode uden server- eller firmaspecifikke afhængigheder. */
 
-export const AGENT_KODER = ["1A", "1B", "2", "3", "4"] as const;
+export const AGENT_KODER = ["1A", "1B", "1C", "2", "3", "4"] as const;
 export type AgentKode = (typeof AGENT_KODER)[number];
 /** Agenter, motoren kan køre. De øvrige findes kun som slukkede rækker. */
-export const BYGGEDE_AGENTER: readonly AgentKode[] = ["1B", "2", "3"];
+export const BYGGEDE_AGENTER: readonly AgentKode[] = ["1B", "1C", "2", "3"];
 /** Agenter, der arbejder med ét emne på en liste (bestilles pr. emne). 1B søger pr. distrikt og har intet emne. */
 export const EMNE_AGENTER: readonly AgentKode[] = ["2", "3"];
 export const erEmneAgent = (kode: string): boolean => (EMNE_AGENTER as readonly string[]).includes(kode);

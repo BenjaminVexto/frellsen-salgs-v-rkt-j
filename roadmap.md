@@ -1,9 +1,15 @@
+## Aktuelt: SalesBot – kontrollant, rigtige modtagere, "Nyt til dig", "Det ved vi" og Overblik
+- [x] Agent 1C (kontrollant) som første trin i afleveringen, nattens prisgrænse 0,60 USD, tidspunkter i koden, afkortede navne og navnestamme, modtagere (sælger/KAM + lokal besked), reklamebeskyttede med tekst.
+- [x] Overblik (kun til at se, uden tal i menuen), "Nyt til dig" på forsiden og i klokken, "Det ved vi" på kunde- og emnekortet; én migration.
+- [x] Facit-test med kunstige kontrolsvar for de syv fund; rollback-afprøvning af aflevering, besked, dobbelt kørsel, slukket kontakt, adgang og prisgrænse.
+- [ ] Efter publicering: tryk "Behandl kendte fund igen", så de gemte fund kontrolleres (koster kald). Ikke afprøvet: rigtige kald til Claude, natkørslen og siderne i browseren. Midtjylland har ingen aktiv sælger, så emner dér lægges til side.
+
 ## Aktuelt: SalesBot løser selv og afleverer
 - [x] Sikkert match (kunde først, adresse), bottens egen CVR-søgning i 3 nætter, samling af kilder, tidspunkter, 9-måneders-regel og Hold øje.
 - [x] Aflevering pr. distriktsliste og til kundens ansvarlige via ny planlagt kørsel (hverdage ca. kl. 07); kontakten "Aflever direkte til sælgerne" er slukket, og beslutningen vises som "Ville have sendt …".
 - [x] Facit-test med de gemte fund fra 29/12; dubletter slået sammen; ejendomswatch.dk ude, byensejendom.dk inde.
 - [x] Rollback-afprøvning: emne, ny virksomhed, kunde, pause hos bureauet, dobbelt kørsel, slukket kontakt, sælger/bureau afvist; rækketal uændrede bagefter.
-- [ ] Senere opgave: forsidens boks og kundekortet. Ikke afprøvet: rigtige kald til Claude (CVR fra hjemmeside, bekræft plan).
+- [x] Forsidens boks og kundekortet er bygget 30/12 (se ovenfor). Ikke afprøvet: rigtige kald til Claude (CVR fra hjemmeside, bekræft plan).
 
 ## Aktuelt: Nyt design og ny menu til Godkend emner
 - [x] SalesBot som menugruppe (Godkend emner, Søgning og regler, Agenter og forbrug) på computer og under Mere; tal på punktet og på gruppen, når den er lukket.

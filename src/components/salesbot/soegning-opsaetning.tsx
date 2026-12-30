@@ -18,11 +18,10 @@ import { gemBrancheregel, hentCvrSignalerNu, hentOplagteEmner, saetEmneGenopfris
 import { SAMMENLIGN_MODELLER } from "@/lib/salesbot/typer";
 import { FUND_TYPE_TEKST, KOERSEL_TEKST, SOEG_FRAFALD_TEKST, TILSTAND_TEKST, erFundType, frafaldLinje, type DistriktLog, type FundLog, type KoerselLog } from "@/lib/salesbot/soegning";
 import { frafaldTekst } from "@/lib/salesbot/emner";
-import { GODKEND_EMNER_KEY } from "@/components/admin-side-menu";
 import { SOEG_KEY, useKoer, type SoegData } from "@/components/salesbot/nyheds-soegning";
 
 /**
- * Siden "Søgning og regler": opsætningen bag Godkend emner, delt i fanerne Søgning, Kilder og byer, Brancheregler og CVR.
+ * Siden "Søgning og regler": opsætningen bag Overblik, delt i fanerne Søgning, Kilder og byer, Brancheregler og CVR.
  * Kun visning er ændret; alle kald er de samme som før. "Tilføj …" åbner felterne, og Slet kræver bekræftelse.
  */
 
@@ -173,20 +172,24 @@ export function SoegningFane({ d }: { d: Data }) {
               <AlertDialogHeader>
                 <AlertDialogTitle>Behandl kendte fund igen?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  De gemte fund gennemgås igen: virksomheden findes, dubletter samles, og tidspunkter vurderes på ny. Der laves ingen nye nyhedssøgninger, og intet afleveres til sælgerne.{" "}
+                  De gemte fund gennemgås igen: nye fund kontrolleres mod kilden, virksomheden findes, dubletter samles, og tidspunkter vurderes på ny. Der laves ingen nye nyhedssøgninger, og intet afleveres til sælgerne.{" "}
+                  {d.kontrol.venter === 0
+                    ? "Alle fund er kontrolleret."
+                    : `${d.kontrol.naeste} af ${d.kontrol.venter} fund, der ikke er kontrolleret, tages nu${d.kontrol.venter > d.kontrol.naeste ? " (tryk igen for resten)" : ""}. ${d.kontrol.hoejst_usd != null ? `Kontrollen koster højst ${usd(d.kontrol.hoejst_usd)}.` : "Kontrollantens model mangler en pris, så der kan ikke kontrolleres."}`}{" "}
                   {d.loes.uloeste === 0 && d.loes.bekraeft === 0
-                    ? "Der er ingen uløste fund, så det koster ikke noget."
-                    : `${d.loes.kan_soeges} af ${d.loes.uloeste} uløste fund kan slås op på virksomhedens hjemmeside${d.loes.bekraeft ? `, og ${d.loes.bekraeft} planer bekræftes` : ""}. ${d.loes.hoejst_usd != null ? `Forventet pris: højst ${usd(d.loes.hoejst_usd)}.` : "Agentens model mangler en pris, så der kan ikke slås op."}`}
+                    ? "Der er ingen uløste fund at slå op."
+                    : `${d.loes.kan_soeges} af ${d.loes.uloeste} uløste fund kan slås op på virksomhedens hjemmeside${d.loes.bekraeft ? `, og ${d.loes.bekraeft} planer bekræftes` : ""}. ${d.loes.hoejst_usd != null ? `Det koster højst ${usd(d.loes.hoejst_usd)}.` : "Agentens model mangler en pris, så der kan ikke slås op."}`}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Fortryd</AlertDialogCancel>
-                <AlertDialogAction onClick={() => void koer(async () => { await behandl({ data: { noegle: crypto.randomUUID() } }); return "Behandlingen er startet. Resultatet står på Godkend emner om lidt."; })}>Behandl</AlertDialogAction>
+                <AlertDialogAction onClick={() => void koer(async () => { await behandl({ data: { noegle: crypto.randomUUID() } }); return "Behandlingen er startet. Resultatet står på Overblik om lidt."; })}>Behandl</AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
           </AlertDialog>
         </div>
-        {d.loes.uloeste > 0 && <p className="text-muted-foreground">SalesBot arbejder selv på {d.loes.uloeste} fund, hvor virksomheden ikke er fundet endnu. Først efter 3 nætter uden held skal du vælge virksomheden.</p>}
+        {d.loes.uloeste > 0 && <p className="text-muted-foreground">SalesBot arbejder selv på {d.loes.uloeste} fund, hvor virksomheden ikke er fundet endnu. Efter 3 nætter uden held lægges fundet til side og står på Overblik.</p>}
+        {d.kontrol.venter > 0 && <p className="text-muted-foreground">{d.kontrol.venter} fund er ikke kontrolleret mod kilden endnu. Et fund afleveres aldrig, før det er kontrolleret.</p>}
       </Afsnit>
 
       <Afsnit titel="Log" hjaelp="De seneste søgninger, nyeste først. Fold en linje ud for at se, hvad der blev søgt på og fundet.">
@@ -427,7 +430,7 @@ export function ReglerFane({ d }: { d: OplagteData }) {
     try {
       await f();
       toast.success(ok);
-      await Promise.all([qc.invalidateQueries({ queryKey: OPLAGTE_KEY }), qc.invalidateQueries({ queryKey: [...GODKEND_EMNER_KEY] })]);
+      await qc.invalidateQueries({ queryKey: OPLAGTE_KEY });
     } catch (e) {
       toast.error(besked(e));
     } finally {
@@ -504,7 +507,7 @@ export function CvrFane({ d }: { d: OplagteData }) {
     setTravl(true);
     try {
       toast.success(await f());
-      await Promise.all([qc.invalidateQueries({ queryKey: OPLAGTE_KEY }), qc.invalidateQueries({ queryKey: [...GODKEND_EMNER_KEY] })]);
+      await qc.invalidateQueries({ queryKey: OPLAGTE_KEY });
     } catch (e) {
       toast.error(besked(e));
     } finally {

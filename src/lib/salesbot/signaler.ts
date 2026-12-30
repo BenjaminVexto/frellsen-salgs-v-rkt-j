@@ -68,15 +68,18 @@ export const signalGruppe = (type: string): string => (STED_TYPER.includes(type)
 export const udenKildedato = (s: Pick<Signal, "kilde_dato">): boolean => !s.kilde_dato;
 
 /**
- * En periode, når kilden ikke nævner en præcis dato: "2027" (hele året), "2027-03" (måneden), "2028-K1" (kvartalet)
- * eller "2027-H1" (halvåret). Alt andet er ikke en periode.
+ * En periode, når kilden ikke nævner en præcis dato: "2027" (hele året), "2027-03" (måneden), "2028-K1" (kvartalet),
+ * "2027-H1" (halvåret), "2027-MEDIO" (midt på året), "2027-SOMMER" (juni–august) eller "2027-VINTER" (december–februar).
+ * Alt andet er ikke en periode.
  */
 export function periodeGraenser(v: unknown): { start: string; slut: string } | null {
-  const m = typeof v === "string" ? v.trim().match(/^(20\d{2})(?:-(0[1-9]|1[0-2])|-[Kk]([1-4])|-[Hh]([12])|-(MEDIO|medio))?$/) : null;
+  const m = typeof v === "string" ? v.trim().match(/^(20\d{2})(?:-(0[1-9]|1[0-2])|-[Kk]([1-4])|-[Hh]([12])|-(MEDIO|medio)|-(SOMMER|sommer|VINTER|vinter))?$/) : null;
   if (!m) return null;
   const aar = Number(m[1]);
+  // "VINTER" = december til og med februar året efter; "SOMMER" = juni til og med august.
+  if (m[6]?.toUpperCase() === "VINTER") return { start: ymd(new Date(Date.UTC(aar, 11, 1))), slut: ymd(new Date(Date.UTC(aar + 1, 2, 0))) };
   // "MEDIO" = midt på året: 2. til 3. kvartal.
-  const [fra, til] = m[2] ? [Number(m[2]), Number(m[2])] : m[3] ? [Number(m[3]) * 3 - 2, Number(m[3]) * 3] : m[4] ? [Number(m[4]) * 6 - 5, Number(m[4]) * 6] : m[5] ? [4, 9] : [1, 12];
+  const [fra, til] = m[2] ? [Number(m[2]), Number(m[2])] : m[3] ? [Number(m[3]) * 3 - 2, Number(m[3]) * 3] : m[4] ? [Number(m[4]) * 6 - 5, Number(m[4]) * 6] : m[5] ? [4, 9] : m[6] ? [6, 8] : [1, 12];
   return { start: ymd(new Date(Date.UTC(aar, fra - 1, 1))), slut: ymd(new Date(Date.UTC(aar, til, 0))) };
 }
 export const periodeSlut = (v: unknown): string | null => periodeGraenser(v)?.slut ?? null;
@@ -84,8 +87,12 @@ export const periodeStart = (v: unknown): string | null => periodeGraenser(v)?.s
 
 /** Ord for en del af året → perioden: primo/begyndelsen = K1, foråret = K2, medio = K2–K3, efteråret/ultimo/slut/udgangen = K4. */
 const AARSDELE: [RegExp, string][] = [
-  [/\b(primo|begyndelsen af|starten af|først på året|tidligt i)\b/, "K1"], [/\b(foråret|forår)\b/, "K2"], [/\b(medio|midten af|sommeren)\b/, "MEDIO"],
-  [/\b(efteråret|efterår|ultimo|slutningen af|slut|udgangen af|årsskiftet|sidst på året|julen)\b/, "K4"],
+  // De mest præcise udtryk først: "begyndelsen af sommeren" er juni, ikke 1. kvartal.
+  [/\b(tidlig sommer|tidligt på sommeren|begyndelsen af sommeren|starten af sommeren|forsommeren)\b/, "06"],
+  [/\b(omkring jul|til jul|inden jul|før jul|julen|juletid)\b/, "12"],
+  [/\b(sommeren|sommer)\b/, "SOMMER"],
+  [/\b(primo|begyndelsen af|starten af|først på året|tidligt i)\b/, "K1"], [/\b(foråret|forår)\b/, "K2"], [/\b(medio|midten af)\b/, "MEDIO"],
+  [/\b(efteråret|efterår|ultimo|slutningen af|slut|udgangen af|årsskiftet|sidst på året)\b/, "K4"],
   [/\b(første|1\.) halv(år|del)/, "H1"], [/\b(andet|anden|2\.) halv(år|del)/, "H2"],
   [/\b(første|1\.) kvartal/, "K1"], [/\b(andet|2\.) kvartal/, "K2"], [/\b(tredje|3\.) kvartal/, "K3"], [/\b(fjerde|4\.) kvartal/, "K4"],
 ];
@@ -124,9 +131,69 @@ export function tidspunktTekst(s: Tid): string | null {
   const aar = p.slice(0, 4);
   if (p.length === 4) return aar;
   if (p.endsWith("MEDIO")) return `midt i ${aar}`;
+  if (p.endsWith("SOMMER")) return `sommeren ${aar}`;
+  if (p.endsWith("VINTER")) return `vinteren ${aar}/${String(Number(aar) + 1).slice(2)}`;
   if (p[5] === "K") return `${p[6]}. kvartal ${aar}`;
   if (p[5] === "H") return `${p[6]}. halvår ${aar}`;
   return `${MD[Number(p.slice(5, 7)) - 1] ?? ""} ${aar}`;
+}
+
+/**
+ * Oversætter tidspunktet, som kilden skriver det, til en dato eller en periode – i ren kode. Årstider, højtider og løse
+ * udtryk regnes fra kildens dato, når året ikke står der: "tidlig sommer 2027" = juni 2027, "omkring jul 2027" =
+ * december 2027, "ultimo 2027" = 4. kvartal 2027, "til jul næste år" = december året efter kildens dato.
+ * Forår = 2. kvartal og efterår = 4. kvartal (tidligt/sent giver måneden). Kan udtrykket ikke læses, er svaret null.
+ */
+export function tolkTidspunkt(udtryk: unknown, basis: string): { dato: string } | { periode: string } | null {
+  if (typeof udtryk !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(basis)) return null;
+  const t = udtryk.toLowerCase().replace(/\s+/g, " ").trim();
+  if (t.length < 3) return null;
+  const ord = (liste: string) => new RegExp(`(?<![a-zæøå0-9])(?:${liste})(?![a-zæøå0-9])`);
+  const to = (n: number) => String(n).padStart(2, "0");
+  const gyldig = (y: number, md: number, d: number): string | null => {
+    const x = new Date(Date.UTC(y, md - 1, d));
+    return md >= 1 && md <= 12 && d >= 1 && x.getUTCMonth() === md - 1 ? `${y}-${to(md)}-${to(d)}` : null;
+  };
+  // 1) En præcis dato.
+  let m = t.match(new RegExp(`(?<!\\d)(\\d{1,2})\\.? (${MD.join("|")}) (20\\d{2})(?!\\d)`));
+  if (m) { const d = gyldig(Number(m[3]), MD.indexOf(m[2] ?? "") + 1, Number(m[1])); if (d) return { dato: d }; }
+  m = t.match(/(?<!\d)(\d{1,2})[./](\d{1,2})[./-](20\d{2})(?!\d)/);
+  if (m) { const d = gyldig(Number(m[3]), Number(m[2]), Number(m[1])); if (d) return { dato: d }; }
+  m = t.match(/(?<!\d)(20\d{2})-(\d{2})-(\d{2})(?!\d)/);
+  if (m) { const d = gyldig(Number(m[1]), Number(m[2]), Number(m[3])); if (d) return { dato: d }; }
+  // 2) Året: det oplyste ("2027", "2027/28"), "næste år" – ellers den førstkommende gang efter kildens dato.
+  const aarM = t.match(/(?<!\d)(20\d{2})(?:\s?[/–-]\s?(?:20)?(\d{2}))?(?!\d)/);
+  const basisAar = Number(basis.slice(0, 4));
+  const basisMd = Number(basis.slice(5, 7));
+  const oplyst = aarM ? Number(aarM[1]) : null;
+  const delt = !!aarM?.[2] && Number(aarM[2]) === (Number(aarM[1]) + 1) % 100;
+  const naeste = ord("næste år|næste års|året efter").test(t);
+  const aarFor = (til: number): number => oplyst ?? (naeste ? basisAar + 1 : til >= basisMd ? basisAar : basisAar + 1);
+  const tidlig = ord("tidlig|tidligt|tidlige|begyndelsen af|starten af|i starten af|først på|primo").test(t) || t.includes("forsommer");
+  const sen = ord("sen|sent|sene|slutningen af|i slutningen af|sidst på|ultimo|udgangen af").test(t) || t.includes("sensommer");
+  const p = (periode: string) => ({ periode });
+  // 3) Måned, højtid, kvartal og halvår.
+  m = t.match(ord(MD.join("|")));
+  if (m) { const n = MD.indexOf(m[0]) + 1; return p(`${aarFor(n)}-${to(n)}`); }
+  if (ord("jul|julen|juletid|juleferien").test(t)) return p(`${aarFor(12)}-12`);
+  if (ord("årsskiftet|årsskifte|nytår").test(t)) return p(`${oplyst ?? (naeste ? basisAar + 1 : basisAar)}-12`);
+  const NR: Record<string, number> = { "første": 1, "1.": 1, "andet": 2, "anden": 2, "2.": 2, "tredje": 3, "3.": 3, "fjerde": 4, "4.": 4 };
+  m = t.match(/(første|1\.|andet|2\.|tredje|3\.|fjerde|4\.) kvartal|(?<![a-zæøå0-9])[qk]([1-4])(?![0-9])/);
+  if (m) { const n = m[2] ? Number(m[2]) : (NR[m[1] ?? ""] ?? 1); return p(`${aarFor(n * 3)}-K${n}`); }
+  m = t.match(/(første|1\.|andet|anden|2\.) halv(?:år|del)|(?<![a-zæøå0-9])h([12])(?![0-9])/);
+  if (m) { const n = m[2] ? Number(m[2]) : (NR[m[1] ?? ""] ?? 1); return p(`${aarFor(n * 6)}-H${n}`); }
+  // 4) Årstider. Tidligt og sent på årstiden giver måneden.
+  if (t.includes("sommer")) { const y = aarFor(8); return p(tidlig ? `${y}-06` : sen ? `${y}-08` : `${y}-SOMMER`); }
+  if (t.includes("forår")) { const y = aarFor(6); return p(tidlig ? `${y}-03` : sen ? `${y}-05` : `${y}-K2`); }
+  if (t.includes("efterår")) { const y = aarFor(12); return p(tidlig ? `${y}-09` : sen ? `${y}-11` : `${y}-K4`); }
+  if (t.includes("vinter")) return p(oplyst && !delt ? `${oplyst}-K1` : `${oplyst ?? aarFor(12)}-VINTER`);
+  // 5) En del af året eller kun året.
+  const aar = oplyst ?? (naeste ? basisAar + 1 : ord("i år|året|årets|senere i år").test(t) ? basisAar : null);
+  if (aar == null) return null;
+  if (ord("medio|midten af|midt i|midt på").test(t)) return p(`${aar}-MEDIO`);
+  if (tidlig) return p(`${aar}-K1`);
+  if (sen || ord("slut|inden udgangen af").test(t)) return p(`${aar}-K4`);
+  return p(String(aar));
 }
 
 /** Hvor mange måneder før indflytningen der skal handles (standard; kan rettes i indstillingerne). */

@@ -11,9 +11,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { afklarFund, hentNyhedssoegning } from "@/lib/nyheds-soegning.functions";
 import { SOEG_FRAFALD_TEKST, distriktTilstandTekst, fundUdfaldTekst, senesteSoegning } from "@/lib/salesbot/soegning";
 import { danskDato } from "@/lib/salesbot/emner";
-import { GODKEND_EMNER_KEY } from "@/components/admin-side-menu";
 
-/** Agent 1B på "Godkend emner": hentning af søgningen, "Vælg virksomhed" og afsnittet "Seneste søgning". Opsætningen står i soegning-opsaetning.tsx. Kun administrator. */
+/** Agent 1B på "Overblik": hentning af søgningen, "Vælg virksomhed" og afsnittet "Seneste søgning". Opsætningen står i soegning-opsaetning.tsx. Kun administrator. */
 
 export const SOEG_KEY = ["nyhedssoegning"];
 export type SoegData = Awaited<ReturnType<typeof hentNyhedssoegning>>;
@@ -41,7 +40,7 @@ export function useKoer(opdater: readonly (readonly string[])[]) {
     try {
       const ok = await f();
       if (ok) toast.success(ok);
-      await Promise.all([...opdater, GODKEND_EMNER_KEY].map((k) => qc.invalidateQueries({ queryKey: [...k] })));
+      await Promise.all(opdater.map((k) => qc.invalidateQueries({ queryKey: [...k] })));
     } catch (e) {
       toast.error(besked(e));
     } finally {

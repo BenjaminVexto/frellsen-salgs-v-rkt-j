@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NytTilDig } from "@/components/nyt-til-dig";
 import { hentAlle } from "@/lib/hent-alle";
 import { egneListeOpfoelgninger, type Opfoelgning, type OpkaldEjer } from "@/lib/dashboard-opfoelgning";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -244,6 +245,8 @@ function DashboardPage() {
             {isAdmin ? "Sådan går det med ugens fem." : ugensQuery.isError ? "Ugens fem kunne ikke hentes." : (ugensQuery.data?.overskrift ?? "\u00a0")}
           </h1>
         </header>
+
+        {auth.user && <NytTilDig seSomUserId={seSomUserId} kanAendre={!isImpersonating} />}
 
         {isAdmin ? (
           <div className="space-y-8 [&>*]:min-w-0">

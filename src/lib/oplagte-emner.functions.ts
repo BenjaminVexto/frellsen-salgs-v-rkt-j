@@ -1,4 +1,6 @@
-import type { AfleverLinje } from "@/lib/salesbot/aflevering";
+import { lavAfleverPlan, type AfleverLinje } from "@/lib/salesbot/aflevering";
+import { danskDato } from "@/lib/salesbot/emner";
+import type { PlanLinje } from "@/lib/salesbot/overblik";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { kraevIntern } from "@/lib/kraev-intern";
@@ -61,9 +63,9 @@ export const hentOplagteEmner = createServerFn({ method: "GET" })
       sb.from("salesbot_emne").select("id, navn, company_id, modtager_id, behandlet_at, varslet_at, overskredet_at").eq("status", "godkendt").is("lukket_at", null)
         .or("varslet_at.not.is.null,overskredet_at.not.is.null").order("behandlet_at").limit(200),
       hentKunderPaaVej(sb, new Date()),
-      // Det, botten har afleveret, ville have afleveret eller venter med – nyeste først.
-      sb.from("salesbot_aflevering").select("id, slags, tilstand, navn, modtager_navn, grund, forklaring, tidspunkt, company_id, opdateret_at")
-        .or(`tilstand.in.(ville,venter,sprunget),opdateret_at.gte.${new Date(Date.now() - 14 * 86_400_000).toISOString()}`).order("opdateret_at", { ascending: false }).limit(60),
+      // Det, der er afleveret – eller ikke kunne afleveres – den seneste måned, nyeste først.
+      sb.from("salesbot_aflevering").select("id, noegle, slags, tilstand, navn, modtager_navn, grund, forklaring, tidspunkt, company_id, opdateret_at")
+        .in("tilstand", ["afleveret", "sprunget"]).gte("opdateret_at", new Date(Date.now() - 30 * 86_400_000).toISOString()).order("opdateret_at", { ascending: false }).limit(120),
     ]);
     for (const r of [ind, regler, overskredne, aflev]) fejl(r.error);
     const listeId = (ind.data?.liste_id ?? null) as string | null;
@@ -81,7 +83,12 @@ export const hentOplagteEmner = createServerFn({ method: "GET" })
       frafald: liste.frafald,
       hoved_aktiv: !!ind.data?.aktiv,
       aflever_direkte: !!ind.data?.aflever_direkte,
-      afleveringer: ((aflev.data ?? []) as AfleverLinje[]),
+      afleveringer: ((aflev.data ?? []) as (AfleverLinje & { noegle: string })[]),
+      // Det, der afleveres ved næste kørsel (eller ville være sendt, når kontakten er slukket), beregnet nu af samme kode som natkørslen.
+      plan: lavAfleverPlan({ a: liste.a, kunder, idag: danskDato(new Date()) }).map((p): PlanLinje => ({
+        noegle: p.noegle, slags: p.slags, navn: p.navn, grund: p.grund, tidspunkt: p.tidspunkt, modtager_navn: p.modtager_navn, venter: p.venter, p: p.p, signal_id: p.signal_id,
+        company_id: p.company_id, distrikt_navn: p.distrikt_navn,
+      })),
       liste: listeId ? { id: listeId, navn: listeNavn ?? "Oplagte emner" } : null,
       modtagere,
       uden_kontakt: ((overskredne.data ?? []) as any[]).map((e) => ({
@@ -131,6 +138,8 @@ export const godkendOplagte = createServerFn({ method: "POST" })
       const m = modtagerFor(e, v.modtager, aktive);
       if ("fejl" in m) { sprunget.push({ navn: e.navn, grund: m.fejl }); continue; }
       if (e.klasse === "senere") { sprunget.push({ navn: e.navn, grund: "kommer senere og kan ikke godkendes endnu" }); continue; }
+      // Et fund, der ikke er kontrolleret mod kilden, må aldrig afleveres.
+      if (e.kontrol !== "ok") { sprunget.push({ navn: e.navn, grund: "er ikke kontrolleret mod kilden endnu" }); continue; }
       klar.push({ p: e.p, modtager: m.id, klasse: e.klasse, grund: e.grund, kilde_url: e.kilde_url, kilde_dato: e.kilde_dato, distrikt_id: e.distrikt_id, distrikt_navn: e.distrikt_navn,
         // Kun sat, når listen selv har ladet en tidligere kunde komme med (stærkt signal); databasen tjekker det igen.
         tidligere_kunde: e.tidligere_kunde });
@@ -206,6 +215,7 @@ export const givKundeBesked = createServerFn({ method: "POST" })
     const [kunder, modtagere] = await Promise.all([hentKunderPaaVej(sb, new Date()), aktiveModtagere(sb)]);
     const k = kunder.find((x) => x.signal_id === data.signal_id);
     if (!k) throw new Error("Fundet står ikke længere under Kunder på vej");
+    if (k.kontrol !== "ok") throw new Error("Fundet er ikke kontrolleret mod kilden endnu");
     if (!k.konti.some((x) => x.id === data.company_id)) throw new Error("Kundekortet hører ikke til fundet");
     if (!modtagere.some((m) => m.id === data.modtager)) throw new Error("Vælg en aktiv modtager");
     const { data: r, error } = await sb.rpc("kunde_paa_vej_besked", { _signal: data.signal_id, _company: data.company_id, _modtager: data.modtager, _tekst: data.tekst, _dato: data.dato });

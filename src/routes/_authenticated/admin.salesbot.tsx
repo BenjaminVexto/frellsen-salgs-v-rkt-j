@@ -168,8 +168,8 @@ function Hovedkort({ d }: { d: Data }) {
           </div>
           <p className="text-sm text-muted-foreground">
             {i.aflever_direkte
-              ? "Efter nattens søgning lægges færdige emner på distriktets liste hos sælgeren, og den ansvarlige får besked om kunder, der flytter. Ingen kunde eller emne bliver kontaktet."
-              : "Slukket: hele forløbet køres til og med beslutningen, men intet oprettes, lægges på lister eller sendes. Resultatet vises som \"Ville have sendt …\" på Godkend emner."}
+              ? "Efter nattens søgning og kontrol lægges nye emner på listen hos sælgeren i distriktet, og KAM eller kontoens sælger får opgaven om kunder, der flytter. Ingen kunde eller emne bliver kontaktet."
+              : "Slukket: hele forløbet køres til og med beslutningen, men intet oprettes, lægges på lister eller sendes. Resultatet vises som \"Ville være sendt til …\" på Overblik."}
           </p>
         </div>
         <Switch
@@ -222,7 +222,7 @@ function KodeAgentKort({ a }: { a: AgentRaekke }) {
         <span className="block truncate text-sm font-medium">Agent {a.kode} · {a.navn}</span>
         <span className="block text-xs text-muted-foreground">
           Ren kode: ingen kald til Claude, 0 USD. Afgør, hvem der er relevant.{" "}
-          <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Godkend emner</Link>
+          <Link to="/admin/oplagte-emner" className="text-primary underline underline-offset-2">Overblik</Link>
         </span>
       </div>
       <span className="shrink-0 text-xs text-muted-foreground">Filter, kører sammen med 1B</span>

@@ -21,6 +21,7 @@ type NotificationRow = {
   message: string;
   is_read: boolean;
   created_at: string;
+  notification_type?: string | null;
 };
 
 type Enriched = NotificationRow & {
@@ -75,7 +76,8 @@ export function NotificationBell({ userId, onUnreadCountChange }: Props) {
 
     const enriched: Enriched[] = rows.map((r) => ({
       ...r,
-      sender_name: pMap.get(r.sender_id) ?? "Ukendt kollega",
+      // Automatiske beskeder om nye opgaver har ingen kollega som afsender.
+      sender_name: r.notification_type === "nyt_til_dig" ? "Nyt til dig" : (pMap.get(r.sender_id) ?? "Ukendt kollega"),
       company_name: cMap.get(r.company_id) ?? "Virksomhed",
     }));
     setItems(enriched);
