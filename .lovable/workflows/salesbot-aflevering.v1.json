@@ -23,33 +23,7 @@
     ],
     "type": "object"
   },
-  "triggers": [
-    {
-      "id": "salesbot-aflevering-nat",
-      "schedule": {
-        "cadence": {
-          "weekly": {
-            "days": [
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_MONDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_TUESDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_WEDNESDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_THURSDAY",
-              "WORKFLOW_MANIFEST_WEEKDAY_V1_FRIDAY"
-            ],
-            "hours": [
-              7
-            ]
-          }
-        },
-        "timeZone": "Europe/Copenhagen",
-        "enabled": true,
-        "overlapPolicy": "skip",
-        "input": {
-          "type": "nat"
-        }
-      }
-    }
-  ],
+  "triggers": [],
   "graph": {
     "source": "inferred",
     "scope": "handler",
@@ -161,6 +135,6 @@
     ],
     "diagnostics": []
   },
-  "current": true,
+  "current": false,
   "routePath": "/api/workflows"
 }

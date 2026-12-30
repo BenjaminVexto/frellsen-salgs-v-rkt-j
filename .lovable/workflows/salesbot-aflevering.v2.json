@@ -1,0 +1,229 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "1.4.1",
+  "workflowId": "salesbot-aflevering",
+  "description": "Kontrollerer nattens fund mod kilden, finder virksomheden bag dem og afleverer til sælger eller KAM, når kontakten er tændt.",
+  "workflowVersion": "v2",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "bestiltAf": {
+        "type": "string"
+      },
+      "type": {
+        "enum": [
+          "nat",
+          "manuel"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "type"
+    ],
+    "type": "object"
+  },
+  "triggers": [
+    {
+      "id": "salesbot-aflevering-nat",
+      "schedule": {
+        "cadence": {
+          "weekly": {
+            "days": [
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_MONDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_TUESDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_WEDNESDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_THURSDAY",
+              "WORKFLOW_MANIFEST_WEEKDAY_V1_FRIDAY"
+            ],
+            "hours": [
+              7
+            ]
+          }
+        },
+        "timeZone": "Europe/Copenhagen",
+        "enabled": true,
+        "overlapPolicy": "skip",
+        "input": {
+          "type": "nat"
+        }
+      }
+    }
+  ],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "Se, om der er nye fund at kontrollere",
+        "step": {
+          "stepId": "planlaeg-kontrol",
+          "description": "Tæller de nye fund, som kontrollanten ikke har set endnu.\n- Gør intet, når SalesBot er slukket; om natten heller ikke, når 1C er slukket, eller dagen ikke er en arbejdsdag.\n- Dubletter af samme hændelse samles først, så de ikke kontrolleres to gange.\n- Højst 12 fund pr. nat, de mest lovende først; resten tages næste nat.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 15000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 60000
+          }
+        }
+      },
+      {
+        "id": "node-1",
+        "label": "Der er nye fund, som ikke er kontrolleret",
+        "branch": {
+          "branchId": "nye-fund",
+          "condition": "kontrolJob",
+          "description": "Der er nye fund, som ikke er kontrolleret"
+        }
+      },
+      {
+        "id": "node-2",
+        "label": "Kontrollér nye fund mod kilden",
+        "step": {
+          "stepId": "kontrol",
+          "description": "Holder hvert nyt fund op mod kildens egen tekst, også fund om kunder og uløste fund.\n- Serveren henter siden; kun når det ikke lykkes, må modellen hente netop den adresse. Højst 1 søgning pr. fund.\n- Svaret er navn, hvad der sker, fra og til, medarbejdere, tidspunkt, artiklens dato og om det er sket.\n- Koden oversætter tidspunktet, også årstider og højtider; byggestart er ikke indflytning.\n- Er det allerede sket, frafalder fundet. Styrke, CVR-nummer og kundekobling beregnes kun i koden.\n- Kontrollen tæller med i nattens prisgrænse på 0,60 USD. Et fund uden kontrol afleveres aldrig.",
+          "executionPolicy": {
+            "maxAttempts": 1,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_EXPONENTIAL",
+            "retryBaseMs": 500,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 600000
+          }
+        }
+      },
+      {
+        "id": "node-3",
+        "label": "Se, om der er uløste fund",
+        "step": {
+          "stepId": "planlaeg",
+          "description": "Tæller de fund, hvor virksomheden ikke er fundet sikkert, og de gamle planer, der skal bekræftes.\n- Gør intet, når SalesBot er slukket; om natten heller ikke, når 1B er slukket, eller dagen ikke er en arbejdsdag.\n- Dubletter af samme hændelse samles uden omkostning.\n- Er der noget at slå op, oprettes ét job under samme prisgrænse som nattens søgning.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 15000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 60000
+          }
+        }
+      },
+      {
+        "id": "node-4",
+        "label": "Der er uløste fund eller planer, der skal bekræftes",
+        "branch": {
+          "branchId": "uloeste-fund",
+          "condition": "jobId",
+          "description": "Der er uløste fund eller planer, der skal bekræftes"
+        }
+      },
+      {
+        "id": "node-5",
+        "label": "Find virksomheden bag fundene",
+        "step": {
+          "stepId": "loes",
+          "description": "Kobler hvert uløst fund til én virksomhed uden at gætte.\n- Sikkert kun, når intet andet CVR-nummer har samme eller næsten samme navn, eller adressen passer; er præcis én mulig virksomhed kunde, vælges kunden.\n- Ellers søges virksomhedens egen hjemmeside: højst 1 søgning og 2 sider pr. fund, højst 5 fund pr. nat.\n- CVR-nummeret godtages kun, når det står på den hentede side, er gyldigt og findes i CVR med et navn, der passer.\n- Et afkortet navn kobles kun på navnestammen, når kontrollanten har bekræftet det fulde navn.\n- Lykkes det ikke, prøves igen de næste nætter; efter 3 nætter lægges fundet til side med en kort årsag.\n- En gammel plan, der nu er tæt på, bekræftes med én søgning. Hvert kald går gennem budgetvagten.",
+          "executionPolicy": {
+            "maxAttempts": 1,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_EXPONENTIAL",
+            "retryBaseMs": 500,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 600000
+          }
+        }
+      },
+      {
+        "id": "node-6",
+        "label": "Aflever til sælgerne",
+        "step": {
+          "stepId": "aflever",
+          "description": "Beslutter, hvad der skal handles på nu: indflytning inden for 9 måneder (indstilling); resten holdes der øje med.\n- Er \"Aflever direkte til sælgerne\" slukket, eller er kørslen startet fra knappen, gemmes kun \"Ville være sendt til …\"; intet oprettes eller sendes.\n- Nye emner lægges på listen hos sælgeren i det distrikt, virksomheden flytter til; reklamebeskyttede får teksten om at bruge netværket.\n- Kunder kommer aldrig på en liste: KAM, ellers kontoens sælger, får opgaven med opfølgning 3 arbejdsdage frem.\n- Har KAM opgaven, får sælgeren i distriktet, hvor det sker, en besked uden opgave. Samme person får kun opgaven.\n- Uden en aktiv modtager lægges posten til side og prøves igen hver nat. Døgnloftet gælder; resten venter til næste nat.\n- En dobbelt kørsel giver ingen dubletter. Ingen kunde eller emne bliver kontaktet.",
+          "executionPolicy": {
+            "maxAttempts": 2,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+            "retryBaseMs": 30000,
+            "hasCustomShouldRetry": false,
+            "timeoutMs": 120000
+          }
+        }
+      },
+      {
+        "id": "node-7",
+        "label": "Afleverede emner",
+        "loop": {
+          "groupId": "emner",
+          "step": {
+            "stepIdTemplate": "emne-{job.id}",
+            "description": "Finder en kontaktperson til det afleverede emne og skriver derefter et oplæg.\n- Findes ingen kontaktperson, bliver emnet alligevel på sælgerens liste.\n- Oplægget skrives kun, når emnet mangler et, og oplægs-agenten er tændt.\n- Månedsloft, døgnkvote og slukkede agenter gælder som altid. Ingen bliver kontaktet.",
+            "executionPolicy": {
+              "maxAttempts": 2,
+              "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_FIXED",
+              "retryBaseMs": 30000,
+              "hasCustomShouldRetry": false,
+              "timeoutMs": 600000
+            }
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "node-0",
+        "target": "node-1",
+        "order": {}
+      },
+      {
+        "source": "node-1",
+        "target": "node-2",
+        "branch": {
+          "outcome": true
+        }
+      },
+      {
+        "source": "node-2",
+        "target": "node-3",
+        "order": {}
+      },
+      {
+        "source": "node-1",
+        "target": "node-3",
+        "branch": {
+          "outcome": false
+        }
+      },
+      {
+        "source": "node-3",
+        "target": "node-4",
+        "order": {}
+      },
+      {
+        "source": "node-4",
+        "target": "node-5",
+        "branch": {
+          "outcome": true
+        }
+      },
+      {
+        "source": "node-5",
+        "target": "node-6",
+        "order": {}
+      },
+      {
+        "source": "node-4",
+        "target": "node-6",
+        "branch": {
+          "outcome": false
+        }
+      },
+      {
+        "source": "node-6",
+        "target": "node-7",
+        "order": {}
+      }
+    ],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}
