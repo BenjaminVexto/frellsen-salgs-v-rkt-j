@@ -6,7 +6,7 @@ import { kontrollerSignal } from "./kontrol.server";
 import { bygKunderPaaVej, type KundeKonto, type LokalSaelger } from "./kunder";
 import { findSamlinger, kanIdentificeres, loesSignal, skalBekraeftes, type LoesDb, type SignalRettelse } from "./loes.server";
 import { bygOplagte } from "./oplagte";
-import { forskelligNyAdresse, periodeGraenser, signalStyrke, tidspunktTekst, tolkTidspunkt, type Signal } from "./signaler";
+import { aeldreKilde, emneKlasse, forskelligNyAdresse, periodeGraenser, signalStyrke, tidspunktTekst, tolkTidspunkt, udenKildedato, type Signal } from "./signaler";
 import { findMatch } from "./soeg-motor.server";
 import { cvrITekst, erDelAfNavn, gyldigtCvr, kildeNiveau, kunneIkkeLoeses, laesBekraeftSvar, laesCvrSvar, loesStatus, navnPasser, navneStamme, samlKilder, type MatchKandidat } from "./soegning";
 
@@ -363,6 +363,58 @@ describe("Facit: fundene fra 29.-30. december med kontrollantens svar", () => {
     expect(m.lager.get("gf")).toMatchObject({ behandling: "fjernet", planlagt: false, data: { frafald: "allerede_sket", periode: "2026-10" } });
     expect(anvendKontrol(GF(), svar({ tidspunkt_tekst: "oktober 2026", allerede_sket: "ukendt" }), { idag: I2, kildetekst: null }).frafald).toBe("allerede_sket");
     expect(anvendKontrol(GF(), svar({ arbejdsplads: "nej" }), { idag: I2, kildetekst: null }).frafald).toBe("ikke_arbejdsplads");
+  });
+
+  it("DLA Piper beholder november fra egen kilde og 150 medarbejdere, når kontrollen kun nævner færdigt byggeri i maj", () => {
+    const egen = { url: "https://denmark.dlapiper.com/nyt-domicil", dato: "2025-01-23", tidspunkt: "november 2027", tekst: "Flytter ind i Aarhus i november 2027 med ca. 150 medarbejdere" };
+    const s = sig({ id: "dla", navn: "DLA Piper", cvr: "35209352", p_nummer: "1018466496", tekst: "Bygningen står færdig i maj 2027", data: { periode: "2027-05", kilder: [
+      { url: "https://anden.dk/dla", dato: "2026-12-01", tidspunkt: "september 2027", tekst: "Flytter ind i september 2027" }, egen,
+    ] } });
+    const k = svar({ haendelse: "Får kontorer i bygningen, der står færdig i maj 2027", tidspunkt_tekst: "maj 2027", tidspunkt_gaelder: "faerdigt_byggeri", bruger_selv: "ja" });
+    const r = anvendKontrol(s, k, { idag: I2, kildetekst: null });
+    const efter = { ...s, ...r.rettelse };
+    expect(r.frafald).toBeNull();
+    expect(r.rettelse.data).toMatchObject({ periode: "2027-11", faerdigt: "2027-05", medarbejdere: 150 });
+    expect(r.rettelse.tekst).toContain("november 2027");
+    expect(r.rettelse.tekst).toContain("150 medarbejdere");
+    expect(r.rettelse.tekst).not.toContain("maj 2027");
+    expect([tidspunktTekst(efter), signalStyrke(efter, I2)]).toEqual(["november 2027", "senere"]);
+    const liste = bygOplagte({ signaler: [efter], penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: I2 });
+    expect([liste.a.length, liste.senere[0]?.forventet]).toEqual([0, "november 2027"]);
+    // Også kendt indflytning direkte på fundet og præcis dato i kilderne bevares.
+    const kendt = { ...s, tekst: egen.tekst, data: { periode: "2027-11", medarbejdere: 150 } };
+    expect(anvendKontrol(kendt, k, { idag: I2, kildetekst: null }).rettelse.data["periode"]).toBe("2027-11");
+    const dato = { ...s, data: { kilder: [{ ...egen, tidspunkt: "15. november 2027" }] } };
+    expect(anvendKontrol(dato, k, { idag: I2, kildetekst: null }).rettelse.haendelse_dato).toBe("2027-11-15");
+    // En kontrol, der selv oplyser indflytning, vinder stadig; uden anden tid bruges færdigt byggeri.
+    expect(anvendKontrol(kendt, { ...k, tidspunkt_gaelder: "indflytning" }, { idag: I2, kildetekst: null }).rettelse.data["periode"]).toBe("2027-05");
+    expect(anvendKontrol({ ...s, data: {} }, k, { idag: I2, kildetekst: null }).rettelse.data["periode"]).toBe("2027-05");
+    // Kendt antal skal også følge med, når kontrolteksten ikke nævner det og tiden ikke ændres.
+    expect(anvendKontrol(kendt, { ...k, tidspunkt_gaelder: "indflytning" }, { idag: I2, kildetekst: null }).rettelse.tekst).toContain("150 medarbejdere");
+  });
+
+  it.each([null, "2025-11-12"])("BEUMER er oplagt med sikker kontrol og juni 2027 trods kildedato %s; uden aktiv sælger lægges det til side", (kilde_dato) => {
+    const r = anvendKontrol({ ...BEUMER(), kilde_dato }, svar({ tidspunkt_tekst: "tidlig sommer 2027", tidspunkt_gaelder: "faerdigt_byggeri", bruger_selv: "ja" }), { idag: I2, kildetekst: null });
+    const s = { ...BEUMER(), ...r.rettelse };
+    expect([tidspunktTekst(s), signalStyrke(s, I2), aeldreKilde(s, I2), udenKildedato(s)]).toEqual(["juni 2027", "staerk", true, kilde_dato === null]);
+    expect(emneKlasse([s], I2)).toMatchObject({ klasse: "A", staerk: true });
+    const liste = bygOplagte({ signaler: [s], penheder: ADRESSER["12655681"]?.map((a) => ({ ...a, saelger_aktiv: false })) ?? [], regler: [], beslutninger: [], idag: I2 });
+    expect(liste.a[0]).toMatchObject({ cvr: "12655681", forventet: "juni 2027", grund: expect.stringContaining("Ældre kilde, tjek status") });
+    expect(lavAfleverPlan({ a: liste.a, kunder: [], idag: I2 })[0]).toMatchObject({ modtager: null, venter: "Distriktet Midtjylland har ingen aktiv sælger" });
+  });
+
+  it("aldersundtagelsen gælder kun sikre kontrollerede stedsfund med kendt fremtidig tid, højst 24 måneder og det valgte handlevindue", () => {
+    const s = tjekket({ ...BEUMER(), kilde_dato: "2024-12-30", data: { periode: "2027-06" } });
+    expect([signalStyrke(s, I2), signalStyrke(s, I2, 3), aeldreKilde(s, I2)]).toEqual(["staerk", "senere", true]);
+    expect(signalStyrke({ ...s, kilde_dato: "2024-12-29" }, I2)).toBe("middel");
+    expect(signalStyrke({ ...s, type: "flytning", kilde_dato: "2024-12-29" }, I2)).toBe("intet");
+    expect(signalStyrke({ ...s, data: { periode: "2027-06" }, kilde_dato: null }, I2)).toBe("middel");
+    expect(signalStyrke({ ...s, data: { ...s.data, kontrol: { at: I2, sikker: false } }, kilde_dato: null }, I2)).toBe("middel");
+    expect(signalStyrke({ ...s, data: { kontrol: { at: I2, sikker: true } } }, I2)).toBe("intet");
+    expect(signalStyrke({ ...s, data: { ...s.data, periode: "2026-10" } }, I2)).toBe("intet");
+    expect(signalStyrke({ ...s, vurdering: "stoej" }, I2)).toBe("intet");
+    expect(aeldreKilde({ ...s, kilde_dato: "2025-12-30" }, I2)).toBe(false);
+    expect(signalStyrke({ ...s, type: "flytning", kilde_dato: null }, I2)).toBe("staerk");
   });
 
   it("EG: februar 2027, opgave til KAM Anders Mohr og besked til sælgeren i Nordhavns distrikt", async () => {

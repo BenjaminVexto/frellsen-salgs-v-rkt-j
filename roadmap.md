@@ -1,3 +1,7 @@
+## Aktuelt: To SalesBot-regler
+- [x] Bevar kendt indflytning og medarbejdertal ved kontrol af færdigt byggeri.
+- [x] Tillad stærke kontrollerede stedsfund med kendt tidspunkt og højst 24 måneder gammel/udateret kilde; 108 berørte test bestået og typekontrol OK. Ingen publicering, dataskrivning, Claude-kald eller browsertest.
+
 ## Aktuelt: SalesBot – kontrollant, rigtige modtagere, "Nyt til dig", "Det ved vi" og Overblik
 - [x] Agent 1C (kontrollant) som første trin i afleveringen, nattens prisgrænse 0,60 USD, tidspunkter i koden, afkortede navne og navnestamme, modtagere (sælger/KAM + lokal besked), reklamebeskyttede med tekst.
 - [x] Overblik (kun til at se, uden tal i menuen), "Nyt til dig" på forsiden og i klokken, "Det ved vi" på kunde- og emnekortet; én migration.

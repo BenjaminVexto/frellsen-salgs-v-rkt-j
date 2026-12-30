@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { soegevaerktoej } from "./prompt";
-import { periodeGraenser, signalStyrke, STED_TYPER, tolkTidspunkt, type Signal } from "./signaler";
-import { adresseDele, BY_SPAERREDE, datoISiden, firmaKerne } from "./soegning";
+import { periodeGraenser, signalPeriode, signalStyrke, STED_TYPER, tidspunktTekst, tolkTidspunkt, type Signal } from "./signaler";
+import { adresseDele, BY_SPAERREDE, datoISiden, firmaKerne, kildeNiveau, type AndenKilde } from "./soegning";
 import { domaene, felt } from "./typer";
 
 /**
@@ -157,6 +157,20 @@ export function htmlTilTekst(html: string, max = KONTROL_TEGN): string | null {
 export type KontrolRettelse = {
   navn: string | null; tekst: string; haendelse_dato: string | null; planlagt: boolean | null; kilde_dato: string | null; data: Record<string, unknown>;
 };
+const fundKilder = (s: Signal): AndenKilde[] => (Array.isArray(s.data?.["kilder"]) ? s.data["kilder"] : []).filter((k: unknown) => k && typeof k === "object");
+/** Kendt indflytning: egen kilde først, derefter nyeste på samme niveau. */
+function kendtIndflytning(s: Signal, idag: string) {
+  const andre = fundKilder(s).map((k) => {
+    const tid = typeof k.tidspunkt === "string" ? k.tidspunkt : null;
+    const tolket = tid && periodeGraenser(tid) ? { periode: tid } : tolkTidspunkt(tid, k.dato ?? idag);
+    return { kilde_url: k.url, kilde_dato: k.dato, tekst: k.tekst ?? "", haendelse_dato: tolket && "dato" in tolket ? tolket.dato : null, data: { periode: tolket && "periode" in tolket ? tolket.periode : null } };
+  });
+  return [s, ...andre].filter((x) => {
+    const t = x.tekst.toLowerCase();
+    const kunByggeri = /færdig|aflever|byggestart|byggeriet starter/.test(t) && !/flytter|indflyt|rykker ind|tager\b.{0,40}\bi brug/.test(t);
+    return !kunByggeri && (!!x.haendelse_dato || !!signalPeriode(x));
+  }).sort((a, b) => kildeNiveau(a, s.navn) - kildeNiveau(b, s.navn) || (b.kilde_dato ?? "").localeCompare(a.kilde_dato ?? ""))[0] ?? null;
+}
 /**
  * Lægger kontrollantens svar på fundet. Tidspunktet oversættes i koden (tolkTidspunkt); byggestart er ikke indflytning,
  * og færdigt byggeri tæller kun som indflytning, når virksomheden selv skal bruge bygningen. Artiklens dato bruges kun,
@@ -186,7 +200,13 @@ export function anvendKontrol(s: Signal, k: KontrolSvar, o: { idag: string; kild
   let periode = dato ? null : ((tolket && "periode" in tolket ? tolket.periode : null) ?? k.periode);
   let haendelseDato = s.haendelse_dato;
   const oplyst = !!dato || !!periode;
-  if (k.tidspunkt_gaelder === "byggestart" || (k.tidspunkt_gaelder === "faerdigt_byggeri" && k.bruger_selv !== "ja")) {
+  const indflytning = k.tidspunkt_gaelder === "faerdigt_byggeri" ? kendtIndflytning(s, o.idag) : null;
+  if (k.tidspunkt_gaelder === "faerdigt_byggeri" && oplyst) d["faerdigt"] = dato ?? periode;
+  if (indflytning) {
+    haendelseDato = indflytning.haendelse_dato;
+    periode = signalPeriode(indflytning);
+    if (periode) d["periode"] = periode; else delete d["periode"];
+  } else if (k.tidspunkt_gaelder === "byggestart" || (k.tidspunkt_gaelder === "faerdigt_byggeri" && k.bruger_selv !== "ja")) {
     // Ikke en indflytning: tidspunktet for indflytningen er ukendt.
     if (oplyst) d[k.tidspunkt_gaelder === "byggestart" ? "byggestart" : "faerdigt"] = dato ?? periode;
     dato = null; periode = null; haendelseDato = null; delete d["periode"];
@@ -199,8 +219,17 @@ export function anvendKontrol(s: Signal, k: KontrolSvar, o: { idag: string; kild
   const frafald = k.arbejdsplads === "nej" ? "ikke_arbejdsplads" : k.allerede_sket === "ja" || passeret ? "allerede_sket" : null;
   const foer = s.navn && navn && firmaKerne(s.navn) !== firmaKerne(navn) ? { navn_foer: s.navn } : {};
   d["kontrol"] = { at: o.idag, sikker: k.sikker, begrundelse: k.begrundelse, ...foer } satisfies KontrolMaerke;
+  let tekst = (indflytning?.tekst || k.haendelse || s.tekst).replace(/[.\s]+$/, "");
+  if (indflytning && !tolkTidspunkt(tekst, kildeDato ?? o.idag)) tekst += `; indflytning ${tidspunktTekst(indflytning)}`;
+  // Kontrollen må ikke slette medarbejdertal fra andre kilder, blot fordi denne artikel ikke nævner dem.
+  const kendtAntal = [s.tekst, ...fundKilder(s).map((x) => x.tekst ?? "")].map((t) => /\b(\d[\d.]*)\s+(?:medarbejdere|ansatte)\b/i.exec(t)?.[1]).find(Boolean);
+  const medarbejdere = k.medarbejdere ?? (typeof d["medarbejdere"] === "number" ? d["medarbejdere"] : kendtAntal ? Number(kendtAntal.replace(/\./g, "")) : null);
+  if (medarbejdere) {
+    d["medarbejdere"] = medarbejdere;
+    if (!/\b\d[\d.]*\s+(?:medarbejdere|ansatte)\b/i.test(tekst)) tekst += `; ${medarbejdere} medarbejdere`;
+  }
   return {
-    rettelse: { navn, tekst: (k.haendelse ?? s.tekst).replace(/[.\s]+$/, ""), haendelse_dato: haendelseDato, planlagt: k.allerede_sket === "ja" || passeret ? false : k.allerede_sket === "nej" ? true : s.planlagt, kilde_dato: kildeDato, data: d },
+    rettelse: { navn, tekst, haendelse_dato: haendelseDato, planlagt: k.allerede_sket === "ja" || passeret ? false : k.allerede_sket === "nej" ? true : s.planlagt, kilde_dato: kildeDato, data: d },
     frafald,
   };
 }

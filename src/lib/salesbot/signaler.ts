@@ -64,7 +64,7 @@ export function erVaekst(fra: number | null | undefined, til: number | null | un
 
 export const signalGruppe = (type: string): string => (STED_TYPER.includes(type) ? "sted" : type);
 
-/** Kilden har ingen dato ("dato ukendt"): signalet kan højst tælle som middel, og emnet kan højst blive B. */
+/** Kilden har ingen dato; styrkeloftet gælder ikke sikre, kontrollerede stedsfund med kendt fremtidigt tidspunkt. */
 export const udenKildedato = (s: Pick<Signal, "kilde_dato">): boolean => !s.kilde_dato;
 
 /**
@@ -224,11 +224,21 @@ export function tjekPlan(s: MedTid, idag: string, mdr = HANDL_MAANEDER): boolean
 }
 export const TJEK_PLAN_TEKST = "Tjek, at planen stadig holder";
 
+type KildeTid = Pick<Signal, "type" | "kilde_dato" | "haendelse_dato" | "data"> & Partial<Pick<Signal, "oprettet_at" | "tekst">>;
+/** Kontrollen ophæver kun aldersloftet ved kendt fremtidigt tidspunkt og højst 24 måneder gammel/udateret kilde. */
+const sikkerFremtid = (s: KildeTid, idag: string): boolean => {
+  const kontrol = s.data?.["kontrol"] as { at?: unknown; sikker?: unknown } | null | undefined;
+  const slut = oplystDato(s);
+  return typeof kontrol?.at === "string" && kontrol.sikker === true && STED_TYPER.includes(s.type) && !!slut && slut > idag && (!s.kilde_dato || s.kilde_dato >= maanederFoer(idag, 24));
+};
+
 /**
  * "Ældre kilde, tjek status": kilden er ældre end grænsen, men byggeriet oplyses færdigt i fremtiden (dato eller
- * periode fra kilden – aldrig blot "planlagt"). Fundet kasseres ikke, men tæller højst som middel og kan aldrig give A.
+ * periode fra kilden – aldrig blot "planlagt"). Sikre, kontrollerede stedsfund med kendt tidspunkt får også mærket ved
+ * udateret kilde, men mærket begrænser ikke deres styrke, når kilden er højst 24 måneder gammel.
  */
-export function aeldreKilde(s: Pick<Signal, "type" | "kilde_dato" | "haendelse_dato" | "data"> & Partial<Pick<Signal, "oprettet_at" | "tekst">>, idag: string): boolean {
+export function aeldreKilde(s: KildeTid, idag: string): boolean {
+  if (sikkerFremtid(s, idag)) return !s.kilde_dato || s.kilde_dato < maanederFoer(idag, 12);
   const d = oplystDato(s);
   const fra = s.oprettet_at ? alderFra({ ...s, oprettet_at: s.oprettet_at }, idag) : idag;
   return BYGGERI.includes(s.type) && !!s.kilde_dato && s.kilde_dato < maanederFoer(fra, 12) && !!d && d > idag;
@@ -264,6 +274,10 @@ export function forskelligNyAdresse(a: Record<string, unknown> | null | undefine
 export function signalStyrke(s: Signal, idag: string, mdr = HANDL_MAANEDER): Styrke {
   if (s.vurdering === "stoej") return "intet";
   const sted = STED_TYPER.includes(s.type);
+  if (sikkerFremtid(s, idag)) {
+    const start = oplystStart(s);
+    return start && start > maanederEfter(idag, mdr) ? "senere" : "staerk";
+  }
   if (aeldreKilde(s, idag)) return "middel";
   // En dato (eller en periode fra kilden) afgør det altid; uden den tæller kun det, der tydeligt er planlagt.
   const d = oplystDato(s);
