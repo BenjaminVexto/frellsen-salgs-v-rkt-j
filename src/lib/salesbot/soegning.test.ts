@@ -827,7 +827,7 @@ describe("agent 1B: landsdækkende søgning først", () => {
     expect(m.t.rotation).toEqual([{ kildegruppe_id: "g1", emne_id: "l1" }]);
     const f = m.t.resultat?.fund as { navn: string; udfald: string; klasse: string | null; tidspunkt: string | null }[];
     expect(f.map((x) => [x.navn, x.udfald, x.klasse])).toEqual([["EG A/S", "kunde", null], ["Bruun & Hjejle", "nyt", "A"], ["Det Faglige Hus", "nyt", "senere"], ["NRGi", "nyt", "senere"]]);
-    expect(f.map((x) => x.tidspunkt)).toEqual(["februar 2027", "1. halvår 2027", "4. kvartal 2027", "4. kvartal 2027"]);
+    expect(f.map((x) => x.tidspunkt)).toEqual(["februar 2027", "1. halvår 2027", "slutningen af 2027", "slutningen af 2027"]);
     // Distriktet findes ud fra den nye adresse (Nordhavn), ellers den nuværende.
     expect(m.t.gemt[0]).toMatchObject({ cvr: "20000001", data: { kunde: true, distrikt_navn: "Storkøbenhavn" } });
     expect(m.t.gemt[1]?.data).toMatchObject({ distrikt_id: "d9" });
@@ -850,12 +850,12 @@ describe("agent 1B: landsdækkende søgning først", () => {
     expect(signalStyrke(s, sept)).toBe("senere");
     const tidlig = bygOplagte({ signaler: [s], penheder: FIRE_ADR["20000003"] ?? [], regler: [], beslutninger: [], idag: sept });
     expect([tidlig.a.length, tidlig.b.length, tidlig.senere.length]).toEqual([0, 0, 1]);
-    expect(tidlig.senere[0]).toMatchObject({ klasse: "senere", forventet: "4. kvartal 2027" });
-    // 1. januar 2027 er der 9 måneder til: emnet flytter til Oplagte med mærket. Grænsen er en indstilling.
-    expect(signalStyrke(s, "2026-12-30")).toBe("senere");
-    expect(signalStyrke(s, "2027-01-01")).toBe("staerk");
-    expect(signalStyrke(s, "2026-10-01", 12)).toBe("staerk");
-    const senere = bygOplagte({ signaler: [s], penheder: FIRE_ADR["20000003"] ?? [], regler: [], beslutninger: [], idag: "2027-01-01" });
+    expect(tidlig.senere[0]).toMatchObject({ klasse: "senere", forventet: "slutningen af 2027" });
+    // Slutningen af 2027 er december: 1. marts 2027 er der 9 måneder til, og emnet flytter til Oplagte med mærket. Grænsen er en indstilling.
+    expect(signalStyrke(s, "2027-02-28")).toBe("senere");
+    expect(signalStyrke(s, "2027-03-01")).toBe("staerk");
+    expect(signalStyrke(s, "2026-12-01", 12)).toBe("staerk");
+    const senere = bygOplagte({ signaler: [s], penheder: FIRE_ADR["20000003"] ?? [], regler: [], beslutninger: [], idag: "2027-03-01" });
     expect(senere.a[0]?.maerker).toContain("Tjek, at planen stadig holder");
     // Det kasseres ikke, fordi kilden i mellemtiden bliver ældre: alderen måles fra den dag, fundet blev gjort.
     // Kun et årstal regnes som 1. juli det år.
@@ -864,8 +864,8 @@ describe("agent 1B: landsdækkende søgning først", () => {
     expect(signalStyrke(langt, "2028-10-01")).toBe("staerk");
     expect(tjekPlan(langt, "2028-10-01")).toBe(true);
     expect(signalStyrke(langt, "2030-01-02")).toBe("intet"); // perioden er passeret
-    // Siger sætningen fra kilden hvilken del af året, bruges den: "i slutningen af 2027" er 4. kvartal.
-    expect(forfinPeriode("2027", s.tekst)).toBe("2027-K4");
+    // Siger sætningen fra kilden hvilken del af året, bruges den: "i slutningen af 2027" er slutningen af året (december).
+    expect(forfinPeriode("2027", s.tekst)).toBe("2027-ULTIMO");
     expect(forfinPeriode("2027", "Flytter ind i foråret 2027")).toBe("2027-K2");
     expect(forfinPeriode("2027", "Flytter ind medio 2027")).toBe("2027-MEDIO");
     expect(forfinPeriode("2027", "Flytter ind primo 2027")).toBe("2027-K1");

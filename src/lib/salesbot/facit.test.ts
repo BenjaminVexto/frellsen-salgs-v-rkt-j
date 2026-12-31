@@ -5,8 +5,9 @@ import { anvendKontrol, erKontrolleret, htmlTilTekst, kontrolRaekkefoelge, kontr
 import { kontrollerSignal } from "./kontrol.server";
 import { bygKunderPaaVej, type KundeKonto, type LokalSaelger } from "./kunder";
 import { findSamlinger, kanIdentificeres, loesSignal, skalBekraeftes, type LoesDb, type SignalRettelse } from "./loes.server";
+import { tidspunktStart } from "./godkend-visning";
 import { bygOplagte } from "./oplagte";
-import { aeldreKilde, emneKlasse, forskelligNyAdresse, periodeGraenser, signalStyrke, tidspunktTekst, tolkTidspunkt, udenKildedato, type Signal } from "./signaler";
+import { aeldreKilde, emneKlasse, forfinPeriode, forskelligNyAdresse, periodeGraenser, samlEmner, signalStyrke, tidspunktTekst, tolkTidspunkt, udenKildedato, type Signal } from "./signaler";
 import { findMatch } from "./soeg-motor.server";
 import { cvrITekst, erDelAfNavn, gyldigtCvr, kildeNiveau, kunneIkkeLoeses, laesBekraeftSvar, laesCvrSvar, loesStatus, navnPasser, navneStamme, samlKilder, type MatchKandidat } from "./soegning";
 
@@ -176,11 +177,11 @@ describe("Facit: de gemte fund fra 29/12 kl. 19.58", () => {
     expect(m.lager.get("dla")).toMatchObject({ kilde_dato: "2026-04-24", data: { periode: "2027-11" } });
     expect([...m.lager.values()].filter((s) => kunneIkkeLoeses(s.data))).toEqual([]);
     const styrke = (id: string) => signalStyrke(m.lager.get(id) as Signal, IDAG);
-    expect(styrke("dfh")).toBe("senere"); // udgangen af 2027 = 4. kvartal
-    expect(tidspunktTekst(m.lager.get("dfh") as Signal)).toBe("4. kvartal 2027");
+    expect(styrke("dfh")).toBe("senere"); // udgangen af 2027 = slutningen af året (december)
+    expect(tidspunktTekst(m.lager.get("dfh") as Signal)).toBe("slutningen af 2027");
     expect(styrke("ls")).toBe("middel"); // byggestart er ikke indflytning: tidspunktet er ukendt
     const liste = bygOplagte({ signaler: [...m.lager.values()], penheder: Object.values(ADRESSER).flat(), regler: [], beslutninger: [], idag: IDAG });
-    expect(liste.senere.map((e) => [e.navn, e.forventet])).toEqual([["Det Faglige Hus - A-kasse", "4. kvartal 2027"], ["DLA Piper Denmark Advokatpartnerselskab", "november 2027"], ["NRGi", "4. kvartal 2027"]]);
+    expect(liste.senere.map((e) => [e.navn, e.forventet])).toEqual([["Det Faglige Hus - A-kasse", "slutningen af 2027"], ["DLA Piper Denmark Advokatpartnerselskab", "november 2027"], ["NRGi", "slutningen af 2027"]]);
     expect(styrke("dla")).toBe("senere"); // november 2027 er mere end 9 måneder ude: Hold øje, også med CVR-nummeret fundet
     expect(liste.b.map((e) => e.navn)).toEqual(["LÅN & SPAR BANK A/S", "Team Danmark"]); // Hold øje: tidspunkt ukendt / ældre kilde
     expect(liste.a.map((e) => e.navn)).toEqual(["Bruun & Hjejle Advokatpartnerselskab"]);
@@ -260,8 +261,9 @@ describe("Facit: de gemte fund fra 29/12 kl. 19.58", () => {
   it("en gammel plan, der nu er tæt på, bekræftes med én søgning – og svaret bruges kun med et link fra søgeresultaterne", () => {
     const s: Signal = { ...(GEMTE()[6] as Signal), oprettet_at: "2026-06-01T04:00:00Z", kilde_dato: "2026-05-21" };
     expect(skalBekraeftes([s], "2026-12-29", 9)).toEqual([]); // stadig mere end 9 måneder til
-    expect(skalBekraeftes([s], "2027-02-01", 9).map((x) => x.id)).toEqual(["nrgi"]);
-    expect(skalBekraeftes([{ ...s, data: { ...s.data, plan_tjekket: "2027-01-15" } }], "2027-02-01", 9)).toEqual([]);
+    expect(skalBekraeftes([s], "2027-02-01", 9)).toEqual([]); // udgangen af 2027 er december: stadig over 9 måneder til
+    expect(skalBekraeftes([s], "2027-03-01", 9).map((x) => x.id)).toEqual(["nrgi"]);
+    expect(skalBekraeftes([{ ...s, data: { ...s.data, plan_tjekket: "2027-01-15" } }], "2027-03-01", 9)).toEqual([]);
     const resultat = [{ type: "web_search_tool_result", content: [{ type: "web_search_result", url: "https://nrgi.dk/nyt", page_age: "January 20, 2027" }] }];
     expect(laesBekraeftSvar({ status: "holder", kilde_url: "https://nrgi.dk/nyt" }, resultat, "2027-02-01")).toMatchObject({ status: "holder", kilde_dato: "2027-01-20" });
     expect(laesBekraeftSvar({ status: "holder", kilde_url: "https://opdigtet.dk/x" }, resultat, "2027-02-01").status).toBe("ukendt");
@@ -293,8 +295,8 @@ describe("Facit: fundene fra 29.-30. december med kontrollantens svar", () => {
 
   it("tidspunkter oversættes i koden: årstider, højtider og løse udtryk – regnet fra artiklens dato", () => {
     const p = (t: string, basis = "2026-12-19") => { const r = tolkTidspunkt(t, basis); return r && ("periode" in r ? r.periode : r.dato); };
-    expect([p("tidlig sommer 2027"), p("begyndelsen af sommeren 2027"), p("sommeren 2027"), p("omkring jul 2027"), p("ultimo 2027")]).toEqual(["2027-06", "2027-06", "2027-SOMMER", "2027-12", "2027-K4"]);
-    expect([p("til jul næste år"), p("sidst på året", "2026-06-01"), p("årsskiftet 2027/28"), p("primo 2027"), p("medio 2027")]).toEqual(["2027-12", "2026-K4", "2027-12", "2027-K1", "2027-MEDIO"]);
+    expect([p("tidlig sommer 2027"), p("begyndelsen af sommeren 2027"), p("sommeren 2027"), p("omkring jul 2027"), p("ultimo 2027")]).toEqual(["2027-06", "2027-06", "2027-SOMMER", "2027-12", "2027-ULTIMO"]);
+    expect([p("til jul næste år"), p("sidst på året", "2026-06-01"), p("årsskiftet 2027/28"), p("primo 2027"), p("medio 2027")]).toEqual(["2027-12", "2026-ULTIMO", "2027-12", "2027-K1", "2027-MEDIO"]);
     expect([p("foråret 2027"), p("efteråret 2027"), p("tidligt forår 2027"), p("vinteren 2027/28"), p("ultimo marts 2027"), p("primo maj 2027")]).toEqual(["2027-K2", "2027-K4", "2027-03", "2027-VINTER", "2027-03", "2027-05"]);
     expect([p("januar 2028"), p("første halvår af 2027"), p("3. kvartal 2027"), p("i løbet af 2027"), p("1. marts 2027"), p("til maj", "2026-12-19"), p("snart")]).toEqual(["2028-01", "2027-H1", "2027-K3", "2027", "2027-03-01", "2027-05", null]);
     expect([periodeGraenser("2027-SOMMER"), periodeGraenser("2027-VINTER")]).toEqual([{ start: "2027-06-01", slut: "2027-08-31" }, { start: "2027-12-01", slut: "2028-02-29" }]);
@@ -391,6 +393,47 @@ describe("Facit: fundene fra 29.-30. december med kontrollantens svar", () => {
     expect(anvendKontrol({ ...s, data: {} }, k, { idag: I2, kildetekst: null }).rettelse.data["periode"]).toBe("2027-05");
     // Kendt antal skal også følge med, når kontrolteksten ikke nævner det og tiden ikke ændres.
     expect(anvendKontrol(kendt, { ...k, tidspunkt_gaelder: "indflytning" }, { idag: I2, kildetekst: null }).rettelse.tekst).toContain("150 medarbejdere");
+  });
+
+  it("et fund, der er fjernet som allerede sket, afleveres aldrig – et andet gyldigt fund bærer emnet alene", () => {
+    // Sikkert kontrolleret med en periode i fremtiden, men fjernet af kontrollen (som STS Biler 31/12).
+    const r = anvendKontrol(BEUMER(), svar({ tidspunkt_tekst: "tidlig sommer 2027", tidspunkt_gaelder: "faerdigt_byggeri", bruger_selv: "ja" }), { idag: I2, kildetekst: null });
+    const god = { ...BEUMER(), ...r.rettelse };
+    const penheder = ADRESSER["12655681"] ?? [];
+    const plan = (signaler: Signal[]) => lavAfleverPlan({ a: bygOplagte({ signaler, penheder, regler: [], beslutninger: [], idag: I2 }).a, kunder: [], idag: I2 });
+    expect(plan([god])).toHaveLength(1);
+    const fjernet: Signal = { ...god, behandling: "fjernet", data: { ...god.data, frafald: "allerede_sket" } };
+    expect(signalStyrke(fjernet, I2)).toBe("staerk"); // styrken alene stopper det ikke – reglen gør
+    expect(plan([fjernet])).toEqual([]);
+    expect(plan([{ ...god, behandling: "fjernet" }])).toEqual([]);
+    expect(plan([{ ...god, data: { ...god.data, frafald: "dublet" } }])).toEqual([]);
+    expect(samlEmner([fjernet], I2)).toEqual([]);
+    // Samme virksomhed har også et gyldigt fund: emnet står på det alene.
+    const andet = { ...god, id: "beumer2" };
+    const p = plan([fjernet, andet]);
+    expect(p).toHaveLength(1);
+    expect(p[0]?.signal_ids).toEqual(["beumer2"]);
+  });
+
+  it("slutningen af året er december, ikke 1. oktober: afleveres fra 1. marts – 4. kvartal er uændret", () => {
+    expect(periodeGraenser("2027-ULTIMO")).toEqual({ start: "2027-12-01", slut: "2027-12-31" });
+    const p = (t: string, basis = "2026-12-19") => { const x = tolkTidspunkt(t, basis); return x && ("periode" in x ? x.periode : x.dato); };
+    expect([p("slutningen af 2027"), p("ultimo 2027"), p("udgangen af 2027"), p("inden udgangen af 2027"), p("sidst på året", "2027-02-01")]).toEqual(["2027-ULTIMO", "2027-ULTIMO", "2027-ULTIMO", "2027-ULTIMO", "2027-ULTIMO"]);
+    expect([p("4. kvartal 2027"), p("efteråret 2027"), p("årsskiftet 2027/28"), p("sent i 2027")]).toEqual(["2027-K4", "2027-K4", "2027-12", "2027-K4"]);
+    // Gemte fund med 4. kvartal, hvor sætningen selv siger slutningen/ultimo/udgangen af netop det år, regnes som december.
+    expect([forfinPeriode("2027-K4", "Forventet indflytning i slutningen af 2027"), forfinPeriode("2027-K4", "Færdig ved udgangen af 2027"), forfinPeriode("2027-K4", "Flytter ind ultimo 2027")]).toEqual(["2027-ULTIMO", "2027-ULTIMO", "2027-ULTIMO"]);
+    expect([forfinPeriode("2027-K4", "Flytter ind i 4. kvartal 2027"), forfinPeriode("2027-K4", "Aftalen blev indgået i slutningen af 2026; indflytning i efteråret 2027"), forfinPeriode("2027-K3", "i slutningen af 2027")]).toEqual(["2027-K4", "2027-K4", "2027-K3"]);
+    const s = (tekst: string, periode: string) => sig({ id: "p", navn: "Persolit", cvr: "55708118", type: "flytning", tekst, data: { periode } });
+    const slut = s("Flytter hovedkontoret fra Munkebo til Langeskov med forventet indflytning i slutningen af 2027", "2027-K4");
+    expect([tidspunktTekst(slut), tidspunktStart(tidspunktTekst(slut))]).toEqual(["slutningen af 2027", "2027-12-01"]);
+    expect([signalStyrke(slut, "2026-12-31"), signalStyrke(slut, "2027-02-28"), signalStyrke(slut, "2027-03-01")]).toEqual(["senere", "senere", "staerk"]);
+    const k4 = s("Flytter hovedkontoret til Langeskov i 4. kvartal 2027", "2027-K4");
+    expect([tidspunktTekst(k4), signalStyrke(k4, "2026-12-30"), signalStyrke(k4, "2027-01-01")]).toEqual(["4. kvartal 2027", "senere", "staerk"]);
+    // Et emne, der allerede er afleveret, kommer ikke igen, når grænsen nås i marts.
+    const penheder = [{ ...(ADRESSER["37975192"]?.[0] as Kandidat), p: "1000000055", cvr: "55708118", navn: "Persolit Entreprenørfirma", ansatte: 60 }];
+    const liste = (beslutninger: Parameters<typeof bygOplagte>[0]["beslutninger"]) => bygOplagte({ signaler: [slut], penheder, regler: [], beslutninger, idag: "2027-03-01" });
+    expect(liste([]).a).toHaveLength(1);
+    expect(liste([{ p: "1000000055", cvr: "55708118", status: "godkendt", aarsag: null, at: "2026-12-31T06:02:00Z" }]).a).toEqual([]);
   });
 
   it.each([null, "2025-11-12"])("BEUMER er oplagt med sikker kontrol og juni 2027 trods kildedato %s; uden aktiv sælger lægges det til side", (kilde_dato) => {

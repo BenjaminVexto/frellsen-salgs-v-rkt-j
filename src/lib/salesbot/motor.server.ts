@@ -1,5 +1,5 @@
 import { beregnPris, forbrugFraUsage, laegSammen, overPrisgraense, reservation, TOMT_FORBRUG, type Forbrug, type Modelpris } from "./pris";
-import { bygBruger, bygEmneData, bygRunde1Vaerktoejer, bygRunde2Vaerktoejer, bygRundeBruger, bygSoegeData, bygSystem, bygVaerktoejer } from "./prompt";
+import { bygEmneData, bygOplaegBruger, erReklameEmne, bygRunde1Vaerktoejer, bygRunde2Vaerktoejer, bygRundeBruger, bygSoegeData, bygSystem, bygVaerktoejer } from "./prompt";
 import { erGodKontakt, justerSikkerhed, runde1Graense, runde2Graense, TOM_KONTAKT, vaelgKontakt } from "./runder";
 import { erEmneAgent, formatOplaeg, kontaktSvarSchema, oplaegSvarSchema, sideSvarSchema, type Agent, type KontaktSvar, type Profil, type SideSvar } from "./typer";
 
@@ -293,6 +293,7 @@ export async function koerJob(jobId: string, deps: MotorDeps): Promise<JobResult
         hjemmeside_bekraeftet: bekraeftet,
         hjemmeside_bekraeftet_af: side?.bekraeftet_af ?? null,
         hjemmeside_begrundelse: side?.begrundelse ?? null,
+        hovednummer: side?.hovednummer ?? null,
         links: side?.links ?? [],
         runder,
         bemaerkning,
@@ -306,7 +307,7 @@ export async function koerJob(jobId: string, deps: MotorDeps): Promise<JobResult
       return ud("faerdig", undefined, naeste);
     }
 
-    const aflevering = await spoerg(bygBruger(bygEmneData({ virksomhed: k.virksomhed, emne: k.emne, kontakter: k.kontakter })), bygVaerktoejer(agent), { soegninger: agent.max_soegninger, hentninger: agent.max_hentninger });
+    const aflevering = await spoerg(bygOplaegBruger(bygEmneData({ virksomhed: k.virksomhed, emne: k.emne, kontakter: k.kontakter }), erReklameEmne(k.emne)), bygVaerktoejer(agent), { soegninger: agent.max_soegninger, hentninger: agent.max_hentninger });
     const r = oplaegSvarSchema.safeParse(aflevering);
     if (!r.success) throw new JobFejl("Ugyldigt svar fra agenten", false);
     const gemt = await db.gemOplaeg(job.id, formatOplaeg(r.data), { grundlag: r.data.grundlag });

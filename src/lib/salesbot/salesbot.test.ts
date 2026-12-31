@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { beregnPris, forbrugFraUsage, reservation, type Forbrug, type Modelpris } from "./pris";
-import { bygBruger, bygEmneData, bygSoegeData, bygSystem, bygVaerktoejer } from "./prompt";
+import { bygBruger, bygEmneData, bygRunde1Vaerktoejer, bygSoegeData, bygSystem, bygVaerktoejer, REKLAME_OPGAVE, RUNDE1_OPGAVE } from "./prompt";
 import { erFastlaast, FASTLAAST_TEKST, startMedFrist } from "./koe";
 import { justerSikkerhed, runde1Graense, runde2Graense, vaelgKontakt } from "./runder";
 import { API_URL, koerJob, type Job, type Kontekst, type MotorDb } from "./motor.server";
-import { domaene, formatOplaeg, INDGANG_TEKST, kontaktSvarSchema, muligeDomaener, resultatDetaljer, resultatTekst, sideSvarSchema, sikkerUrl, type Agent, type Profil } from "./typer";
+import { danskNummer, domaene, formatOplaeg, INDGANG_TEKST, kontaktSvarSchema, muligeDomaener, resultatDetaljer, resultatTekst, sideSvarSchema, sikkerUrl, type Agent, type Profil } from "./typer";
 
 /** Alle test bruger mocks. Der kaldes aldrig et rigtigt API. */
 
@@ -273,6 +273,43 @@ describe("motoren", () => {
     expect(k.kald[0]!.body.tool_choice).toEqual({ type: "tool", name: "aflever_oplaeg" });
     expect((k.kald[0]!.init.headers as Record<string, string>)["anthropic-beta"]).toBeUndefined();
     expect(db.gemOplaeg).toHaveBeenCalledWith("job-1", "ÅBNING\nJeg kan se, at I er flyttet.\n\nSPØRG OM\n1. Hvem står for kaffen?\n2. Hvad har I i dag?\n\nMAIL (sendes først efter samtykke)\nHej [navn]\n\nTak for snakken.", { grundlag: "staerkt" });
+  });
+
+  it("agent 3: et reklamebeskyttet emne får besked om at åbne gennem netværket – andre emner er uændrede", async () => {
+    const reklame = mockDb({ agent: AGENT3, emne: { anledning: "Flytter til Langeskov i slutningen af 2027. Reklamebeskyttet: brug netværket, ikke kold opringning.", anledning_url: null, anledning_dato: null } });
+    const k = koer(reklame.db, [aflever("aflever_oplaeg", OPLAEG)]);
+    await k.resultat;
+    const bruger = k.kald[0]!.body.messages[0].content as string;
+    expect(bruger.startsWith(REKLAME_OPGAVE)).toBe(true);
+    expect(bruger).toMatch(/netværket eller en fælles kontakt/);
+    expect(bruger).toMatch(/Skriv ikke, at sælgeren ringer eller har ringet/);
+    expect(JSON.parse(bruger.split("<emne>\n")[1]!.split("\n</emne>")[0]!).reklamebeskyttet).toBe(true);
+    expect(k.kald[0]!.body.system).toBe(bygSystem(AGENT3, PROFIL));
+    // Andre emner: præcis den samme besked som før.
+    const andet = mockDb({ agent: AGENT3, emne: { anledning: "Flytter til Langeskov", anledning_url: null, anledning_dato: null } });
+    const k2 = koer(andet.db, [aflever("aflever_oplaeg", OPLAEG)]);
+    await k2.resultat;
+    expect(k2.kald[0]!.body.messages[0].content).toBe(bygBruger(bygEmneData({ virksomhed: VIRKSOMHED, emne: { anledning: "Flytter til Langeskov" }, kontakter: [{ name: "Jens Direktør", title: "Direktør", is_primary: true }] })));
+    expect(k2.kald[0]!.body.messages[0].content).not.toContain("reklamebeskyttet");
+  });
+
+  it("agent 2: hovednummeret afleveres kun som et gyldigt dansk nummer på 8 cifre – og en prøve skriver kun i loggen", async () => {
+    expect([danskNummer("+45 75 12 34 56"), danskNummer("0045 75123456"), danskNummer("75 12 34 56"), danskNummer("75.12.34.56"), danskNummer(75123456)]).toEqual(["75123456", "75123456", "75123456", "75123456", "75123456"]);
+    expect([danskNummer("7512 345"), danskNummer("+46 75123456"), danskNummer("12345678"), danskNummer("751234567"), danskNummer("ukendt"), danskNummer(null)]).toEqual([null, null, null, null, null, null]);
+    expect(sideSvarSchema.parse({ bekraeftet_af: "adresse", hovednummer: "+45 75 12 34 56" }).hovednummer).toBe("75123456");
+    expect(sideSvarSchema.parse({ bekraeftet_af: "adresse" }).hovednummer).toBeNull();
+    expect(RUNDE1_OPGAVE).toMatch(/hovednummer.*kun når det står i det, du har læst.*Gæt aldrig/);
+    expect((bygRunde1Vaerktoejer({ soegninger: 2, hentninger: 0 }).tools.at(-1) as any).input_schema.properties.hovednummer).toBeTruthy();
+    const { db } = mockDb();
+    await koer(db, [side(KONTAKT, { hovednummer: "+45 75 12 34 56" })]).resultat;
+    expect(db.gemKontakt).toHaveBeenCalledWith("job-1", expect.objectContaining({ hovednummer: "75123456", hjemmeside_bekraeftet: true }));
+    const gaet = mockDb();
+    await koer(gaet.db, [side(KONTAKT, { hovednummer: "se hjemmesiden" })]).resultat;
+    expect(gaet.db.gemKontakt).toHaveBeenCalledWith("job-1", expect.objectContaining({ hovednummer: null }));
+    const proeve = mockDb({ proeve: true });
+    await koer(proeve.db, [side(KONTAKT, { hovednummer: "75123456" })]).resultat;
+    expect(proeve.db.gemKontakt).not.toHaveBeenCalled();
+    expect(proeve.db.gemProeve).toHaveBeenCalledWith("job-1", expect.objectContaining({ hovednummer: "75123456" }));
   });
 
   it("slukket SalesBot giver intet kald, og jobbet stoppes med forklaring", async () => {

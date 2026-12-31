@@ -732,7 +732,7 @@ export function bygSoegeVaerktoejer(g: { soegninger: number; hentninger: number;
               type: { type: "string", enum: [...FUND_TYPER] },
               status: { type: "string", enum: ["planlagt", "sket", "uklart"], description: "planlagt = ikke sket endnu." },
               haendelse_dato: str("Hvornår medarbejderne flytter ind, eller det skete, ÅÅÅÅ-MM-DD. Tom, hvis kilden ikke nævner en præcis dato. Byggestart er ikke indflytning."),
-              haendelse_periode: str("Indflytningen, kun når kilden ikke nævner en præcis dato: måned (2027-03), kvartal (2027-K4), halvår (2027-H1) eller år (2027). Primo/begyndelsen af året = K1, foråret = K2, medio/midten af året = 2027-MEDIO, efteråret/ultimo/slutningen/udgangen af året = K4, første halvår = H1, andet halvår = H2. Ellers tom."),
+              haendelse_periode: str("Indflytningen, kun når kilden ikke nævner en præcis dato: måned (2027-03), kvartal (2027-K4), halvår (2027-H1) eller år (2027). Primo/begyndelsen af året = K1, foråret = K2, medio/midten af året = 2027-MEDIO, efteråret = K4, ultimo/slutningen/udgangen af året = 2027-ULTIMO, første halvår = H1, andet halvår = H2. Ellers tom."),
               byggestart: str("Hvornår byggeriet begynder, kun hvis kilden nævner det – samme format som haendelse_periode eller ÅÅÅÅ-MM-DD. Det er ikke indflytningen."),
               medarbejdere: { type: ["integer", "null"], description: "Antal medarbejdere på stedet, kun hvis tallet står i kilden. Ellers tom." },
               kilde_url: { type: "string", description: "Linket fra søgeresultatet, uændret." },

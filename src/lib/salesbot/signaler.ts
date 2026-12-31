@@ -33,6 +33,8 @@ export type Signal = {
   /** Kun fund om nuværende kunder: "besked" = sælgeren har fået besked, "fjernet" = fjernet fra Kunder på vej. */
   behandling?: string | null;
 };
+/** Fundet er fjernet eller frafaldet (fx allerede sket, dublet): det må aldrig indgå i et emne eller afleveres. */
+export const erFjernet = (s: Pick<Signal, "behandling" | "data">): boolean => s.behandling === "fjernet" || !!s.data?.["frafald"];
 /** "senere" = en kommende ændring af stedet, som ligger mere end 12 måneder ude: gemmes under "Kommer senere". */
 export type Styrke = "staerk" | "middel" | "intet" | "senere";
 export type Klasse = "A" | "B";
@@ -69,41 +71,49 @@ export const udenKildedato = (s: Pick<Signal, "kilde_dato">): boolean => !s.kild
 
 /**
  * En periode, når kilden ikke nævner en præcis dato: "2027" (hele året), "2027-03" (måneden), "2028-K1" (kvartalet),
- * "2027-H1" (halvåret), "2027-MEDIO" (midt på året), "2027-SOMMER" (juni–august) eller "2027-VINTER" (december–februar).
+ * "2027-H1" (halvåret), "2027-MEDIO" (midt på året), "2027-ULTIMO" (slutningen af året: december), "2027-SOMMER" (juni–august) eller "2027-VINTER" (december–februar).
  * Alt andet er ikke en periode.
  */
 export function periodeGraenser(v: unknown): { start: string; slut: string } | null {
-  const m = typeof v === "string" ? v.trim().match(/^(20\d{2})(?:-(0[1-9]|1[0-2])|-[Kk]([1-4])|-[Hh]([12])|-(MEDIO|medio)|-(SOMMER|sommer|VINTER|vinter))?$/) : null;
+  const m = typeof v === "string" ? v.trim().match(/^(20\d{2})(?:-(0[1-9]|1[0-2])|-[Kk]([1-4])|-[Hh]([12])|-(MEDIO|medio|ULTIMO|ultimo)|-(SOMMER|sommer|VINTER|vinter))?$/) : null;
   if (!m) return null;
   const aar = Number(m[1]);
   // "VINTER" = december til og med februar året efter; "SOMMER" = juni til og med august.
   if (m[6]?.toUpperCase() === "VINTER") return { start: ymd(new Date(Date.UTC(aar, 11, 1))), slut: ymd(new Date(Date.UTC(aar + 1, 2, 0))) };
-  // "MEDIO" = midt på året: 2. til 3. kvartal.
-  const [fra, til] = m[2] ? [Number(m[2]), Number(m[2])] : m[3] ? [Number(m[3]) * 3 - 2, Number(m[3]) * 3] : m[4] ? [Number(m[4]) * 6 - 5, Number(m[4]) * 6] : m[5] ? [4, 9] : m[6] ? [6, 8] : [1, 12];
+  // "MEDIO" = midt på året: 2. til 3. kvartal. "ULTIMO" = slutningen af året: 1.–31. december.
+  const [fra, til] = m[2] ? [Number(m[2]), Number(m[2])] : m[3] ? [Number(m[3]) * 3 - 2, Number(m[3]) * 3] : m[4] ? [Number(m[4]) * 6 - 5, Number(m[4]) * 6] : m[5] ? (m[5].toUpperCase() === "ULTIMO" ? [12, 12] : [4, 9]) : m[6] ? [6, 8] : [1, 12];
   return { start: ymd(new Date(Date.UTC(aar, fra - 1, 1))), slut: ymd(new Date(Date.UTC(aar, til, 0))) };
 }
 export const periodeSlut = (v: unknown): string | null => periodeGraenser(v)?.slut ?? null;
 export const periodeStart = (v: unknown): string | null => periodeGraenser(v)?.start ?? null;
 
-/** Ord for en del af året → perioden: primo/begyndelsen = K1, foråret = K2, medio = K2–K3, efteråret/ultimo/slut/udgangen = K4. */
+/** Ord for en del af året → perioden: primo/begyndelsen = K1, foråret = K2, medio = K2–K3, efteråret/årsskiftet = K4, ultimo/slutningen/udgangen af året = december. */
 const AARSDELE: [RegExp, string][] = [
   // De mest præcise udtryk først: "begyndelsen af sommeren" er juni, ikke 1. kvartal.
   [/\b(tidlig sommer|tidligt på sommeren|begyndelsen af sommeren|starten af sommeren|forsommeren)\b/, "06"],
   [/\b(omkring jul|til jul|inden jul|før jul|julen|juletid)\b/, "12"],
   [/\b(sommeren|sommer)\b/, "SOMMER"],
   [/\b(primo|begyndelsen af|starten af|først på året|tidligt i)\b/, "K1"], [/\b(foråret|forår)\b/, "K2"], [/\b(medio|midten af)\b/, "MEDIO"],
-  [/\b(efteråret|efterår|ultimo|slutningen af|slut|udgangen af|årsskiftet|sidst på året)\b/, "K4"],
+  [/\b(ultimo|slutningen af|slut|udgangen af|sidst på året)\b/, "ULTIMO"], [/\b(efteråret|efterår|årsskiftet)\b/, "K4"],
   [/\b(første|1\.) halv(år|del)/, "H1"], [/\b(andet|anden|2\.) halv(år|del)/, "H2"],
   [/\b(første|1\.) kvartal/, "K1"], [/\b(andet|2\.) kvartal/, "K2"], [/\b(tredje|3\.) kvartal/, "K3"], [/\b(fjerde|4\.) kvartal/, "K4"],
 ];
 /**
  * Er perioden kun et årstal, men sætningen fra kilden siger hvilken del af året ("i slutningen af 2027"), bruges den del.
- * Ordet skal stå lige før netop det årstal; ellers er perioden uændret.
+ * Ordet skal stå lige før netop det årstal; ellers er perioden uændret. Et gemt 4. kvartal, hvor sætningen selv siger
+ * slutningen/ultimo/udgangen af netop det år, regnes som slutningen af året (december) – de gemte data rettes ikke.
  */
+const ULTIMO_FOER = /(?<![a-zæøå])(?:ultimo|slutningen af|udgangen af|sidst på|slut)\s+(?:året\s+)?$/;
 export function forfinPeriode(periode: unknown, tekst: unknown): string | null {
   const p = typeof periode === "string" && periodeGraenser(periode) ? periode.trim().toUpperCase() : null;
-  if (!p || p.length !== 4 || typeof tekst !== "string") return p;
+  if (!p || typeof tekst !== "string") return p;
   const t = tekst.toLowerCase();
+  if (/^\d{4}-K4$/.test(p)) {
+    const aar = p.slice(0, 4);
+    for (let j = t.indexOf(aar); j >= 0; j = t.indexOf(aar, j + 1)) if (ULTIMO_FOER.test(t.slice(Math.max(0, j - 30), j))) return `${aar}-ULTIMO`;
+    return p;
+  }
+  if (p.length !== 4) return p;
   const i = t.indexOf(p);
   if (i < 0) return p;
   const foer = t.slice(Math.max(0, i - 40), i);
@@ -131,6 +141,7 @@ export function tidspunktTekst(s: Tid): string | null {
   const aar = p.slice(0, 4);
   if (p.length === 4) return aar;
   if (p.endsWith("MEDIO")) return `midt i ${aar}`;
+  if (p.endsWith("ULTIMO")) return `slutningen af ${aar}`;
   if (p.endsWith("SOMMER")) return `sommeren ${aar}`;
   if (p.endsWith("VINTER")) return `vinteren ${aar}/${String(Number(aar) + 1).slice(2)}`;
   if (p[5] === "K") return `${p[6]}. kvartal ${aar}`;
@@ -141,7 +152,7 @@ export function tidspunktTekst(s: Tid): string | null {
 /**
  * Oversætter tidspunktet, som kilden skriver det, til en dato eller en periode – i ren kode. Årstider, højtider og løse
  * udtryk regnes fra kildens dato, når året ikke står der: "tidlig sommer 2027" = juni 2027, "omkring jul 2027" =
- * december 2027, "ultimo 2027" = 4. kvartal 2027, "til jul næste år" = december året efter kildens dato.
+ * december 2027, "ultimo 2027"/"slutningen af 2027" = slutningen af 2027 (december), "til jul næste år" = december året efter kildens dato.
  * Forår = 2. kvartal og efterår = 4. kvartal (tidligt/sent giver måneden). Kan udtrykket ikke læses, er svaret null.
  */
 export function tolkTidspunkt(udtryk: unknown, basis: string): { dato: string } | { periode: string } | null {
@@ -192,7 +203,9 @@ export function tolkTidspunkt(udtryk: unknown, basis: string): { dato: string } 
   if (aar == null) return null;
   if (ord("medio|midten af|midt i|midt på").test(t)) return p(`${aar}-MEDIO`);
   if (tidlig) return p(`${aar}-K1`);
-  if (sen || ord("slut|inden udgangen af").test(t)) return p(`${aar}-K4`);
+  // Slutningen af året er december – ikke hele 4. kvartal, som ville give sælgeren emnet to måneder for tidligt.
+  if (ord("slutningen af|sidst på|ultimo|udgangen af|slut").test(t)) return p(`${aar}-ULTIMO`);
+  if (sen) return p(`${aar}-K4`);
   return p(String(aar));
 }
 
@@ -342,7 +355,8 @@ export function samlEmner(signaler: Signal[], idag: string, mdr = HANDL_MAANEDER
   const prP = new Map<string, Signal[]>();
   const prCvr = new Map<string, Signal[]>();
   for (const s of signaler) {
-    if (!s.cvr) continue;
+    // Fjernede og frafaldne fund (fx "allerede sket") indgår aldrig i et emne; et andet gyldigt fund bærer emnet alene.
+    if (!s.cvr || erFjernet(s)) continue;
     const m = s.p_nummer ? prP : prCvr;
     const n = s.p_nummer ?? s.cvr;
     m.set(n, [...(m.get(n) ?? []), s]);

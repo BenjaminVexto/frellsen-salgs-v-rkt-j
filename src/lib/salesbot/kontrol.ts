@@ -15,7 +15,7 @@ export const AFLEVER_KONTROL = "aflever_kontrol";
 export const MAX_KONTROL = 12;
 /** Så meget af kildens tekst sendes med. */
 export const KONTROL_TEGN = 8000;
-export const REKLAME_SAELGER_TEKST = "Reklamebeskyttet: brug netværket, ikke kold opringning";
+export { REKLAME_SAELGER_TEKST } from "./typer";
 
 const jaNej = z.unknown().optional().transform((v) => (v === "ja" || v === "nej" ? v : ("ukendt" as const)));
 export const kontrolSvarSchema = z.object({

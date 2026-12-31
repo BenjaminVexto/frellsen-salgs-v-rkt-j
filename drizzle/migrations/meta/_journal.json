@@ -1499,6 +1499,13 @@
       "when": 1798624502366,
       "tag": "0213_salesbot_kontrollant_modtagere_nyt_til_dig",
       "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1798709920523,
+      "tag": "0214_salesbot_fjernet_sikring_hovednummer",
+      "breakpoints": true
     }
   ]
 }

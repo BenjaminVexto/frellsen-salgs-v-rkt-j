@@ -181,7 +181,17 @@ const links = z.unknown().optional().transform((v): SideLink[] => {
   return ud;
 });
 
-/** Agent 2, runde 1 (værktøjet aflever_side): hjemmesiden, hvorfor den er rigtig, og de bedste links. */
+/** Teksten på reklamebeskyttede emner: sælgeren får emnet, men må ikke ringe koldt. */
+export const REKLAME_SAELGER_TEKST = "Reklamebeskyttet: brug netværket, ikke kold opringning";
+
+/** Et dansk telefonnummer på 8 cifre uden +45, mellemrum og tegn – ellers null. Numre, der begynder med 0 eller 1, findes ikke. */
+export function danskNummer(v: unknown): string | null {
+  if (typeof v !== "string" && typeof v !== "number") return null;
+  const t = String(v).replace(/[\s().\-]/g, "").replace(/^(?:\+|00)45(?=\d{8}$)/, "");
+  return /^[2-9]\d{7}$/.test(t) ? t : null;
+}
+
+/** Agent 2, runde 1 (værktøjet aflever_side): hjemmesiden, hvorfor den er rigtig, hovednummeret og de bedste links. */
 export const sideSvarSchema = z.object({
   hjemmeside: z.unknown().optional().transform((v) => {
     const d = domaene(v);
@@ -189,6 +199,8 @@ export const sideSvarSchema = z.object({
   }),
   bekraeftet_af: z.unknown().optional().transform((v) => (v === "adresse" || v === "telefon" || v === "cvr" ? v : ("ingen" as const))),
   begrundelse: tekst(300).optional().default(null),
+  /** Virksomhedens hovednummer, kun når det er et gyldigt dansk nummer på 8 cifre. */
+  hovednummer: z.unknown().optional().transform(danskNummer),
   links,
   kontakt: z.unknown().optional().transform((v): KontaktSvar | null => {
     if (!v || typeof v !== "object") return null;
